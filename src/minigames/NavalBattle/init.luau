@@ -82,10 +82,14 @@ local FLOOD_DEPTH = 32 -- studs the water rises above its starting level (the sa
 local WALL_MARGIN = 1 -- the water stops at least this far below the top of the arena wall
 local GATE_TO_WALL_TOP = 12 -- fallback: the wall top is this far above the sluice gates (24 -> 36 in the guide)
 local FALLBACK_WALL_HEIGHT = 34 -- last fallback: wall top above the water's starting level
-local DEFAULT_SHOW_MATERIAL = Enum.Material.Glass
-local DEFAULT_SHOW_TRANSPARENCY = 0.25
+-- Water look. The map's ShowMaterial/ShowTransparency attributes say Glass 0.25, but the Emperor's Box has
+-- Glass windows, and Roblox does not draw transparent parts behind Glass: the water vanished when seen
+-- through them. So the water is shown opaque and non-Glass. Cleanup restores the original look.
+local WATER_MATERIAL = Enum.Material.SmoothPlastic
+local WATER_TRANSPARENCY = 0
+local WATER_REFLECTANCE = 0.08
 
-type SavedPart = { part: BasePart, material: Enum.Material, transparency: number }
+type SavedPart = { part: BasePart, material: Enum.Material, transparency: number, reflectance: number }
 type SavedEmitter = { emitter: ParticleEmitter, enabled: boolean }
 type Gate = { part: BasePart, closed: CFrame, open: CFrame, wasOpen: any }
 
@@ -123,28 +127,20 @@ end
 local saved: { SavedPart } = {}
 local savedEmitters: { SavedEmitter } = {}
 
-local function showMaterialOf(part: BasePart): Enum.Material
-	local value = part:GetAttribute("ShowMaterial")
-	if typeof(value) == "EnumItem" then
-		return value :: any
-	elseif type(value) == "string" then
-		local ok, material = pcall(function()
-			return (Enum.Material :: any)[value]
-		end)
-		if ok and material then
-			return material
-		end
-	end
-	return DEFAULT_SHOW_MATERIAL
+local function showMaterialOf(_part: BasePart): Enum.Material
+	return WATER_MATERIAL
 end
 
-local function showTransparencyOf(part: BasePart): number
-	local value = part:GetAttribute("ShowTransparency")
-	return if type(value) == "number" then value else DEFAULT_SHOW_TRANSPARENCY
+local function showTransparencyOf(_part: BasePart): number
+	return WATER_TRANSPARENCY
 end
 
 local function showPart(part: BasePart)
-	table.insert(saved, { part = part, material = part.Material, transparency = part.Transparency })
+	table.insert(
+		saved,
+		{ part = part, material = part.Material, transparency = part.Transparency, reflectance = part.Reflectance }
+	)
+	part.Reflectance = WATER_REFLECTANCE
 	part.Material = showMaterialOf(part)
 	part.Transparency = 1
 	TweenService:Create(part, TweenInfo.new(FADE_TIME), { Transparency = showTransparencyOf(part) }):Play()
@@ -157,6 +153,7 @@ local function hidePart(part: BasePart)
 			task.delay(FADE_TIME, function()
 				part.Material = s.material
 				part.Transparency = s.transparency
+				part.Reflectance = s.reflectance
 			end)
 			return
 		end
@@ -178,6 +175,7 @@ local function restoreAll()
 		if s.part.Parent then
 			s.part.Material = s.material
 			s.part.Transparency = s.transparency
+			s.part.Reflectance = s.reflectance
 		end
 	end
 	for _, s in ipairs(savedEmitters) do
