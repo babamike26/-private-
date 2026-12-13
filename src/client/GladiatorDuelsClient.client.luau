@@ -25,17 +25,18 @@ local Debris = game:GetService("Debris")
 
 local player = Players.LocalPlayer
 
-local MOUSE_SENS = math.rad(0.35) -- aim radians per pixel of mouse movement
-local TOUCH_SENS = math.rad(0.45) -- aim radians per pixel of finger movement
+local MOUSE_SENS = math.rad(0.25) -- aim radians per pixel of mouse movement
+local TOUCH_SENS = math.rad(0.35) -- aim radians per pixel of finger movement
 local STICK_RATE = 14 -- how fast the aim follows the right stick (per second)
-local RETURN_RATE = 1.2 -- how fast the aim drifts back to guard when you are not swinging
-local YAW_LIMIT = math.rad(110)
-local PITCH_MIN, PITCH_MAX = math.rad(-75), math.rad(80)
+local RETURN_RATE = 2.5 -- how fast the aim settles back to guard when you are not swinging
+local YAW_LIMIT = math.rad(70) -- side to side: swings stay in front of the body
+local PITCH_MIN, PITCH_MAX = math.rad(-45), math.rad(45) -- up and down: no swinging over the head
 local GUARD_YAW, GUARD_PITCH = math.rad(15), math.rad(-5)
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- block: blade held across the body
 local HAND_DISTANCE = 2.1 -- hand target distance from the shoulder (an R15 arm reaches about 2.4)
-local BLADE_YAW_GAIN = 1.35 -- the blade points further round than the arm, so swings sweep wide
-local BLADE_PITCH_GAIN = 1.2
+local BLADE_YAW_GAIN = 1.1 -- the blade points a little further round than the arm
+local BLADE_PITCH_GAIN = 1.0
+local BLADE_PITCH_LIMIT = math.rad(55) -- the blade never points further up or down than this
 local BLADE_LIFT = math.rad(10) -- extra upward tilt of the blade (the grip already tilts it 40 degrees)
 local CAM_BACK, CAM_UP, CAM_SIDE = 11, 5, 2.5
 local CAM_SMOOTH = 9
@@ -317,7 +318,7 @@ local function update(s: Session, dt: number)
 	if s.weaponTarget then
 		local armDir = basis:VectorToWorldSpace(aimDir(yaw, pitch))
 		local handPos = shoulderPos + armDir * HAND_DISTANCE
-		local bladePitch = math.clamp(pitch * BLADE_PITCH_GAIN + BLADE_LIFT, math.rad(-85), math.rad(85))
+		local bladePitch = math.clamp(pitch * BLADE_PITCH_GAIN + BLADE_LIFT, -BLADE_PITCH_LIMIT, BLADE_PITCH_LIMIT)
 		local blade = basis:VectorToWorldSpace(aimDir(yaw * BLADE_YAW_GAIN, bladePitch))
 		local up = basis.UpVector
 		if math.abs(blade:Dot(up)) > 0.97 then

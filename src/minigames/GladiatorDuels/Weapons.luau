@@ -47,12 +47,12 @@ Weapons.Pool = {
 } :: { Def }
 
 -- Arm strength. Tune these first if swings feel too floaty (raise) or too twitchy (lower).
-local ARM_FORCE = 4500 -- AlignPosition.MaxForce on the grip
+local ARM_FORCE = 7000 -- AlignPosition.MaxForce on the grip
 local ARM_SPEED = 90 -- AlignPosition.MaxVelocity, studs/s
-local ARM_RESPONSIVENESS = 35
-local WRIST_TORQUE = 3000 -- AlignOrientation.MaxTorque on the grip
+local ARM_RESPONSIVENESS = 55
+local WRIST_TORQUE = 5000 -- AlignOrientation.MaxTorque on the grip
 local WRIST_SPEED = 22 -- AlignOrientation.MaxAngularVelocity, rad/s
-local WRIST_RESPONSIVENESS = 30
+local WRIST_RESPONSIVENESS = 50
 local GRIP_TILT = math.rad(40) -- blade tilt from the line of the arm towards the front of the fist
 
 local STEEL = Color3.fromRGB(196, 200, 206)
