@@ -283,6 +283,11 @@ local function update(s: Session, dt: number)
 	end
 
 	-- Aim input
+	-- Never trust a missed button-up event (e.g. focus lost while holding): check the button itself.
+	if s.swingMouse and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+		s.swingMouse = false
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
 	if s.swingMouse then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
 		local d = UserInputService:GetMouseDelta()
@@ -478,17 +483,26 @@ local function start()
 		bars = {},
 	}
 
-	for _, motor in ipairs(character:GetDescendants()) do
-		if motor:IsA("Motor6D") and motor.Part0 then
-			local key = (string.gsub(motor.Name, " ", ""))
-			local t = motor.Part0:FindFirstChild("PD_T_" .. motor.Name)
+	-- Joints: Motor6Ds on classic rigs, AnimationConstraints on rigs with the avatar joint upgrade.
+	-- The server disabled them and added a target attachment "PD_T_<joint>" on each joint's Part0.
+	for _, joint in ipairs(character:GetDescendants()) do
+		local part0: Instance? = nil
+		local c0 = CFrame.identity
+		if joint:IsA("Motor6D") then
+			part0, c0 = joint.Part0, joint.C0
+		elseif joint:IsA("AnimationConstraint") and joint.Attachment0 then
+			part0, c0 = joint.Attachment0.Parent, joint.Attachment0.CFrame
+		end
+		if part0 then
+			local key = (string.gsub(joint.Name, " ", ""))
+			local t = part0:FindFirstChild("PD_T_" .. joint.Name)
 			if t and t:IsA("Attachment") then
-				s.targets[key] = { att = t, c0 = motor.C0 }
+				s.targets[key] = { att = t, c0 = c0 }
 			end
-			if key == "RightShoulder" then
-				local a0 = motor.Part0:FindFirstChild("PD_A0_" .. motor.Name)
+			if key == "RightShoulder" and part0:IsA("BasePart") then
+				local a0 = part0:FindFirstChild("PD_A0_" .. joint.Name)
 				if a0 and a0:IsA("Attachment") then
-					s.shoulder = { att = a0, part = motor.Part0 }
+					s.shoulder = { att = a0, part = part0 }
 				end
 			end
 		end

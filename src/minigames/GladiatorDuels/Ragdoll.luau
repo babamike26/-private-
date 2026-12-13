@@ -3,8 +3,8 @@
 -- Turns a character into an active ragdoll for the duel, and back again afterwards.
 --
 -- How it works:
--- Every Motor6D in the character (including the root joint between HumanoidRootPart and the torso) is
--- disabled and replaced by a BallSocketConstraint (keeps the joint together) and an AlignOrientation (a
+-- Every animated joint in the character (Motor6D, or AnimationConstraint on rigs with the avatar joint upgrade),
+-- including the root joint between HumanoidRootPart and the torso, is disabled and replaced by a BallSocketConstraint (keeps the joint together) and an AlignOrientation (a
 -- "muscle" that pulls the limb towards a target pose). The Humanoid still walks the HumanoidRootPart around,
 -- but the torso hangs off it on a muscle, so the whole body sways, balances and gets knocked around.
 --
@@ -42,7 +42,7 @@ local MAX_ANGULAR_SPEED = 25 -- rad/s: stops limbs snapping instantly, gives the
 local DUEL_WALKSPEED = 12
 
 type Saved = {
-	motors: { Motor6D },
+	motors: { Motor6D | AnimationConstraint },
 	aligns: { [AlignOrientation]: number }, -- base torque
 	groups: { [BasePart]: string },
 	collide: { [BasePart]: boolean },
@@ -60,6 +60,41 @@ local saved: { [Model]: Saved } = {}
 
 local function jointKey(name: string): string
 	return (string.gsub(name, " ", ""))
+end
+
+export type Joint = {
+	inst: Motor6D | AnimationConstraint,
+	name: string,
+	part0: BasePart,
+	part1: BasePart,
+	c0: CFrame, -- joint frame in part0's space
+	c1: CFrame, -- joint frame in part1's space
+}
+
+-- The character's animated joints. Classic rigs use Motor6Ds; rigs with Roblox's avatar joint upgrade use
+-- AnimationConstraints (with Attachment0 on Part0 and Attachment1 on Part1) instead. Both are handled.
+function Ragdoll.GetJoints(character: Model): { Joint }
+	local list: { Joint } = {}
+	for _, d in ipairs(character:GetDescendants()) do
+		if d:IsA("Motor6D") and d.Enabled and d.Part0 and d.Part1 then
+			table.insert(list, {
+				inst = d,
+				name = d.Name,
+				part0 = d.Part0 :: BasePart,
+				part1 = d.Part1 :: BasePart,
+				c0 = d.C0,
+				c1 = d.C1,
+			})
+		elseif d:IsA("AnimationConstraint") and d.Enabled and d.Attachment0 and d.Attachment1 then
+			local a0 = d.Attachment0 :: Attachment
+			local a1 = d.Attachment1 :: Attachment
+			local p0, p1 = a0.Parent, a1.Parent
+			if p0 and p1 and p0:IsA("BasePart") and p1:IsA("BasePart") then
+				table.insert(list, { inst = d, name = d.Name, part0 = p0, part1 = p1, c0 = a0.CFrame, c1 = a1.CFrame })
+			end
+		end
+	end
+	return list
 end
 
 function Ragdoll.IsRagdolled(character: Model): boolean
@@ -108,59 +143,56 @@ function Ragdoll.Setup(character: Model): boolean
 		end
 	end
 
-	for _, motor in ipairs(character:GetDescendants()) do
-		if motor:IsA("Motor6D") and motor.Part0 and motor.Part1 and motor.Enabled then
-			local part0 = motor.Part0 :: BasePart
-			local part1 = motor.Part1 :: BasePart
-			local key = jointKey(motor.Name)
+	for _, joint in ipairs(Ragdoll.GetJoints(character)) do
+		local part0, part1, name = joint.part0, joint.part1, joint.name
+		local key = jointKey(name)
 
-			local a0 = Instance.new("Attachment")
-			a0.Name = "PD_A0_" .. motor.Name
-			a0.CFrame = motor.C0
-			a0.Parent = part0
+		local a0 = Instance.new("Attachment")
+		a0.Name = "PD_A0_" .. name
+		a0.CFrame = joint.c0
+		a0.Parent = part0
 
-			local a1 = Instance.new("Attachment")
-			a1.Name = "PD_A1_" .. motor.Name
-			a1.CFrame = motor.C1
-			a1.Parent = part1
+		local a1 = Instance.new("Attachment")
+		a1.Name = "PD_A1_" .. name
+		a1.CFrame = joint.c1
+		a1.Parent = part1
 
-			local target = Instance.new("Attachment")
-			target.Name = "PD_T_" .. motor.Name
-			target.CFrame = motor.C0
-			target.Parent = part0
+		local target = Instance.new("Attachment")
+		target.Name = "PD_T_" .. name
+		target.CFrame = joint.c0
+		target.Parent = part0
 
-			local socket = Instance.new("BallSocketConstraint")
-			socket.Name = "PD_Socket_" .. motor.Name
-			socket.Attachment0 = a0
-			socket.Attachment1 = a1
-			socket.Parent = part1
+		local socket = Instance.new("BallSocketConstraint")
+		socket.Name = "PD_Socket_" .. name
+		socket.Attachment0 = a0
+		socket.Attachment1 = a1
+		socket.Parent = part1
 
-			-- When aligned: Part1.CFrame * C1 == Part0.CFrame * target.CFrame, the same equation a Motor6D uses
-			-- with Transform = C0:Inverse() * target.CFrame.
-			local align = Instance.new("AlignOrientation")
-			align.Name = "PD_Align_" .. motor.Name
-			align.Mode = Enum.OrientationAlignmentMode.TwoAttachment
-			align.Attachment0 = a1
-			align.Attachment1 = target
-			align.ReactionTorqueEnabled = true
-			align.RigidityEnabled = false
-			align.Responsiveness = RESPONSIVENESS
-			align.MaxAngularVelocity = MAX_ANGULAR_SPEED
-			local torque = TORQUE[key] or DEFAULT_TORQUE
-			align.MaxTorque = torque
-			align.Parent = part1
-			s.aligns[align] = torque
+		-- When aligned: Part1.CFrame * C1 == Part0.CFrame * target.CFrame, the same equation a Motor6D (or an
+		-- AnimationConstraint) uses with Transform = C0:Inverse() * target.CFrame.
+		local align = Instance.new("AlignOrientation")
+		align.Name = "PD_Align_" .. name
+		align.Mode = Enum.OrientationAlignmentMode.TwoAttachment
+		align.Attachment0 = a1
+		align.Attachment1 = target
+		align.ReactionTorqueEnabled = true
+		align.RigidityEnabled = false
+		align.Responsiveness = RESPONSIVENESS
+		align.MaxAngularVelocity = MAX_ANGULAR_SPEED
+		local torque = TORQUE[key] or DEFAULT_TORQUE
+		align.MaxTorque = torque
+		align.Parent = part1
+		s.aligns[align] = torque
 
-			-- Neighbouring parts overlap at the joint: never let them collide with each other.
-			local nc = Instance.new("NoCollisionConstraint")
-			nc.Name = "PD_NoCollide_" .. motor.Name
-			nc.Part0 = part0
-			nc.Part1 = part1
-			nc.Parent = part1
+		-- Neighbouring parts overlap at the joint: never let them collide with each other.
+		local nc = Instance.new("NoCollisionConstraint")
+		nc.Name = "PD_NoCollide_" .. name
+		nc.Part0 = part0
+		nc.Part1 = part1
+		nc.Parent = part1
 
-			motor.Enabled = false
-			table.insert(s.motors, motor)
-		end
+		joint.inst.Enabled = false
+		table.insert(s.motors, joint.inst)
 	end
 
 	-- Facing: the client turns the root towards the opponent with this (it only sets the CFrame).
