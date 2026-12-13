@@ -9,6 +9,8 @@
 -- When it goes off, the blast throws the holder hard and pushes anyone nearby. Land in the lava, or
 -- back on the sand, and you're out; land on a column and you're still in. The torch then drifts to the next
 -- player. With a big crowd there are several torches. Last one standing wins.
+-- Everyone watches the opening from the Emperor's Box and is kept there until they are put on the columns.
+-- Each player can throw the torch only once per round, so it can't be spammed away from a blast.
 -- (This game is allowed to change the arena floor: it opens the pit and drops the 1st sand ring, and puts
 -- everything back exactly as it was in cleanup. The trapdoor and ring code is copied from ChariotDodge.)
 
@@ -81,7 +83,8 @@ local INNER_INNER, INNER_OUTER = 109.3, 134 -- the 1st sand ring, which falls
 local SAND_OUTER = 221
 local SAND_BOTTOM, SAND_TOP = -0.4, 1.0 -- same height as the SandCollision blocks
 local TILE_COUNT = 64
-local SPAWN_MIN_R, SPAWN_MAX_R = 145, 200 -- players start on the sand outside the ring that falls
+local SPAWN_MIN_R, SPAWN_MAX_R = 145, 200 -- only if the Emperor's Box is missing: start on the sand instead
+local BOX_LEASH = 40 -- during the opening, anyone this far from the Emperor's Box is put back in it
 
 local TICK_SOUND = "rbxasset://sounds/electronicpingshort.wav"
 local BOOM_SOUND = "rbxasset://sounds/collide.wav"
@@ -776,6 +779,8 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 	local doors: { DoorInfo } = {}
 	local columns: { Column } = {}
 	local throwConnection: RBXScriptConnection? = nil
+	local usedThrow: { [Player]: boolean } = {} -- each player gets one throw per round
+	local holdInBox = false -- true while players are kept in the Emperor's Box during the opening
 
 	local function alivePlayers(): { Player }
 		local list = {}
@@ -862,6 +867,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 				elseif dir.Y < -0.6 then
 					dir = Vector3.new(dir.X, -0.6, dir.Z).Unit -- not straight into your own feet
 				end
+				usedThrow[player] = true
 				setSpeed(player, false)
 				release(torch)
 				torch.lastGiver = player
@@ -891,6 +897,11 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 			end
 			setSpeed(player, true)
 			torch.caughtAt = now
+			if usedThrow[player] then
+				-- already used their one throw this round: no button (stops spamming it away)
+				torch.canThrow = false
+				setThrowButton(player, false)
+			end
 		end
 	end
 
@@ -1006,15 +1017,42 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 	end
 
 	local ok, err = pcall(function()
-		-- the sand is swapped for tiles so the 1st ring can fall; players stand outside that ring
+		-- the sand is swapped for tiles so the 1st ring can fall
 		tiled = buildTiledFloor(folder)
+		-- everyone watches the opening from the Emperor's Box, and stays there until they are put on the
+		-- columns (anyone who walks or falls out is put straight back)
+		local lobby = workspace:FindFirstChild("Lobby")
+		local viewer = lobby and lobby:FindFirstChild("ViewerSpot", true)
+		local boxSpot: CFrame? = if viewer and viewer:IsA("BasePart") then viewer.CFrame else nil
+		local seats: { [Player]: CFrame } = {}
 		for _, player in ipairs(ctx.Players) do
 			if ctx.IsAlive(player) then
-				local angle = math.random() * math.pi * 2
-				local r = SPAWN_MIN_R + math.random() * (SPAWN_MAX_R - SPAWN_MIN_R)
-				local pos = Vector3.new(math.cos(angle) * r, floorY + 3, math.sin(angle) * r)
-				ctx.Teleport(player, CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0)))
+				if boxSpot then
+					seats[player] = boxSpot * CFrame.new(math.random(-16, 16), 3, math.random(-3, 2))
+					ctx.Teleport(player, seats[player])
+				else
+					local angle = math.random() * math.pi * 2
+					local r = SPAWN_MIN_R + math.random() * (SPAWN_MAX_R - SPAWN_MIN_R)
+					local pos = Vector3.new(math.cos(angle) * r, floorY + 3, math.sin(angle) * r)
+					ctx.Teleport(player, CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0)))
+				end
 			end
+		end
+		holdInBox = boxSpot ~= nil
+		if boxSpot then
+			local center = boxSpot.Position
+			task.spawn(function()
+				while holdInBox do
+					for player, seat in pairs(seats) do
+						local root = getRoot(player)
+						if root and ctx.IsAlive(player) and (root.Position - center).Magnitude > BOX_LEASH then
+							root.AssemblyLinearVelocity = Vector3.zero
+							ctx.Teleport(player, seat)
+						end
+					end
+					task.wait(0.2)
+				end
+			end)
 		end
 		for i = START_DELAY, 1, -1 do
 			ctx.SetStatus("Something is stirring under the arena... " .. i)
@@ -1048,6 +1086,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 		moveColumns(columns, true, RISE_TIME)
 
 		-- everyone onto the columns, one each (spread out)
+		holdInBox = false
 		local free = table.clone(columns)
 		for _, player in ipairs(alivePlayers()) do
 			if #free == 0 then
@@ -1369,6 +1408,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 		end
 		task.wait(2)
 	end)
+	holdInBox = false -- in case the round stopped early
 	if not ok then
 		warn("Hot Potato Torch error: " .. tostring(err))
 	end

@@ -31,7 +31,7 @@ local function showHint(on: boolean)
 		label.TextColor3 = Color3.fromRGB(255, 200, 90)
 		label.Font = Enum.Font.GothamBold
 		label.TextScaled = true
-		label.Text = "You have the torch! Aim and press E to throw it"
+		label.Text = "You have the torch! Aim and press E to throw it (1 per round)"
 		label.Parent = gui
 		gui.Parent = player:WaitForChild("PlayerGui")
 		hint = gui
