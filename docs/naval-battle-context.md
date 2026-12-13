@@ -169,6 +169,9 @@ Tuning constants at the top of the file: `CHUTE_STEP`, `FADE_TIME`, `GATE_TIME`,
 
 ## 9. Testing Naval Battle
 
+Shortcut for steps 1 and 3: `powershell -ExecutionPolicy Bypass -File tools\start-test.ps1` (backs up the old test copy, waits for
+the fresh download, copies the ForceGame line to the clipboard, starts Rojo; `-Game <Name>` for other games).
+
 1. Make and open the local copy (section 2). Run `rojo serve default.project.json` and click Connect in the Rojo plugin.
 2. Check that `ServerStorage.MiniGames.NavalBattle` appears.
 3. In edit mode, set the ServerStorage attribute `ForceGame` = `NavalBattle` (string). Mike's last log entry says it was
