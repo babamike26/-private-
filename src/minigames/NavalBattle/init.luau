@@ -1,7 +1,15 @@
 --!strict
 -- NavalBattle (ModuleScript in ServerStorage > MiniGames)
--- WORK IN PROGRESS: so far this only plays the flood (and the drain afterwards). There is no gameplay yet,
--- so every round ends with no winner. Test it with the ServerStorage attribute ForceGame = "NavalBattle".
+-- WORK IN PROGRESS (phase 1): the flood, then up to 4 ships with crews of 5 that steer and ram each other.
+-- Cannons and spears are phase 2 (the cannons are placeholders). Test it with ForceGame = "NavalBattle".
+--
+-- ===== The battle =====
+-- Ships: clamp(ceil(players / 5), 2, 4), players split evenly. Roles in order: Helmsman (sits at the helm,
+-- W/S speed, A/D steer), Port gunner, Starboard gunner, Loader, Loader.
+-- Ramming: a ship that drives into another deals damage by closing speed (more with the bronze ram).
+-- At 0 hull points a ship sinks. A player whose body goes under the water surface is out.
+-- The last crew with players left wins. At the time limit, the crew with the most players left wins (tie: no one).
+-- Ship.luau (child module) builds and sails the ships.
 --
 -- ===== History: the naumachia =====
 -- A naumachia was a staged sea battle put on as a show. Augustus dug a huge basin across the Tiber for one
@@ -32,17 +40,40 @@
 -- The pit doors stay closed: the water floods over the sand.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+
+local Ship = require(script.Ship)
 
 local NavalBattle = {}
 NavalBattle.Name = "Naval Battle"
-NavalBattle.Description = "By order of the Emperor, the Colosseum floods for a sea battle! (Work in progress)"
+NavalBattle.Description = "The Colosseum floods! Crew your ship and sink the other fleets."
+
+local TEAMS: { Ship.Team } = {
+	{ name = "Corcyra", color = Color3.fromRGB(45, 110, 220) },
+	{ name = "Corinth", color = Color3.fromRGB(210, 50, 45) },
+	{ name = "Athens", color = Color3.fromRGB(235, 190, 60) },
+	{ name = "Sparta", color = Color3.fromRGB(60, 160, 80) },
+}
+local CREW_SIZE = 5
+local MIN_SHIPS = 2
+local MAX_SHIPS = 4
+local ROLE_NAMES = { "Helmsman", "Port gunner", "Starboard gunner", "Loader", "Loader" }
+local BATTLE_TIME = 180 -- seconds before the round ends on time
+local START_DELAY = 4 -- seconds after boarding before the helms work
+local WATER_GRACE = 1.5 -- seconds after boarding before the water starts knocking players out
+local SPAWN_RING = 120 -- studs from the arena centre where ships start
+local EDGE_MARGIN = 25 -- ships are pushed back this far inside the water's edge
+local RAM_MIN_SPEED = 5 -- closing speed (studs/s) below which a bump does no damage
+local RAM_DAMAGE = 3 -- damage per stud/s of closing speed when the bronze ram hits
+local BUMP_DAMAGE = 1.5 -- damage per stud/s when any other part of the ship hits
+local RAM_SELF_DAMAGE = 0.4 -- the rammer takes this much per stud/s
+local RAM_COOLDOWN = 1 -- seconds between damage from the same ship pair
 
 local CHUTE_STEP = 0.2 -- seconds between chute segments lighting up (the water running down the stands)
 local FADE_TIME = 0.5 -- seconds for a water part to fade in or out
 local GATE_TIME = 1.8 -- seconds for a sluice gate to lift or drop
 local FILL_TIME = 24 -- seconds for the arena to fill to full depth
-local HOLD_TIME = 6 -- seconds of full arena before the round ends (placeholder until there's gameplay)
 local DRAIN_TIME = 8 -- seconds for the water to drain away after the round
 local UPDATE_RATE = 10 -- water level updates per second (server side, as the guide suggests)
 -- Heights are relative to the map, not absolute: the Colosseum has been moved since the guide was written,
@@ -225,7 +256,13 @@ local function makeFlood(flood: BasePart)
 		flood.CFrame = cf
 	end
 
-	return startLevel, setLevel, reset
+	-- the water's radius: half the smaller of the two flat dimensions
+	local radius = if up == 1
+		then math.min(size.Y, size.Z) / 2
+		elseif up == 2 then math.min(size.X, size.Z) / 2
+		else math.min(size.X, size.Y) / 2
+
+	return startLevel, setLevel, reset, radius
 end
 
 -- moves the water level from one height to another over some seconds, with smooth easing
@@ -246,6 +283,289 @@ local function animateLevel(
 		end
 		task.wait(1 / UPDATE_RATE)
 	end
+end
+
+-- ===== the battle =====
+type Crew = { ship: Ship.Ship, team: Ship.Team, players: { Player }, velocity: Vector3 }
+
+local function getHumanoid(player: Player): Humanoid?
+	local character = player.Character
+	return character and character:FindFirstChildOfClass("Humanoid")
+end
+
+-- a seated character is welded to the ship: free it before moving the player anywhere
+local function unseat(player: Player)
+	local humanoid = getHumanoid(player)
+	local seat = humanoid and humanoid.SeatPart
+	if humanoid and seat then
+		humanoid.Sit = false
+		local weld = seat:FindFirstChild("SeatWeld")
+		if weld then
+			weld:Destroy()
+		end
+	end
+end
+
+-- role name over the player's head, in the team colour
+local function addRoleTag(player: Player, role: string, team: Ship.Team): BillboardGui?
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	if not (head and head:IsA("BasePart")) then
+		return nil
+	end
+	local tag = Instance.new("BillboardGui")
+	tag.Name = "NavalRole"
+	tag.Size = UDim2.fromOffset(150, 22)
+	tag.StudsOffset = Vector3.new(0, 2.6, 0)
+	tag.MaxDistance = 90
+	tag.Adornee = head
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.TextColor3 = team.color
+	label.TextStrokeTransparency = 0.3
+	label.Font = Enum.Font.GothamBold
+	label.TextScaled = true
+	label.Text = role .. " (" .. team.name .. ")"
+	label.Parent = tag
+	tag.Parent = head
+	return tag
+end
+
+local function aliveIn(ctx: any, crew: Crew): { Player }
+	local list = {}
+	for _, player in ipairs(crew.players) do
+		if ctx.IsAlive(player) then
+			table.insert(list, player)
+		end
+	end
+	return list
+end
+
+local function runBattle(ctx: any, center: Vector3, waterY: number, radius: number): { Player }
+	local arenas = workspace:FindFirstChild("Arenas")
+	local folder = Instance.new("Folder")
+	folder.Name = "NavalBattle"
+	folder.Parent = arenas or workspace
+
+	local players: { Player } = {}
+	for _, player in ipairs(ctx.GetAlive()) do
+		table.insert(players, player)
+	end
+	for i = #players, 2, -1 do
+		local j = math.random(1, i)
+		players[i], players[j] = players[j], players[i]
+	end
+
+	local shipCount = math.clamp(math.ceil(#players / CREW_SIZE), MIN_SHIPS, MAX_SHIPS)
+	local limit = radius - EDGE_MARGIN
+	local ring = math.min(SPAWN_RING, limit - 20)
+	local crews: { Crew } = {}
+	local tags: { BillboardGui } = {}
+	local connections: { RBXScriptConnection } = {}
+	local winners: { Player } = {}
+
+	local ok, err = pcall(function()
+		-- ships on a ring, bows toward the centre
+		for i = 1, shipCount do
+			local angle = (i - 1) / shipCount * math.pi * 2 + math.pi / 4
+			local pos = center + Vector3.new(math.cos(angle) * ring, 0, math.sin(angle) * ring)
+			local cf = CFrame.lookAt(pos, Vector3.new(center.X, pos.Y, center.Z))
+			local team = TEAMS[i]
+			crews[i] =
+				{ ship = Ship.new(i, team, cf, waterY, folder), team = team, players = {}, velocity = Vector3.zero }
+		end
+
+		-- players split evenly: 1st to ship 1, 2nd to ship 2, ...
+		for n, player in ipairs(players) do
+			table.insert(crews[(n - 1) % shipCount + 1].players, player)
+		end
+
+		-- board: helmsman and gunners sit at their stations, loaders stand on deck
+		for _, crew in ipairs(crews) do
+			local ship = crew.ship
+			for slot, player in ipairs(crew.players) do
+				local role = ROLE_NAMES[slot] or "Loader"
+				local seat: BasePart? = if slot == 1
+					then ship.helm
+					elseif slot <= 3 then ship.gunSeats[slot - 1]
+					else nil
+				local spot = if seat
+					then seat.CFrame + Vector3.new(0, 3, 0)
+					else ship.root.CFrame * ship.standSpots[(slot - 4) % #ship.standSpots + 1]
+				if getHumanoid(player) then
+					ctx.Teleport(player, spot)
+					local tag = addRoleTag(player, role, crew.team)
+					if tag then
+						table.insert(tags, tag)
+					end
+					if seat then
+						task.delay(0.3, function()
+							local humanoid = getHumanoid(player)
+							if humanoid and humanoid.Health > 0 and seat.Parent and not (seat :: any).Occupant then
+								(seat :: any):Sit(humanoid)
+							end
+						end)
+					end
+				else
+					ctx.Eliminate(player)
+				end
+			end
+		end
+
+		-- ramming: the ship that drives into another deals damage by its own speed toward it
+		local nextStatus = 0
+		local lastHit: { [string]: number } = {}
+		local function onTouch(crew: Crew, myPart: BasePart, other: BasePart)
+			local model = other:FindFirstAncestorWhichIsA("Model")
+			local index = model and model:GetAttribute("NavalShip")
+			if type(index) ~= "number" or index == crew.ship.index then
+				return
+			end
+			local target = crews[index]
+			if not target or crew.ship.sinking or target.ship.sinking then
+				return
+			end
+			local now = os.clock()
+			local key = crew.ship.index .. ">" .. target.ship.index
+			if lastHit[key] and now - lastHit[key] < RAM_COOLDOWN then
+				return
+			end
+			local dir = target.ship.root.Position - crew.ship.root.Position
+			dir = Vector3.new(dir.X, 0, dir.Z)
+			if dir.Magnitude < 0.1 then
+				return
+			end
+			local speedToward = crew.velocity:Dot(dir.Unit)
+			if speedToward < RAM_MIN_SPEED then
+				return
+			end
+			lastHit[key] = now
+			local perSpeed = if myPart.Name == "Ram" or myPart.Name == "Bow" then RAM_DAMAGE else BUMP_DAMAGE
+			if Ship.damage(target.ship, speedToward * perSpeed) then
+				ctx.SetStatus(
+					crew.team.name .. " rammed " .. target.team.name .. ". " .. target.team.name .. " is sinking!"
+				)
+				nextStatus = now + 3
+			end
+			if Ship.damage(crew.ship, speedToward * RAM_SELF_DAMAGE) then
+				ctx.SetStatus(crew.team.name .. " is sinking!")
+				nextStatus = now + 3
+			end
+		end
+		for _, crew in ipairs(crews) do
+			for _, part in ipairs(crew.ship.collisionParts) do
+				table.insert(
+					connections,
+					part.Touched:Connect(function(other)
+						onTouch(crew, part, other)
+					end)
+				)
+			end
+		end
+
+		local crewed = 0
+		for _, crew in ipairs(crews) do
+			if #crew.players > 0 then
+				crewed += 1
+			end
+		end
+		local lastManStanding = crewed >= 2
+
+		local boardTime = os.clock()
+		local startTime = boardTime + START_DELAY
+		ctx.SetStatus("Man your ships! Helmsman: W/S sail, A/D steer. Ram the enemy with your bronze ram!")
+
+		while true do
+			local dt = RunService.Heartbeat:Wait()
+			local now = os.clock()
+
+			for _, crew in ipairs(crews) do
+				if crew.ship.root.Parent then
+					crew.velocity = crew.ship.root.AssemblyLinearVelocity
+				end
+				Ship.step(crew.ship, dt, now, center, limit, now < startTime)
+			end
+
+			-- anyone under the water surface is out
+			if now - boardTime > WATER_GRACE then
+				for _, player in ipairs(ctx.GetAlive()) do
+					local root = ctx.GetRoot(player)
+					if root and root.Position.Y < waterY then
+						unseat(player)
+						ctx.Eliminate(player)
+					end
+				end
+			end
+
+			local crewsLeft = 0
+			for _, crew in ipairs(crews) do
+				if #aliveIn(ctx, crew) > 0 then
+					crewsLeft += 1
+				end
+			end
+			if lastManStanding and crewsLeft <= 1 then
+				break
+			elseif #ctx.GetAlive() == 0 then
+				break
+			end
+			if now - startTime >= BATTLE_TIME then
+				break
+			end
+
+			if now >= nextStatus and now >= startTime then
+				nextStatus = now + 0.5
+				local parts = {}
+				for _, crew in ipairs(crews) do
+					local hp = if crew.ship.sinking then "sinking" else tostring(math.ceil(crew.ship.hp))
+					table.insert(parts, string.format("%s %s (%d)", crew.team.name, hp, #aliveIn(ctx, crew)))
+				end
+				local left = math.max(0, BATTLE_TIME - (now - startTime))
+				table.insert(parts, string.format("%d:%02d", math.floor(left / 60), math.floor(left % 60)))
+				ctx.SetStatus(table.concat(parts, "  |  "))
+			end
+		end
+
+		-- the crew with the most players left wins; a tie means no winner
+		local best: Crew? = nil
+		local bestCount = 0
+		local tie = false
+		for _, crew in ipairs(crews) do
+			local count = #aliveIn(ctx, crew)
+			if count > bestCount then
+				best, bestCount, tie = crew, count, false
+			elseif count == bestCount and count > 0 then
+				tie = true
+			end
+		end
+		if best and not tie then
+			winners = aliveIn(ctx, best)
+			ctx.SetStatus(best.team.name .. " rules the waves!")
+		else
+			ctx.SetStatus("No fleet won the sea battle!")
+		end
+		task.wait(2)
+	end)
+	if not ok then
+		warn("Naval Battle battle error: " .. tostring(err))
+	end
+
+	-- remove ships before the game loop moves players (seated players would drag a ship along)
+	for _, connection in ipairs(connections) do
+		connection:Disconnect()
+	end
+	for _, player in ipairs(players) do
+		unseat(player)
+	end
+	for _, crew in ipairs(crews) do
+		Ship.destroy(crew.ship)
+	end
+	for _, tag in ipairs(tags) do
+		tag:Destroy()
+	end
+	folder:Destroy()
+
+	return winners
 end
 
 function NavalBattle.Run(ctx: any): { Player }
@@ -285,7 +605,9 @@ function NavalBattle.Run(ctx: any): { Player }
 	end
 	focus = if #gates > 0 then focus / #gates else flood.Position
 
-	local startLevel, setLevel, resetFlood = makeFlood(flood)
+	local startLevel, setLevel, resetFlood, waterRadius = makeFlood(flood)
+	local center = Vector3.new(flood.Position.X, 0, flood.Position.Z)
+	local winners: { Player } = {}
 	local wallTop = findWallTop(colosseum, gates, startLevel)
 	local maxLevel = math.min(startLevel + FLOOD_DEPTH, wallTop - WALL_MARGIN)
 	local level = startLevel
@@ -346,8 +668,11 @@ function NavalBattle.Run(ctx: any): { Player }
 			hidePart(stream)
 		end
 
-		ctx.SetStatus("The arena is a sea! (Ships and gameplay coming soon)")
-		task.wait(HOLD_TIME)
+		ctx.SetStatus("The arena is a sea! To the ships!")
+		task.wait(1)
+
+		-- 4. the sea battle
+		winners = runBattle(ctx, center, level, waterRadius)
 	end)
 	if not ok then
 		warn("Naval Battle error: " .. tostring(err))
@@ -389,7 +714,7 @@ function NavalBattle.Run(ctx: any): { Player }
 		restoreAll()
 	end)
 
-	return {}
+	return winners
 end
 
 return NavalBattle
