@@ -193,6 +193,11 @@ Tuning constants at the top of the file: `CHUTE_STEP`, `FADE_TIME`, `GATE_TIME`,
   - The last ship afloat, or the last team standing, wins.
 - **Ships:** build them as a template in `ServerStorage.MiniGameAssets`, cloned into `workspace.Arenas` each round, and
   moved by the server.
+- **QUEUED (after phase 2): crew bots for low player counts.** Requested by Jon 2026-12-13. Fill empty
+  crew slots so every ship sails with 5 roles (helmsman, 2 gunners, 2 loaders). Plan: server-side NPC rigs
+  (R15 dummies, team-coloured, "Bot" name tag), seated in empty role seats; bot helmsman steers toward the nearest
+  enemy / rams, bot gunners fire when a target is in arc, bot loaders reload. Bots never win or count as alive
+  players; a crew of only bots is not a team. Decide: minimum ships (always 4 with bots?) and bot difficulty.
 - **TODO (later): smoother flood fill.** Terrain water rises in visible steps (2 terrain writes per second,
   `TERRAIN_RATE`; measured 49 writes, max 1.2 ms each, so there is headroom to raise the rate or animate the
   FloodWater part surface on top while terrain fills underneath). Requested by Jon 2026-12-13.
