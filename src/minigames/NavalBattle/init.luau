@@ -1,7 +1,8 @@
 --!strict
 -- NavalBattle (ModuleScript in ServerStorage > MiniGames)
--- WORK IN PROGRESS (phase 1): the flood, then up to 4 ships with crews of 5 that steer and ram each other.
--- Cannons and spears are phase 2 (the cannons are placeholders). Test it with ForceGame = "NavalBattle".
+-- Phase 2: the flood, then up to 4 ships with crews of 5 that steer, ram, fire cannons and throw spears.
+-- Combat.luau runs the cannons, loading and spears; NavalCombatClient (src/client) is the player side.
+-- Test it with ForceGame = "NavalBattle".
 --
 -- ===== The battle =====
 -- Ships: clamp(ceil(players / 5), 2, 4), players split evenly. Roles in order: Helmsman (sits at the helm,
@@ -36,7 +37,8 @@
 -- 1. The cascade: ChuteWater segments in Lobby.Colosseum.AqueductCascade light up from the top down,
 --    then the Waterfall parts, Splash and Mist emitters.
 -- 2. The sluice gates (Lobby.Colosseum.WaterInlets.SluiceGate) lift, and WaterStream + WaterPour start.
--- 3. AqueductCascade.FloodWater appears and rises from its floor level FLOOD_DEPTH studs, capped just under the arena wall top.
+-- 3. AqueductCascade.FloodWater appears and rises smoothly FLOOD_DEPTH studs (capped under the arena wall top).
+--    Terrain water fills in just under it; once full, the part fades out and players swim in the terrain water.
 -- Cleanup runs everything backwards and puts every part, emitter and attribute back exactly as it was.
 -- The pit doors stay closed: the water floods over the sand.
 
@@ -44,6 +46,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local Combat = require(script.Combat)
 local Ship = require(script.Ship)
 
 local NavalBattle = {}
@@ -82,7 +85,9 @@ local UPDATE_RATE = 10 -- water level updates per second (server side, as the gu
 -- Real Roblox Terrain water: players swim, parts float, waves. Filled only where the arena is empty air
 -- and fully removed after the round. If the arena has any terrain in it, the FloodWater part is used instead.
 local USE_TERRAIN_WATER = true
-local TERRAIN_RATE = 2 -- terrain water updates per second while filling (each update is a big terrain write)
+local TERRAIN_RATE = 3 -- terrain water updates per second while filling (each update is a big terrain write)
+local SURFACE_LEAD = 1 -- while filling, terrain water stays this far under the visible FloodWater surface
+local TERRAIN_SETTLE = 1.5 -- seconds between the last terrain write and fading the surface part out
 local TERRAIN_EDGE = 1 -- terrain water radius is this much smaller than the FloodWater part
 -- Heights are relative to the map, not absolute: the Colosseum has been moved since the guide was written,
 -- so FloodWater's MaxY/FloorY attributes are out of date and are not used.
@@ -473,6 +478,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 	local tags: { BillboardGui } = {}
 	local connections: { RBXScriptConnection } = {}
 	local winners: { Player } = {}
+	local combat: Combat.Handle? = nil
 
 	local ok, err = pcall(function()
 		-- ships on a ring, bows toward the centre
@@ -522,8 +528,32 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			end
 		end
 
-		-- ramming: the ship that drives into another deals damage by its own speed toward it
 		local nextStatus = 0
+
+		-- cannons, loading and spears (Combat.luau)
+		local infos: { Combat.CrewInfo } = {}
+		for index, crew in ipairs(crews) do
+			local roles: { [Player]: string } = {}
+			for slot, player in ipairs(crew.players) do
+				roles[player] = if slot == 1 then "Helmsman" elseif slot <= 3 then "Gunner" else "Loader"
+			end
+			infos[index] = { ship = crew.ship, players = crew.players, roles = roles }
+		end
+		combat = Combat.start({
+			crews = infos,
+			waterY = waterY,
+			folder = folder,
+			isAlive = function(player: Player): boolean
+				return ctx.IsAlive(player)
+			end,
+			unseat = unseat,
+			onSunk = function(target: number, by: number)
+				ctx.SetStatus(crews[by].team.name .. " sank " .. crews[target].team.name .. " with cannon fire!")
+				nextStatus = os.clock() + 3
+			end,
+		})
+
+		-- ramming: the ship that drives into another deals damage by its own speed toward it
 		local lastHit: { [string]: number } = {}
 		local function onTouch(crew: Crew, myPart: BasePart, other: BasePart)
 			local model = other:FindFirstAncestorWhichIsA("Model")
@@ -583,7 +613,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 
 		local boardTime = os.clock()
 		local startTime = boardTime + START_DELAY
-		ctx.SetStatus("Man your ships! Helmsman: W/S sail, A/D steer. Ram the enemy with your bronze ram!")
+		ctx.SetStatus("Man your ships! Helmsman steers, gunners fire, loaders carry cannonballs and throw spears!")
 
 		while true do
 			local dt = RunService.Heartbeat:Wait()
@@ -594,6 +624,9 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 					crew.velocity = crew.ship.root.AssemblyLinearVelocity
 				end
 				Ship.step(crew.ship, dt, now, center, limit, now < startTime)
+			end
+			if combat then
+				combat.step(dt, now, now < startTime)
 			end
 
 			-- players in the water have swimLimit seconds to get back aboard (the timer resets once they do)
@@ -673,6 +706,12 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 	for _, connection in ipairs(connections) do
 		connection:Disconnect()
 	end
+	if combat then
+		local stopped, stopErr = pcall(combat.stop)
+		if not stopped then
+			warn("Naval Battle combat cleanup error: " .. tostring(stopErr))
+		end
+	end
 	for _, player in ipairs(players) do
 		unseat(player)
 	end
@@ -700,6 +739,7 @@ function NavalBattle.Run(ctx: any): { Player }
 		return {}
 	end
 	local flood: BasePart = floodPart
+	local floodCollide = flood.CanCollide
 
 	-- chutes light up from the top of the stands downwards, like water running down
 	local chutes = partsNamed(cascade, "ChuteWater")
@@ -746,14 +786,16 @@ function NavalBattle.Run(ctx: any): { Player }
 	local lastFill = 0
 	local function setWaterLevel(y: number)
 		level = y
+		-- the FloodWater part is the visible surface and rises smoothly every update (10 per second);
+		-- terrain water fills in behind it a little below the surface, in fewer, bigger writes
+		setLevel(y)
 		if not useTerrain then
-			setLevel(y)
 			return
 		end
 		local now = os.clock()
 		if now - lastFill >= 1 / TERRAIN_RATE or y >= maxLevel then
 			lastFill = now
-			fillTerrainWater(center, terrainRadius, terrainBottom, y)
+			fillTerrainWater(center, terrainRadius, terrainBottom, if y >= maxLevel then y else y - SURFACE_LEAD)
 			local ms = (os.clock() - now) * 1000
 			fillCalls += 1
 			fillTotal += ms
@@ -796,15 +838,20 @@ function NavalBattle.Run(ctx: any): { Player }
 		end
 		setEmitters(pours, true)
 
-		-- 3. the arena fills
-		if not useTerrain then
-			showPart(flood)
-		end
+		-- 3. the arena fills: the FloodWater part is always the visible, smoothly rising surface
+		-- (terrain writes reach players in chunks, so terrain alone looked invisible, then all at once)
+		flood.CanCollide = false
+		showPart(flood)
 		animateLevel(setWaterLevel, startLevel, maxLevel, FILL_TIME, function(t)
 			ctx.SetStatus(string.format("The Colosseum is flooding... %d%%", math.floor(t * 100)))
 		end)
 
 		if useTerrain then
+			-- the terrain is full now: give it a moment to reach every player, then fade the surface part out
+			-- so players swim in the real water
+			task.wait(TERRAIN_SETTLE)
+			hidePart(flood)
+			task.delay(FADE_TIME + 0.1, resetFlood)
 			print(
 				string.format(
 					"Naval Battle: terrain water fill %d writes, max %.1f ms, total %.1f ms",
@@ -871,6 +918,7 @@ function NavalBattle.Run(ctx: any): { Player }
 			end
 		end
 		resetFlood()
+		flood.CanCollide = floodCollide
 		for _, gate in ipairs(gates) do
 			gate.part.CFrame = gate.closed
 			gate.part:SetAttribute("Open", gate.wasOpen)
