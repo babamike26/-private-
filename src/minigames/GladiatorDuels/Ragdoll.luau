@@ -40,6 +40,9 @@ local RESPONSIVENESS = 30
 local MAX_ANGULAR_SPEED = 25 -- rad/s: stops limbs snapping instantly, gives the swaying feel
 
 local DUEL_WALKSPEED = 12
+-- Ragdolled, the HumanoidRootPart is its own assembly of under 3 mass, lighter than a weapon. The weapon's pull
+-- pushes back on it (reaction force), which tossed fighters around. A heavy root keeps the stance planted.
+local ROOT_MASS = 40
 
 type Saved = {
 	motors: { Motor6D | AnimationConstraint },
@@ -55,6 +58,8 @@ type Saved = {
 	requiresNeck: boolean,
 	strength: number,
 	limp: boolean,
+	root: BasePart,
+	rootProps: PhysicalProperties?,
 }
 
 local saved: { [Model]: Saved } = {}
@@ -126,6 +131,8 @@ function Ragdoll.Setup(character: Model): boolean
 		requiresNeck = humanoid.RequiresNeck,
 		strength = 1,
 		limp = false,
+		root = root,
+		rootProps = root.CustomPhysicalProperties,
 	}
 	saved[character] = s
 
@@ -135,6 +142,9 @@ function Ragdoll.Setup(character: Model): boolean
 	humanoid.WalkSpeed = DUEL_WALKSPEED
 	humanoid.JumpPower = 0
 	humanoid.JumpHeight = 0
+	local size = root.Size
+	local density = math.clamp(ROOT_MASS / (size.X * size.Y * size.Z), 0.01, 100)
+	root.CustomPhysicalProperties = PhysicalProperties.new(density, 0.7, 0, 1, 1)
 
 	-- Collision groups (see Weapons.SetupCollisionGroups)
 	for _, d in ipairs(character:GetDescendants()) do
@@ -311,6 +321,9 @@ function Ragdoll.Teardown(character: Model)
 			part.CollisionGroup = group
 			part.CanCollide = s.collide[part]
 		end
+	end
+	if s.root.Parent then
+		s.root.CustomPhysicalProperties = s.rootProps
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then

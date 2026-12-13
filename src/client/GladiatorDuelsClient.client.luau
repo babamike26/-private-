@@ -303,7 +303,12 @@ local function update(s: Session, dt: number)
 		s.yaw += (s.stick.X * YAW_LIMIT - s.yaw) * a
 		s.pitch += (s.stick.Y * PITCH_MAX - s.pitch) * a
 	end
-	local swinging = s.swingMouse or s.swingPad or s.swingTouch ~= nil
+	-- Studio-only test hook: a server-set player attribute PD_DebugAim (Vector2, degrees) holds the aim there.
+	local debugAim = if RunService:IsStudio() then player:GetAttribute("PD_DebugAim") else nil
+	if typeof(debugAim) == "Vector2" then
+		s.yaw, s.pitch = math.rad(debugAim.X), math.rad(debugAim.Y)
+	end
+	local swinging = s.swingMouse or s.swingPad or s.swingTouch ~= nil or debugAim ~= nil
 	local yaw, pitch = s.yaw, s.pitch
 	if s.blocking then
 		yaw, pitch = BLOCK_YAW, BLOCK_PITCH

@@ -43,11 +43,11 @@ export type Rig = {
 -- Matched loadouts: both fighters in a duel get the same one.
 Weapons.Pool = {
 	{ Id = "Gladius", Name = "Gladius", Weight = 1.0, Mass = 4, Reach = 3.6 },
-	{ Id = "Mace", Name = "Mace", Weight = 1.45, Mass = 8, Reach = 3.6 },
+	{ Id = "Mace", Name = "Mace", Weight = 1.35, Mass = 5, Reach = 3.6 },
 } :: { Def }
 
 -- Arm strength. Tune these first if swings feel too floaty (raise) or too twitchy (lower).
-local ARM_FORCE = 7000 -- AlignPosition.MaxForce on the grip
+local ARM_FORCE = 5500 -- AlignPosition.MaxForce on the grip (its reaction pushes the body: too high tosses it)
 local ARM_SPEED = 90 -- AlignPosition.MaxVelocity, studs/s
 local ARM_RESPONSIVENESS = 55
 local WRIST_TORQUE = 5000 -- AlignOrientation.MaxTorque on the grip
