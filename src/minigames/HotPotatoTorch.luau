@@ -3,8 +3,9 @@
 -- The pit blows open (the doors drop like trapdoors), the first sand ring around it crumbles into the lava,
 -- and a network of stone columns rises out of the lava (winding paths and choke points). Everyone is put on
 -- the columns. A lit torch drifts over to the nearest player and floats above their head. Pass it on by
--- touching someone, or press Throw once (E / button) to throw it at the player you're facing; the fuse keeps
--- running while it flies. It's on a hidden fuse: it ticks faster and burns bigger as it gets close.
+-- touching someone, or press Throw once (E / button) to throw it where you aim: it flies in an arc, anyone
+-- it passes catches it, and when it lands it chases the closest player. The fuse keeps running throughout.
+-- It's on a hidden fuse: it ticks faster and burns bigger as it gets close.
 -- When it goes off, the blast throws the holder hard and pushes anyone nearby. Land in the lava, or
 -- back on the sand, and you're out; land on a column and you're still in. The torch then drifts to the next
 -- player. With a big crowd there are several torches. Last one standing wins.
@@ -46,9 +47,17 @@ local NEAR_KNOCK = 55 -- sideways speed at the centre of the blast (less further
 local NEAR_LIFT = 32
 
 -- ===== throwing =====
-local THROW_RANGE = 70 -- studs: how far a thrown torch can reach a player
-local THROW_CONE = math.rad(50) -- the target has to be within this angle of where the thrower is facing
-local THROW_PULL = 7 -- a thrown torch flies faster than a drifting one
+-- A thrown torch flies where the thrower aims, then chases the closest player.
+local THROW_SPEED = 110 -- studs per second as it leaves the hand
+local THROW_LIFT = 12 -- a little extra upward push so it arcs
+local THROW_GRAVITY = 40 -- how fast the arc drops (lighter than real gravity so it carries)
+local THROW_RANGE = 80 -- studs: the farthest it flies before it starts chasing
+local THROW_TIME_MAX = 1.5 -- seconds in the air at most
+local CATCH_RADIUS = 5 -- a player this close to a flying torch catches it
+local CHASE_SPEED = 18 -- studs per second when it starts chasing (players walk at 16)
+local CHASE_SPEEDUP = 1.5 -- it gets this much faster every second it chases
+local CHASE_SPEED_MAX = 28
+local CHASE_GRAB = 3 -- studs from the target's head to land on them
 local REMOTE_NAME = "TorchThrow" -- RemoteEvent in ReplicatedStorage, fired by TorchThrowClient
 local THROW_ATTRIBUTE = "TorchThrow" -- player attribute: true while that player may throw
 
@@ -585,8 +594,15 @@ type Torch = {
 	lastGiveAt: number,
 	flyingTo: Player?,
 	flyStart: number,
-	thrown: boolean, -- this flight is a throw: the fuse keeps running and it flies faster
+	thrown: boolean, -- the fuse keeps running while it travels (thrown, or its holder went out)
 	canThrow: boolean, -- the holder still has their throw
+	flying: boolean, -- thrown and still in the air
+	flyVel: Vector3,
+	flyFrom: Vector3,
+	thrower: Player?,
+	chasing: boolean, -- landed from a throw: chasing the closest player
+	chaseTarget: Player?,
+	chaseStart: number,
 	gone: boolean,
 }
 
@@ -666,6 +682,13 @@ local function makeTorch(parent: Instance, at: Vector3): Torch
 		flyStart = 0,
 		thrown = false,
 		canThrow = false,
+		flying = false,
+		flyVel = Vector3.zero,
+		flyFrom = at,
+		thrower = nil,
+		chasing = false,
+		chaseTarget = nil,
+		chaseStart = 0,
 		gone = false,
 	}
 end
@@ -693,6 +716,9 @@ local function attach(torch: Torch, player: Player): boolean
 	torch.holder = player
 	torch.flyingTo = nil
 	torch.thrown = false
+	torch.flying = false
+	torch.chasing = false
+	torch.chaseTarget = nil
 	torch.canThrow = true
 	setThrowButton(player, true)
 	return true
@@ -761,9 +787,10 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 		return list
 	end
 
-	local function holdsTorch(player: Player): boolean
+	local function holdsTorch(player: Player, except: Torch?): boolean
 		for _, torch in ipairs(torches) do
-			if not torch.gone and (torch.holder == player or torch.flyingTo == player) then
+			local busy = torch.holder == player or torch.flyingTo == player or torch.chaseTarget == player
+			if not torch.gone and torch ~= except and busy then
 				return true
 			end
 		end
@@ -810,50 +837,44 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 		torch.flyingTo = player
 		torch.flyStart = now
 		torch.thrown = false
+		torch.flying = false
+		torch.chasing = false
+		torch.chaseTarget = nil
 	end
 
-	-- the holder throws the torch at the player they're facing (the fuse keeps running)
-	local function throwTorch(player: Player, look: Vector3): boolean
+	-- the holder throws the torch where they aim: it flies in an arc, and anyone it passes catches it.
+	-- When it lands or hits something it chases the closest player. The fuse keeps running.
+	local function throwTorch(player: Player, aim: Vector3): boolean
 		local now = os.clock()
 		for _, torch in ipairs(torches) do
 			if not torch.gone and torch.holder == player and torch.canThrow then
 				if now - torch.caughtAt < CATCH_COOLDOWN then
 					return false
 				end
+				local head = getHead(player)
 				local root = getRoot(player)
-				if not root then
+				if not head or not root then
 					return false
 				end
-				local facing = Vector3.new(look.X, 0, look.Z)
-				facing = if facing.Magnitude > 0.01 then facing.Unit else root.CFrame.LookVector
-				local best: Player? = nil
-				local bestScore = math.huge
-				for _, other in ipairs(alivePlayers()) do
-					local otherRoot = getRoot(other)
-					local backTooSoon = other == torch.lastGiver and now - torch.lastGiveAt < NO_PASS_BACK
-					if other ~= player and otherRoot and not holdsTorch(other) and not backTooSoon then
-						local d = otherRoot.Position - root.Position
-						local flat = Vector3.new(d.X, 0, d.Z)
-						local dist = flat.Magnitude
-						if dist > 0.5 and d.Magnitude <= THROW_RANGE then
-							local angle = math.acos(math.clamp(facing:Dot(flat.Unit), -1, 1))
-							if angle <= THROW_CONE then
-								local score = dist * (1 + angle) -- close and straight ahead wins
-								if score < bestScore then
-									best, bestScore = other, score
-								end
-							end
-						end
-					end
-				end
-				if not best then
-					return false -- nobody that way: keep the torch and the throw
+				local dir = aim.Unit
+				if Vector3.new(dir.X, 0, dir.Z).Magnitude < 0.05 then
+					dir = root.CFrame.LookVector -- straight up or down: throw it forward instead
+				elseif dir.Y < -0.6 then
+					dir = Vector3.new(dir.X, -0.6, dir.Z).Unit -- not straight into your own feet
 				end
 				setSpeed(player, false)
+				release(torch)
 				torch.lastGiver = player
 				torch.lastGiveAt = now
-				sendTo(torch, best, now)
 				torch.thrown = true
+				torch.flying = true
+				torch.chasing = false
+				torch.chaseTarget = nil
+				torch.thrower = player
+				torch.flyFrom = head.Position + Vector3.new(0, HOVER_HEIGHT, 0)
+				torch.flyVel = dir * THROW_SPEED + Vector3.new(0, THROW_LIFT, 0)
+				torch.flyStart = now
+				torch.model:PivotTo(CFrame.new(torch.flyFrom) * CFrame.Angles(0, 0, math.pi / 2))
 				return true
 			end
 		end
@@ -905,6 +926,65 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 			removeTorch(torch)
 		end
 	end
+
+	-- the fuse: ticks faster and the flame grows as it burns down; returns how far it has burned (0 to 1)
+	local function burnFuse(torch: Torch, t: number): number
+		local progress = math.clamp((t - torch.fuseStart) / math.max(torch.fuse, 0.01), 0, 1)
+		torch.fire.Size = 3 + progress * 7
+		torch.light.Range = 10 + progress * 10
+		if t >= torch.nextTick then
+			torch.tick.PlaybackSpeed = 1 + progress * 0.8
+			torch.tick:Play()
+			torch.nextTick = t + (0.9 - progress * 0.78)
+		end
+		return progress
+	end
+
+	-- pushes everyone near a blast (except the holder, who is thrown separately)
+	local function pushNear(at: Vector3, except: Player?)
+		for _, other in ipairs(alivePlayers()) do
+			local otherRoot = getRoot(other)
+			if other ~= except and otherRoot then
+				local d = otherRoot.Position - at
+				if d.Magnitude <= BLAST_RADIUS then
+					local strength = 1 - d.Magnitude / BLAST_RADIUS
+					local flat = Vector3.new(d.X, 0, d.Z)
+					local dir = if flat.Magnitude > 0.1 then flat.Unit else Vector3.new(1, 0, 0)
+					local push = dir * (NEAR_KNOCK * (0.4 + 0.6 * strength))
+					knock(other, push + Vector3.new(0, NEAR_LIFT * (0.5 + 0.5 * strength), 0))
+				end
+			end
+		end
+	end
+
+	-- a torch still flying or chasing when its fuse runs out goes off where it is
+	local function airFuse(torch: Torch, t: number): boolean
+		if burnFuse(torch, t) < 1 then
+			return false
+		end
+		local at = torch.head.Position
+		boom(at, folder)
+		pushNear(at, nil)
+		ctx.SetStatus("BOOM! The torch went off in the air!")
+		torch.flying = false
+		torch.chasing = false
+		torch.chaseTarget = nil
+		if activeTorches() > wantedTorches() then
+			removeTorch(torch)
+		else
+			local nextPlayer = nearestFree(at, nil)
+			if nextPlayer then
+				sendTo(torch, nextPlayer, t) -- drifts over and starts a fresh fuse
+			else
+				removeTorch(torch)
+			end
+		end
+		return true
+	end
+
+	-- what a thrown torch can hit: everything except the torches and the players
+	local flightRay = RaycastParams.new()
+	flightRay.FilterType = Enum.RaycastFilterType.Exclude
 
 	-- out: burn in the lava for a moment, then off to the Emperor's Box
 	local function burnOut(player: Player, root: BasePart)
@@ -1043,6 +1123,96 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 					continue
 				end
 
+				-- thrown: flying in an arc where the thrower aimed
+				if torch.flying then
+					local skip: { Instance } = {}
+					for _, other in ipairs(torches) do
+						if not other.gone then
+							table.insert(skip, other.model)
+						end
+					end
+					for _, player in ipairs(ctx.Players) do
+						if player.Character then
+							table.insert(skip, player.Character)
+						end
+					end
+					flightRay.FilterDescendantsInstances = skip
+					torch.flyVel -= Vector3.new(0, THROW_GRAVITY * dt, 0)
+					local pos = torch.stick.Position
+					local step = torch.flyVel * dt
+					local hit = if step.Magnitude > 0.001 then workspace:Raycast(pos, step, flightRay) else nil
+					local newPos = if hit then hit.Position - step.Unit * 1.5 else pos + step
+					torch.model:PivotTo(CFrame.new(newPos) * CFrame.Angles(t * 15, t * 9, math.pi / 2))
+					-- anyone it flies past catches it (not the thrower)
+					local catcher: Player? = nil
+					for _, other in ipairs(alivePlayers()) do
+						if other ~= torch.thrower and not holdsTorch(other, torch) then
+							local r = getRoot(other)
+							local h = getHead(other)
+							local close = (r and (r.Position - newPos).Magnitude <= CATCH_RADIUS)
+								or (h and (h.Position - newPos).Magnitude <= CATCH_RADIUS)
+							if close then
+								catcher = other
+								break
+							end
+						end
+					end
+					if catcher then
+						giveTo(torch, catcher, t) -- the fuse keeps running
+					elseif
+						hit
+						or (newPos - torch.flyFrom).Magnitude >= THROW_RANGE
+						or t - torch.flyStart > THROW_TIME_MAX
+						or newPos.Y < floorY - 4
+					then
+						torch.flying = false
+						torch.chasing = true
+						torch.chaseStart = t
+					end
+					if torch.holder == nil then
+						airFuse(torch, t)
+					end
+					continue
+				end
+
+				-- landed from a throw: chases whoever is closest (the thrower too, after a moment)
+				if torch.chasing then
+					local pos = torch.stick.Position
+					local throwerOk = t - torch.lastGiveAt >= NO_PASS_BACK
+					local target: Player? = nil
+					local targetHead: BasePart? = nil
+					local best = math.huge
+					for _, other in ipairs(alivePlayers()) do
+						if (other ~= torch.thrower or throwerOk) and not holdsTorch(other, torch) then
+							local h = getHead(other)
+							if h then
+								local d = (h.Position - pos).Magnitude
+								if d < best then
+									target, targetHead, best = other, h, d
+								end
+							end
+						end
+					end
+					torch.chaseTarget = target
+					if target and targetHead then
+						local goal = targetHead.Position + Vector3.new(0, HOVER_HEIGHT, 0)
+						local speed = math.min(CHASE_SPEED_MAX, CHASE_SPEED + (t - torch.chaseStart) * CHASE_SPEEDUP)
+						local d = goal - pos
+						local newPos = if d.Magnitude <= speed * dt then goal else pos + d.Unit * speed * dt
+						torch.model:PivotTo(CFrame.new(newPos) * CFrame.Angles(0, t * 8, 0) * CFrame.Angles(0, 0, math.pi / 2))
+						if (goal - newPos).Magnitude < CHASE_GRAB then
+							giveTo(torch, target, t) -- the fuse keeps running
+							continue
+						end
+					else
+						-- nobody to chase yet: hang in the air, burning
+						local bob = math.sin(t * 5) * 0.03
+						torch.model:PivotTo(torch.model:GetPivot() * CFrame.new(0, bob, 0))
+					end
+					airFuse(torch, t)
+					continue
+				end
+
 				-- drifting toward a player
 				local target = torch.flyingTo
 				if target then
@@ -1060,7 +1230,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 					end
 					local goal = head.Position + Vector3.new(0, HOVER_HEIGHT, 0)
 					local pos = torch.stick.Position
-					local pull = if torch.thrown then THROW_PULL else FLY_PULL
+					local pull = if torch.thrown then FLY_PULL * 1.75 else FLY_PULL
 					local newPos = pos + (goal - pos) * math.min(1, dt * pull)
 					local spin = CFrame.Angles(0, t * (if torch.thrown then 12 else 4), 0)
 					torch.model:PivotTo(CFrame.new(newPos) * spin * CFrame.Angles(0, 0, math.pi / 2))
@@ -1100,14 +1270,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 				end
 
 				-- the fuse: ticks faster and the flame grows as it burns down
-				local progress = math.clamp((t - torch.fuseStart) / torch.fuse, 0, 1)
-				torch.fire.Size = 3 + progress * 7
-				torch.light.Range = 10 + progress * 10
-				if t >= torch.nextTick then
-					torch.tick.PlaybackSpeed = 1 + progress * 0.8
-					torch.tick:Play()
-					torch.nextTick = t + (0.9 - progress * 0.78)
-				end
+				local progress = burnFuse(torch, t)
 
 				if progress >= 1 then
 					-- BOOM: the blast throws the holder hard and pushes everyone near
@@ -1125,19 +1288,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 						dir = if dir.Magnitude > 0.01 then dir.Unit else Vector3.new(1, 0, 0)
 						knock(holder, dir * HOLDER_KNOCK + Vector3.new(0, HOLDER_LIFT, 0))
 					end
-					for _, other in ipairs(alivePlayers()) do
-						local otherRoot = getRoot(other)
-						if other ~= holder and otherRoot then
-							local d = otherRoot.Position - at
-							if d.Magnitude <= BLAST_RADIUS then
-								local strength = 1 - d.Magnitude / BLAST_RADIUS
-								local flat = Vector3.new(d.X, 0, d.Z)
-								local dir = if flat.Magnitude > 0.1 then flat.Unit else Vector3.new(1, 0, 0)
-								local push = dir * (NEAR_KNOCK * (0.4 + 0.6 * strength))
-								knock(other, push + Vector3.new(0, NEAR_LIFT * (0.5 + 0.5 * strength), 0))
-							end
-						end
-					end
+					pushNear(at, holder)
 					ctx.SetStatus("BOOM! " .. holder.DisplayName .. " got blasted!")
 					if activeTorches() > wantedTorches() then
 						removeTorch(torch) -- fewer players now: fewer torches
