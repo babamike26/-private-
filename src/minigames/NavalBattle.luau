@@ -27,7 +27,7 @@
 -- 1. The cascade: ChuteWater segments in Lobby.Colosseum.AqueductCascade light up from the top down,
 --    then the Waterfall parts, Splash and Mist emitters.
 -- 2. The sluice gates (Lobby.Colosseum.WaterInlets.SluiceGate) lift, and WaterStream + WaterPour start.
--- 3. AqueductCascade.FloodWater appears and rises from its floor level to TARGET_Y (34), just under the wall top.
+-- 3. AqueductCascade.FloodWater appears and rises from its floor level FLOOD_DEPTH studs, capped just under the arena wall top.
 -- Cleanup runs everything backwards and puts every part, emitter and attribute back exactly as it was.
 -- The pit doors stay closed: the water floods over the sand.
 
@@ -41,16 +41,18 @@ NavalBattle.Description = "By order of the Emperor, the Colosseum floods for a s
 local CHUTE_STEP = 0.2 -- seconds between chute segments lighting up (the water running down the stands)
 local FADE_TIME = 0.5 -- seconds for a water part to fade in or out
 local GATE_TIME = 1.8 -- seconds for a sluice gate to lift or drop
-local FILL_TIME = 24 -- seconds for the arena to fill to TARGET_Y
+local FILL_TIME = 24 -- seconds for the arena to fill to full depth
 local HOLD_TIME = 6 -- seconds of full arena before the round ends (placeholder until there's gameplay)
 local DRAIN_TIME = 8 -- seconds for the water to drain away after the round
 local UPDATE_RATE = 10 -- water level updates per second (server side, as the guide suggests)
-local TARGET_Y = 34 -- how high the flood rises (replaces FloodWater's MaxY attribute, which is 30 in the map)
-local WALL_TOP = 36 -- above this the water would spill over the arena wall
-local MAX_SAFE_Y = WALL_TOP - 1 -- TARGET_Y is clamped to this; going higher needs the LavaBarrier glass
+-- Heights are relative to the map, not absolute: the Colosseum has been moved since the guide was written,
+-- so FloodWater's MaxY/FloorY attributes are out of date and are not used.
+local FLOOD_DEPTH = 32 -- studs the water rises above its starting level (the sand)
+local WALL_MARGIN = 1 -- the water stops at least this far below the top of the arena wall
+local GATE_TO_WALL_TOP = 12 -- fallback: the wall top is this far above the sluice gates (24 -> 36 in the guide)
+local FALLBACK_WALL_HEIGHT = 34 -- last fallback: wall top above the water's starting level
 local DEFAULT_SHOW_MATERIAL = Enum.Material.Glass
 local DEFAULT_SHOW_TRANSPARENCY = 0.25
-local FALLBACK_FOCUS = Vector3.new(0, 20, -200) -- where the sluice gates and cascade are, if they can't be found
 
 type SavedPart = { part: BasePart, material: Enum.Material, transparency: number }
 type SavedEmitter = { emitter: ParticleEmitter, enabled: boolean }
@@ -157,6 +159,43 @@ end
 -- ===== the flood surface =====
 -- FloodWater is a big flat cylinder. This finds which of its axes points up, keeps its bottom where it is,
 -- and stretches it upwards so the surface sits at the level asked for.
+-- world Y of the highest point of a part, whatever its rotation
+local function topY(part: BasePart): number
+	local cf, s = part.CFrame, part.Size
+	return cf.Position.Y
+		+ (math.abs(cf.RightVector.Y) * s.X + math.abs(cf.UpVector.Y) * s.Y + math.abs(cf.LookVector.Y) * s.Z) / 2
+end
+
+-- top of the arena wall: the Lobby.Colosseum.Walls "Podium" parts, else sluice gates + GATE_TO_WALL_TOP
+local function findWallTop(colosseum: Instance?, gates: { Gate }, startLevel: number): number
+	local walls = colosseum and colosseum:FindFirstChild("Walls")
+	local best: number? = nil
+	if walls then
+		for _, d in ipairs(walls:GetDescendants()) do
+			if d:IsA("BasePart") and d.Name == "Podium" then
+				local y = topY(d)
+				if not best or y > best then
+					best = y
+				end
+			end
+		end
+	end
+	if best then
+		return best
+	end
+	for _, gate in ipairs(gates) do
+		local y = gate.closed.Position.Y + GATE_TO_WALL_TOP
+		if not best or y > best then
+			best = y
+		end
+	end
+	if best then
+		return best
+	end
+	warn("Naval Battle: arena wall not found, using a fallback height")
+	return startLevel + FALLBACK_WALL_HEIGHT
+end
+
 local function makeFlood(flood: BasePart)
 	local cf = flood.CFrame
 	local size = flood.Size
@@ -244,13 +283,11 @@ function NavalBattle.Run(ctx: any): { Player }
 		})
 		focus += part.Position
 	end
-	focus = if #gates > 0 then focus / #gates else FALLBACK_FOCUS
+	focus = if #gates > 0 then focus / #gates else flood.Position
 
 	local startLevel, setLevel, resetFlood = makeFlood(flood)
-	local maxLevel = math.min(TARGET_Y, MAX_SAFE_Y)
-	if TARGET_Y > MAX_SAFE_Y then
-		warn("Naval Battle: TARGET_Y is above the arena wall, clamped to " .. MAX_SAFE_Y)
-	end
+	local wallTop = findWallTop(colosseum, gates, startLevel)
+	local maxLevel = math.min(startLevel + FLOOD_DEPTH, wallTop - WALL_MARGIN)
 	local level = startLevel
 
 	-- everyone watches from the Emperor's Box: turn their cameras toward the water coming in
