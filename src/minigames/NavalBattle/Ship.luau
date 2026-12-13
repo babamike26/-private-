@@ -158,6 +158,22 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 		)
 	end
 
+	-- climbable ladders on both sides, from below the waterline to the rail, so swimmers can get back aboard
+	for _, side in ipairs({ -1, 1 }) do
+		local ladder = Instance.new("TrussPart")
+		ladder.Name = "Ladder"
+		ladder.Size = Vector3.new(2, 8, 2)
+		ladder.CFrame = base * CFrame.new(side * 7, -1, 8)
+		ladder.Color = DARK_WOOD
+		ladder.Material = Enum.Material.Wood
+		ladder.Massless = true
+		ladder.Parent = model
+		local ladderWeld = Instance.new("WeldConstraint")
+		ladderWeld.Part0 = root
+		ladderWeld.Part1 = ladder
+		ladderWeld.Parent = ladder
+	end
+
 	-- helm: the helmsman sits here; W/S set the speed, A/D steer
 	local helm = Instance.new("VehicleSeat")
 	helm.Name = "Helm"
@@ -314,7 +330,7 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 	local mass = root.AssemblyMass
 	alignPos.MaxAxesForce = Vector3.new(0, (mass + 150) * workspace.Gravity * 6, 0)
 	alignOri.MaxTorque = mass * 4000
-	linVel.MaxForce = mass * 80
+	linVel.MaxForce = mass * 150 -- strong enough to push through terrain water drag
 	pcall(function()
 		root:SetNetworkOwner(nil)
 	end)

@@ -7,7 +7,8 @@
 -- Ships: clamp(ceil(players / 5), 2, 4), players split evenly. Roles in order: Helmsman (sits at the helm,
 -- W/S speed, A/D steer), Port gunner, Starboard gunner, Loader, Loader.
 -- Ramming: a ship that drives into another deals damage by closing speed (more with the bronze ram).
--- At 0 hull points a ship sinks. A player whose body goes under the water surface is out.
+-- At 0 hull points a ship sinks. Players can swim (terrain water) and climb the ladders back aboard,
+-- but SWIM_TIME seconds in the water knocks them out.
 -- The last crew with players left wins. At the time limit, the crew with the most players left wins (tie: no one).
 -- Ship.luau (child module) builds and sails the ships.
 --
@@ -61,7 +62,9 @@ local MAX_SHIPS = 4
 local ROLE_NAMES = { "Helmsman", "Port gunner", "Starboard gunner", "Loader", "Loader" }
 local BATTLE_TIME = 180 -- seconds before the round ends on time
 local START_DELAY = 4 -- seconds after boarding before the helms work
-local WATER_GRACE = 1.5 -- seconds after boarding before the water starts knocking players out
+local WATER_GRACE = 1.5 -- seconds after boarding before the swim timer starts
+local SWIM_TIME = 15 -- seconds a player can stay in the water before being knocked out (resets back aboard)
+local IN_WATER_MARGIN = 1.5 -- a player whose body centre is below the surface + this counts as in the water
 local SPAWN_RING = 120 -- studs from the arena centre where ships start
 local EDGE_MARGIN = 25 -- ships are pushed back this far inside the water's edge
 local RAM_MIN_SPEED = 5 -- closing speed (studs/s) below which a bump does no damage
@@ -76,6 +79,11 @@ local GATE_TIME = 1.8 -- seconds for a sluice gate to lift or drop
 local FILL_TIME = 24 -- seconds for the arena to fill to full depth
 local DRAIN_TIME = 8 -- seconds for the water to drain away after the round
 local UPDATE_RATE = 10 -- water level updates per second (server side, as the guide suggests)
+-- Real Roblox Terrain water: players swim, parts float, waves. Filled only where the arena is empty air
+-- and fully removed after the round. If the arena has any terrain in it, the FloodWater part is used instead.
+local USE_TERRAIN_WATER = true
+local TERRAIN_RATE = 2 -- terrain water updates per second while filling (each update is a big terrain write)
+local TERRAIN_EDGE = 1 -- terrain water radius is this much smaller than the FloodWater part
 -- Heights are relative to the map, not absolute: the Colosseum has been moved since the guide was written,
 -- so FloodWater's MaxY/FloorY attributes are out of date and are not used.
 local FLOOD_DEPTH = 32 -- studs the water rises above its starting level (the sand)
@@ -263,6 +271,68 @@ local function makeFlood(flood: BasePart)
 	return startLevel, setLevel, reset, radius
 end
 
+-- ===== terrain water =====
+local function arenaRegion(center: Vector3, radius: number, bottom: number, top: number): Region3
+	return Region3.new(
+		Vector3.new(center.X - radius - 4, bottom, center.Z - radius - 4),
+		Vector3.new(center.X + radius + 4, top, center.Z + radius + 4)
+	):ExpandToGrid(4)
+end
+
+-- true if the arena space holds no terrain at all (so filling and clearing it can't destroy anything)
+local function terrainIsClear(region: Region3): boolean
+	local ok, materials = pcall(function()
+		return (workspace.Terrain:ReadVoxels(region, 4))
+	end)
+	if not ok then
+		return false
+	end
+	local size = materials.Size
+	for x = 1, size.X do
+		for y = 1, size.Y do
+			for z = 1, size.Z do
+				if materials[x][y][z] ~= Enum.Material.Air then
+					return false
+				end
+			end
+		end
+	end
+	return true
+end
+
+local function fillTerrainWater(center: Vector3, radius: number, bottom: number, level: number)
+	local height = level - bottom
+	if height > 0 then
+		workspace.Terrain:FillCylinder(
+			CFrame.new(center.X, bottom + height / 2, center.Z),
+			height,
+			radius,
+			Enum.Material.Water
+		)
+	end
+end
+
+-- removes the water one 4-stud layer at a time from the top, then everything left in the arena space
+local function drainTerrainWater(center: Vector3, radius: number, bottom: number, top: number, seconds: number)
+	local y0 = math.floor(bottom / 4) * 4
+	local y1 = math.ceil(top / 4) * 4
+	local layers = math.max(1, (y1 - y0) / 4)
+	for k = layers - 1, 0, -1 do
+		local ly = y0 + k * 4
+		workspace.Terrain:ReplaceMaterial(
+			arenaRegion(center, radius, ly, ly + 4),
+			4,
+			Enum.Material.Water,
+			Enum.Material.Air
+		)
+		task.wait(seconds / layers)
+	end
+end
+
+local function clearTerrainWater(region: Region3)
+	workspace.Terrain:ReplaceMaterial(region, 4, Enum.Material.Water, Enum.Material.Air)
+end
+
 -- moves the water level from one height to another over some seconds, with smooth easing
 local function animateLevel(
 	setLevel: (number) -> (),
@@ -340,7 +410,48 @@ local function aliveIn(ctx: any, crew: Crew): { Player }
 	return list
 end
 
-local function runBattle(ctx: any, center: Vector3, waterY: number, radius: number): { Player }
+local function runBattle(ctx: any, center: Vector3, waterY: number, radius: number, swimLimit: number): { Player }
+	-- per-player swim timer, shown only to that player under the status bar
+	local swimTime: { [Player]: number } = {}
+	local swimGuis: { [Player]: ScreenGui } = {}
+	local function setSwimText(player: Player, text: string?)
+		local gui = swimGuis[player]
+		if not text then
+			if gui then
+				gui:Destroy()
+				swimGuis[player] = nil
+			end
+			return
+		end
+		if not gui or not gui.Parent then
+			local playerGui = player:FindFirstChildOfClass("PlayerGui")
+			if not playerGui then
+				return
+			end
+			local newGui = Instance.new("ScreenGui")
+			newGui.Name = "NavalSwim"
+			newGui.ResetOnSpawn = false
+			local label = Instance.new("TextLabel")
+			label.Name = "Text"
+			label.AnchorPoint = Vector2.new(0.5, 0)
+			label.Position = UDim2.new(0.5, 0, 0, 70)
+			label.Size = UDim2.fromOffset(320, 40)
+			label.BackgroundColor3 = Color3.fromRGB(20, 40, 70)
+			label.BackgroundTransparency = 0.3
+			label.TextColor3 = Color3.fromRGB(255, 220, 90)
+			label.Font = Enum.Font.GothamBold
+			label.TextScaled = true
+			label.Parent = newGui
+			newGui.Parent = playerGui
+			swimGuis[player] = newGui
+			gui = newGui
+		end
+		local label = (gui :: ScreenGui):FindFirstChild("Text")
+		if label and label:IsA("TextLabel") then
+			label.Text = text
+		end
+	end
+
 	local arenas = workspace:FindFirstChild("Arenas")
 	local folder = Instance.new("Folder")
 	folder.Name = "NavalBattle"
@@ -485,13 +596,23 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 				Ship.step(crew.ship, dt, now, center, limit, now < startTime)
 			end
 
-			-- anyone under the water surface is out
+			-- players in the water have swimLimit seconds to get back aboard (the timer resets once they do)
 			if now - boardTime > WATER_GRACE then
 				for _, player in ipairs(ctx.GetAlive()) do
 					local root = ctx.GetRoot(player)
-					if root and root.Position.Y < waterY then
-						unseat(player)
-						ctx.Eliminate(player)
+					if root and root.Position.Y < waterY + IN_WATER_MARGIN then
+						local t = (swimTime[player] or 0) + dt
+						swimTime[player] = t
+						if t >= swimLimit then
+							setSwimText(player, nil)
+							unseat(player)
+							ctx.Eliminate(player)
+						else
+							setSwimText(player, string.format("Swim back aboard! %ds", math.ceil(swimLimit - t)))
+						end
+					elseif swimTime[player] then
+						swimTime[player] = nil
+						setSwimText(player, nil)
 					end
 				end
 			end
@@ -561,6 +682,9 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 	for _, tag in ipairs(tags) do
 		tag:Destroy()
 	end
+	for _, gui in pairs(swimGuis) do
+		gui:Destroy()
+	end
 	folder:Destroy()
 
 	return winners
@@ -610,6 +734,33 @@ function NavalBattle.Run(ctx: any): { Player }
 	local maxLevel = math.min(startLevel + FLOOD_DEPTH, wallTop - WALL_MARGIN)
 	local level = startLevel
 
+	-- terrain water if the arena space is empty, else the FloodWater part
+	local terrainBottom = startLevel - 3
+	local terrainRadius = waterRadius - TERRAIN_EDGE
+	local region = arenaRegion(center, terrainRadius, terrainBottom - 4, maxLevel + 8)
+	local useTerrain = USE_TERRAIN_WATER and terrainIsClear(region)
+	if USE_TERRAIN_WATER and not useTerrain then
+		warn("Naval Battle: the arena has terrain in it, using the FloodWater part instead of terrain water")
+	end
+	local fillCalls, fillTotal, fillMax = 0, 0, 0
+	local lastFill = 0
+	local function setWaterLevel(y: number)
+		level = y
+		if not useTerrain then
+			setLevel(y)
+			return
+		end
+		local now = os.clock()
+		if now - lastFill >= 1 / TERRAIN_RATE or y >= maxLevel then
+			lastFill = now
+			fillTerrainWater(center, terrainRadius, terrainBottom, y)
+			local ms = (os.clock() - now) * 1000
+			fillCalls += 1
+			fillTotal += ms
+			fillMax = math.max(fillMax, ms)
+		end
+	end
+
 	-- everyone watches from the Emperor's Box: turn their cameras toward the water coming in
 	local cameraFocus = ReplicatedStorage:FindFirstChild("CameraFocus")
 	if cameraFocus and cameraFocus:IsA("RemoteEvent") then
@@ -646,19 +797,23 @@ function NavalBattle.Run(ctx: any): { Player }
 		setEmitters(pours, true)
 
 		-- 3. the arena fills
-		showPart(flood)
-		animateLevel(
-			function(y)
-				level = y
-				setLevel(y)
-			end,
-			startLevel,
-			maxLevel,
-			FILL_TIME,
-			function(t)
-				ctx.SetStatus(string.format("The Colosseum is flooding... %d%%", math.floor(t * 100)))
-			end
-		)
+		if not useTerrain then
+			showPart(flood)
+		end
+		animateLevel(setWaterLevel, startLevel, maxLevel, FILL_TIME, function(t)
+			ctx.SetStatus(string.format("The Colosseum is flooding... %d%%", math.floor(t * 100)))
+		end)
+
+		if useTerrain then
+			print(
+				string.format(
+					"Naval Battle: terrain water fill %d writes, max %.1f ms, total %.1f ms",
+					fillCalls,
+					fillMax,
+					fillTotal
+				)
+			)
+		end
 
 		-- the inflow stops once it's full
 		setEmitters(pours, false)
@@ -670,7 +825,8 @@ function NavalBattle.Run(ctx: any): { Player }
 		task.wait(1)
 
 		-- 4. the sea battle
-		winners = runBattle(ctx, center, level, waterRadius)
+		-- without terrain water nobody can swim, so falling in is out at once
+		winners = runBattle(ctx, center, level, waterRadius, if useTerrain then SWIM_TIME else 0)
 	end)
 	if not ok then
 		warn("Naval Battle error: " .. tostring(err))
@@ -696,14 +852,24 @@ function NavalBattle.Run(ctx: any): { Player }
 					:Create(gate.part, TweenInfo.new(GATE_TIME, Enum.EasingStyle.Sine), { CFrame = gate.closed })
 					:Play()
 			end
-			animateLevel(setLevel, level, startLevel, DRAIN_TIME)
-			hidePart(flood)
+			if useTerrain then
+				drainTerrainWater(center, terrainRadius, terrainBottom - 4, level + 4, DRAIN_TIME)
+			else
+				animateLevel(setLevel, level, startLevel, DRAIN_TIME)
+				hidePart(flood)
+			end
 			task.wait(FADE_TIME + 0.1)
 		end)
 		if not drained then
 			warn("Naval Battle cleanup error: " .. tostring(drainErr))
 		end
 		-- whatever happened above, everything ends exactly as it started
+		if useTerrain then
+			local cleared, clearErr = pcall(clearTerrainWater, region)
+			if not cleared then
+				warn("Naval Battle: could not clear the terrain water: " .. tostring(clearErr))
+			end
+		end
 		resetFlood()
 		for _, gate in ipairs(gates) do
 			gate.part.CFrame = gate.closed
