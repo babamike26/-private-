@@ -68,4 +68,38 @@ Then tell the user what to test in Studio (Play / Play Here / multi-client test 
 - If a rebase conflicts in a file you didn't write, stop and ask rather than guessing.
 - Check `git status` before committing so you don't commit stray files.
 
+## Safety check-in before EVERY push (both Claudes, no exceptions)
+
+Both people code and push only through their Claude. Before any `git push`, do all of this and
+report the results to your human in plain words:
+
+1. `git fetch origin` and read `git log --oneline HEAD..origin/main` — what the other person merged since
+   you branched. If it is not empty, `git rebase origin/main` first.
+2. Overlap: `git diff --name-only origin/main...HEAD` (your files) and the files in every other open PR
+   (`gh pr list`, `gh pr diff <n> --name-only`, or the GitHub website). Any file in both = **STOP and warn**.
+3. Deletions: `git diff --name-status origin/main...HEAD` — any `D` or `R` line under `src/` or `studio-only/`
+   = **STOP and warn**. (Rojo will not delete it in Studio; it only vanishes from Git.)
+4. Project file: any change to `default.project.json` / `syncback.project.json` = **STOP and warn**.
+5. Run `python tools/safety_check.py --base origin/main` if Python is installed (the same check runs on GitHub).
+6. Read the newest entries of the **Change log** doc and the Developer guide's **Handoff log**
+   (especially "Now in progress") for anything that conflicts.
+
+"STOP and warn" means: tell your human exactly which files and why, and wait for a clear yes before pushing.
+
+### What GitHub enforces (you cannot skip these)
+
+- `main` is protected: changes only through a pull request, no force-push, no deleting the branch,
+  and the **safety-check** job must pass before merging. This applies to the repo owner too.
+- The safety check fails a PR that removes `$ignoreUnknownInstances`, maps the map/UI, creates two files
+  with the same Studio name, commits a place file, deletes/renames files in `src/` or `studio-only/`,
+  changes a Rojo project file, or touches the same files as another open PR.
+- Each of the last three can be allowed with a PR label (`allow-delete`, `allow-project-change`,
+  `overlap-ok`). **Only add a label after your human has said yes in chat.** Never edit
+  `tools/safety_check.py` or `.github/workflows/` to get past a failure without your human's yes.
+
+### When wrapping up an update
+
+Add a dated entry to the **Baba's Mini Games – Change log** doc
+(https://claude.ai/artifact/XVyrMr2sdzw1qVytcssYWM) with the full detail, and a row to the Handoff log.
+
 Personal notes/preferences go in `CLAUDE.local.md` (gitignored), not here.
