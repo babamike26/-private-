@@ -60,6 +60,7 @@ type Saved = {
 	limp: boolean,
 	root: BasePart,
 	rootProps: PhysicalProperties?,
+	animate: BaseScript?, -- the character's Animate script, switched off for the duel
 }
 
 local saved: { [Model]: Saved } = {}
@@ -133,6 +134,7 @@ function Ragdoll.Setup(character: Model): boolean
 		limp = false,
 		root = root,
 		rootProps = root.CustomPhysicalProperties,
+		animate = nil,
 	}
 	saved[character] = s
 
@@ -145,6 +147,12 @@ function Ragdoll.Setup(character: Model): boolean
 	local size = root.Size
 	local density = math.clamp(ROOT_MASS / (size.X * size.Y * size.Z), 0.01, 100)
 	root.CustomPhysicalProperties = PhysicalProperties.new(density, 0.7, 0, 1, 1)
+	-- Walk/idle animations fight the ragdoll muscles and pile up tracks (64-track limit warnings): off.
+	local animate = character:FindFirstChild("Animate")
+	if animate and animate:IsA("BaseScript") and animate.Enabled then
+		animate.Enabled = false
+		s.animate = animate
+	end
 
 	-- Collision groups (see Weapons.SetupCollisionGroups)
 	for _, d in ipairs(character:GetDescendants()) do
@@ -324,6 +332,10 @@ function Ragdoll.Teardown(character: Model)
 	end
 	if s.root.Parent then
 		s.root.CustomPhysicalProperties = s.rootProps
+	end
+	local animate = s.animate
+	if animate and animate.Parent then
+		animate.Enabled = true
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then

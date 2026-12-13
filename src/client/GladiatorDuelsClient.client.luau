@@ -30,6 +30,7 @@ local TOUCH_SENS = math.rad(0.35) -- aim radians per pixel of finger movement
 local STICK_RATE = 14 -- how fast the aim follows the right stick (per second)
 local RETURN_RATE = 2.5 -- how fast the aim settles back to guard when you are not swinging
 local YAW_LIMIT = math.rad(60) -- side to side: swings stay in front of the body
+local AIM_SLEW = math.rad(500) -- fastest the weapon's aim can turn, per second
 local PITCH_MIN, PITCH_MAX = math.rad(-40), math.rad(35) -- up and down: no swinging over the head
 local GUARD_YAW, GUARD_PITCH = math.rad(15), math.rad(-5)
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- block: blade held across the body
@@ -55,6 +56,8 @@ type Session = {
 	bladeLength: number, -- grip to weapon tip, studs
 	marker: Part?, -- the tip marker (local only)
 	yaw: number,
+	aimYaw: number, -- the aim the weapon actually follows (yaw/pitch, rate-limited)
+	aimPitch: number,
 	pitch: number,
 	swingMouse: boolean,
 	swingPad: boolean,
@@ -309,16 +312,24 @@ local function update(s: Session, dt: number)
 		s.yaw, s.pitch = math.rad(debugAim.X), math.rad(debugAim.Y)
 	end
 	local swinging = s.swingMouse or s.swingPad or s.swingTouch ~= nil or debugAim ~= nil
-	local yaw, pitch = s.yaw, s.pitch
-	if s.blocking then
-		yaw, pitch = BLOCK_YAW, BLOCK_PITCH
-	elseif not swinging then
+	if not swinging and not s.blocking then
 		local a = 1 - math.exp(-RETURN_RATE * dt)
 		s.yaw += (GUARD_YAW - s.yaw) * a
 		s.pitch += (GUARD_PITCH - s.pitch) * a
 	end
+	-- Clamp before use: one big flick on a large mouse pad can add hundreds of degrees in a single frame.
 	s.yaw = math.clamp(s.yaw, -YAW_LIMIT, YAW_LIMIT)
 	s.pitch = math.clamp(s.pitch, PITCH_MIN, PITCH_MAX)
+	local goalYaw, goalPitch = s.yaw, s.pitch
+	if s.blocking then
+		goalYaw, goalPitch = BLOCK_YAW, BLOCK_PITCH
+	end
+	-- The aim the weapon follows turns at most AIM_SLEW rad/s, so a flick becomes a fast swing the weapon can
+	-- keep up with, instead of a jump that lets the blade's momentum carry it round the head.
+	local step = AIM_SLEW * dt
+	s.aimYaw += math.clamp(goalYaw - s.aimYaw, -step, step)
+	s.aimPitch += math.clamp(goalPitch - s.aimPitch, -step, step)
+	local yaw, pitch = s.aimYaw, s.aimPitch
 
 	-- Weapon targets
 	-- The shoulder point is fixed relative to the root (measured once at the start). Using the live, swaying
@@ -483,6 +494,8 @@ local function start()
 		bladeLength = 3.5,
 		marker = nil,
 		yaw = GUARD_YAW,
+		aimYaw = GUARD_YAW,
+		aimPitch = GUARD_PITCH,
 		pitch = GUARD_PITCH,
 		swingMouse = false,
 		swingPad = false,
