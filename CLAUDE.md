@@ -99,7 +99,15 @@ report the results to your human in plain words:
 
 ### When wrapping up an update
 
-Add a dated entry to the **Baba's Mini Games – Change log** doc
-(https://claude.ai/artifact/XVyrMr2sdzw1qVytcssYWM) with the full detail, and a row to the Handoff log.
+Add a dated entry to the **Baba's Mini Games – Change log** Google Doc
+(https://docs.google.com/document/d/1WDLZqhuhdYgpZYMveZFXR6A1ZNRSOeV0oBEa-k8vyPw/edit) with the full detail,
+and update the Handoff log at the end of the **Developer guide** Google Doc
+(https://docs.google.com/document/d/1uKAkbrn93uCl-RHGQ_7zv6PACNOJqLNIepvRwAHw_EM/edit).
+These two Google Docs are the only shared copies. The older Claude Docs copies (claude.ai/artifact links)
+are out of date: don't read or write them.
+
+## Working together (both Claudes, every session)
+
+@docs/coordination.md
 
 Personal notes/preferences go in `CLAUDE.local.md` (gitignored), not here.
