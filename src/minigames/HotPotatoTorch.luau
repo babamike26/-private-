@@ -1,14 +1,17 @@
 --!strict
 -- HotPotatoTorch (ModuleScript in ServerStorage > MiniGames)
 -- The pit blows open (the doors drop like trapdoors), the first sand ring around it crumbles into the lava,
--- and stone columns rise out of the lava. Everyone is put on the columns. A lit torch drifts to the nearest
--- player; touch someone to pass it on. It's on a hidden fuse: it ticks faster and burns bigger as it gets
--- close. When it goes off, the blast throws the holder hard and pushes anyone nearby. Land in the lava, or
+-- and a network of stone columns rises out of the lava (winding paths and choke points). Everyone is put on
+-- the columns. A lit torch drifts over to the nearest player and floats above their head. Pass it on by
+-- touching someone, or press Throw once (E / button) to throw it at the player you're facing; the fuse keeps
+-- running while it flies. It's on a hidden fuse: it ticks faster and burns bigger as it gets close.
+-- When it goes off, the blast throws the holder hard and pushes anyone nearby. Land in the lava, or
 -- back on the sand, and you're out; land on a column and you're still in. The torch then drifts to the next
 -- player. With a big crowd there are several torches. Last one standing wins.
 -- (This game is allowed to change the arena floor: it opens the pit and drops the 1st sand ring, and puts
 -- everything back exactly as it was in cleanup. The trapdoor and ring code is copied from ChariotDodge.)
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local HotPotatoTorch = {}
@@ -42,11 +45,24 @@ local BLAST_RADIUS = 14 -- other players this close get pushed too
 local NEAR_KNOCK = 55 -- sideways speed at the centre of the blast (less further out)
 local NEAR_LIFT = 32
 
+-- ===== throwing =====
+local THROW_RANGE = 70 -- studs: how far a thrown torch can reach a player
+local THROW_CONE = math.rad(50) -- the target has to be within this angle of where the thrower is facing
+local THROW_PULL = 7 -- a thrown torch flies faster than a drifting one
+local REMOTE_NAME = "TorchThrow" -- RemoteEvent in ReplicatedStorage, fired by TorchThrowClient
+local THROW_ATTRIBUTE = "TorchThrow" -- player attribute: true while that player may throw
+
 -- ===== columns =====
+-- The columns sit on a hex grid, but only about half the spots get one: they are grown outward from the
+-- middle as one connected network (preferring spots that touch just one column), which makes winding
+-- paths, dead ends and choke points. Every column joins the network through a neighbour at most
+-- COLUMN_STEP higher or lower, so there is always a path you can jump.
 local COLUMN_SIZE = 10 -- square top, studs
-local COLUMN_SPACING = 17 -- centre to centre (gap of 7 between neighbours)
+local COLUMN_SPACING = 17.5 -- centre to centre (gap of 7.5 between neighbours)
 local COLUMN_MAX_R = 118 -- column centres stay inside this radius (the widened pit reaches 134)
-local COLUMN_TOPS = { 2, 5, 8 } -- top heights, at most 6 apart so you can always jump up
+local COLUMN_KEEP = 0.5 -- share of grid spots that get a column
+local COLUMN_TOP_MIN, COLUMN_TOP_MAX = 2, 8 -- column top heights
+local COLUMN_STEP = 3 -- most a column on the path is higher or lower than the one it joins
 local COLUMN_BOTTOM = -50 -- bottom of the pit
 local HIDDEN_TOP = -43 -- column tops start under the lava
 
@@ -432,7 +448,8 @@ local function buildColumns(parent: Instance): { Column }
 	local f = Instance.new("Folder")
 	f.Name = "Columns"
 	f.Parent = parent
-	local columns = {}
+	-- every spot on the hex grid inside the pit
+	local spots: { Vector2 } = {}
 	local rowStep = COLUMN_SPACING * math.sqrt(3) / 2 -- hex grid: every other row shifted half a step
 	local rows = math.floor(COLUMN_MAX_R / rowStep)
 	local cols = math.floor(COLUMN_MAX_R / COLUMN_SPACING) + 1
@@ -442,20 +459,84 @@ local function buildColumns(parent: Instance): { Column }
 		for c = -cols, cols do
 			local x = c * COLUMN_SPACING + shift
 			if math.sqrt(x * x + z * z) <= COLUMN_MAX_R then
-				local top = COLUMN_TOPS[math.random(1, #COLUMN_TOPS)]
-				local height = top - COLUMN_BOTTOM
-				local size = Vector3.new(COLUMN_SIZE, height, COLUMN_SIZE)
-				local p = part(f, "Column", size, CFrame.new(x, HIDDEN_TOP - height / 2, z), STONE, Enum.Material.Marble)
-				p.CanCollide = true
-				p.CanQuery = true
-				-- a lighter cap so the tops are easy to see
-				local capSize = Vector3.new(COLUMN_SIZE + 0.6, 0.6, COLUMN_SIZE + 0.6)
-				local cap = part(p, "Cap", capSize, CFrame.new(x, HIDDEN_TOP - 0.3, z), STONE_TOP, Enum.Material.Marble)
-				cap.CanCollide = true
-				cap.CanQuery = true
-				table.insert(columns, { part = p, top = top })
+				table.insert(spots, Vector2.new(x, z))
 			end
 		end
+	end
+	local neighbours: { { number } } = {}
+	for i, a in ipairs(spots) do
+		neighbours[i] = {}
+		for j, b in ipairs(spots) do
+			if i ~= j and (a - b).Magnitude < COLUMN_SPACING * 1.1 then
+				table.insert(neighbours[i], j)
+			end
+		end
+	end
+
+	-- grow one connected network outward from the spot nearest the middle
+	local start, best = 1, math.huge
+	for i, s in ipairs(spots) do
+		if s.Magnitude < best then
+			start, best = i, s.Magnitude
+		end
+	end
+	local tops: { [number]: number } = { [start] = 5 }
+	local kept: { number } = { start }
+	local edges: { { number } } = {} -- { from, to } pairs to grow along
+	local function addEdges(from: number)
+		for _, to in ipairs(neighbours[from]) do
+			if not tops[to] then
+				table.insert(edges, { from, to })
+			end
+		end
+	end
+	local function keptAround(i: number): number
+		local n = 0
+		for _, j in ipairs(neighbours[i]) do
+			if tops[j] then
+				n += 1
+			end
+		end
+		return n
+	end
+	addEdges(start)
+	local target = math.floor(#spots * COLUMN_KEEP)
+	local tries = 0
+	while #kept < target and #edges > 0 and tries < 20000 do
+		tries += 1
+		local k = math.random(1, #edges)
+		local from, to = edges[k][1], edges[k][2]
+		if tops[to] then
+			table.remove(edges, k)
+			continue
+		end
+		-- prefer spots touching just one column: long thin paths and choke points
+		local around = keptAround(to)
+		local chance = if around <= 1 then 1 elseif around == 2 then 0.25 else 0.05
+		if math.random() <= chance then
+			table.remove(edges, k)
+			local step = ({ -COLUMN_STEP, 0, COLUMN_STEP })[math.random(1, 3)]
+			tops[to] = math.clamp(tops[from] + step, COLUMN_TOP_MIN, COLUMN_TOP_MAX)
+			table.insert(kept, to)
+			addEdges(to)
+		end
+	end
+
+	local columns = {}
+	for _, i in ipairs(kept) do
+		local x, z = spots[i].X, spots[i].Y
+		local top = tops[i]
+		local height = top - COLUMN_BOTTOM
+		local size = Vector3.new(COLUMN_SIZE, height, COLUMN_SIZE)
+		local p = part(f, "Column", size, CFrame.new(x, HIDDEN_TOP - height / 2, z), STONE, Enum.Material.Marble)
+		p.CanCollide = true
+		p.CanQuery = true
+		-- a lighter cap so the tops are easy to see
+		local capSize = Vector3.new(COLUMN_SIZE + 0.6, 0.6, COLUMN_SIZE + 0.6)
+		local cap = part(p, "Cap", capSize, CFrame.new(x, HIDDEN_TOP - 0.3, z), STONE_TOP, Enum.Material.Marble)
+		cap.CanCollide = true
+		cap.CanQuery = true
+		table.insert(columns, { part = p, top = top })
 	end
 	return columns
 end
@@ -496,7 +577,6 @@ type Torch = {
 	light: PointLight,
 	tick: Sound,
 	holder: Player?,
-	weld: WeldConstraint?,
 	fuseStart: number,
 	fuse: number,
 	nextTick: number,
@@ -505,6 +585,8 @@ type Torch = {
 	lastGiveAt: number,
 	flyingTo: Player?,
 	flyStart: number,
+	thrown: boolean, -- this flight is a throw: the fuse keeps running and it flies faster
+	canThrow: boolean, -- the holder still has their throw
 	gone: boolean,
 }
 
@@ -519,17 +601,15 @@ local function getHumanoid(player: Player): Humanoid?
 	return character and character:FindFirstChildOfClass("Humanoid")
 end
 
--- the hand a torch is held in (R15 RightHand, R6 Right Arm), else the root
-local function getHand(player: Player): BasePart?
+-- the torch floats this far above the holder's head
+local HOVER_HEIGHT = 3
+
+-- the part the torch floats over (the head, else the root)
+local function getHead(player: Player): BasePart?
 	local character = player.Character
-	if not character then
-		return nil
-	end
-	for _, name in ipairs({ "RightHand", "Right Arm" }) do
-		local p = character:FindFirstChild(name)
-		if p and p:IsA("BasePart") then
-			return p
-		end
+	local head = character and character:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		return head
 	end
 	return getRoot(player)
 end
@@ -576,7 +656,6 @@ local function makeTorch(parent: Instance, at: Vector3): Torch
 		light = light,
 		tick = tick,
 		holder = nil,
-		weld = nil,
 		fuseStart = 0,
 		fuse = 0,
 		nextTick = 0,
@@ -585,41 +664,37 @@ local function makeTorch(parent: Instance, at: Vector3): Torch
 		lastGiveAt = 0,
 		flyingTo = nil,
 		flyStart = 0,
+		thrown = false,
+		canThrow = false,
 		gone = false,
 	}
 end
 
--- lets go of the torch: it stops following a hand and floats where it is
-local function release(torch: Torch)
-	if torch.weld then
-		torch.weld:Destroy()
-		torch.weld = nil
+-- shows or hides the Throw button for a player (TorchThrowClient watches this attribute)
+local function setThrowButton(player: Player?, on: boolean)
+	if player and player.Parent then
+		player:SetAttribute(THROW_ATTRIBUTE, if on then true else nil)
 	end
-	torch.stick.Anchored = true
-	torch.head.Anchored = true
-	torch.holder = nil
 end
 
--- puts the torch in a player's hand, standing upright
+-- lets go of the torch: it stays where it is (it is anchored and moved by the server, never welded)
+local function release(torch: Torch)
+	setThrowButton(torch.holder, false)
+	torch.holder = nil
+	torch.canThrow = false
+end
+
+-- the torch now floats over this player's head
 local function attach(torch: Torch, player: Player): boolean
-	local hand = getHand(player)
-	if not hand then
+	if not getHead(player) then
 		return false
 	end
 	release(torch)
-	local root = getRoot(player)
-	local look = root and root.CFrame.LookVector or Vector3.new(0, 0, -1)
-	local base = hand.Position + Vector3.new(0, 0.9, 0) + Vector3.new(look.X, 0, look.Z) * 0.3
-	torch.stick.Anchored = false
-	torch.head.Anchored = false
-	torch.model:PivotTo(CFrame.new(base) * CFrame.Angles(0, 0, math.pi / 2))
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = hand
-	weld.Part1 = torch.stick
-	weld.Parent = torch.stick
-	torch.weld = weld
 	torch.holder = player
 	torch.flyingTo = nil
+	torch.thrown = false
+	torch.canThrow = true
+	setThrowButton(player, true)
 	return true
 end
 
@@ -674,6 +749,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 	local tiled: Floor? = nil
 	local doors: { DoorInfo } = {}
 	local columns: { Column } = {}
+	local throwConnection: RBXScriptConnection? = nil
 
 	local function alivePlayers(): { Player }
 		local list = {}
@@ -733,6 +809,55 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 		release(torch)
 		torch.flyingTo = player
 		torch.flyStart = now
+		torch.thrown = false
+	end
+
+	-- the holder throws the torch at the player they're facing (the fuse keeps running)
+	local function throwTorch(player: Player, look: Vector3): boolean
+		local now = os.clock()
+		for _, torch in ipairs(torches) do
+			if not torch.gone and torch.holder == player and torch.canThrow then
+				if now - torch.caughtAt < CATCH_COOLDOWN then
+					return false
+				end
+				local root = getRoot(player)
+				if not root then
+					return false
+				end
+				local facing = Vector3.new(look.X, 0, look.Z)
+				facing = if facing.Magnitude > 0.01 then facing.Unit else root.CFrame.LookVector
+				local best: Player? = nil
+				local bestScore = math.huge
+				for _, other in ipairs(alivePlayers()) do
+					local otherRoot = getRoot(other)
+					local backTooSoon = other == torch.lastGiver and now - torch.lastGiveAt < NO_PASS_BACK
+					if other ~= player and otherRoot and not holdsTorch(other) and not backTooSoon then
+						local d = otherRoot.Position - root.Position
+						local flat = Vector3.new(d.X, 0, d.Z)
+						local dist = flat.Magnitude
+						if dist > 0.5 and d.Magnitude <= THROW_RANGE then
+							local angle = math.acos(math.clamp(facing:Dot(flat.Unit), -1, 1))
+							if angle <= THROW_CONE then
+								local score = dist * (1 + angle) -- close and straight ahead wins
+								if score < bestScore then
+									best, bestScore = other, score
+								end
+							end
+						end
+					end
+				end
+				if not best then
+					return false -- nobody that way: keep the torch and the throw
+				end
+				setSpeed(player, false)
+				torch.lastGiver = player
+				torch.lastGiveAt = now
+				sendTo(torch, best, now)
+				torch.thrown = true
+				return true
+			end
+		end
+		return false
 	end
 
 	local function giveTo(torch: Torch, player: Player, now: number)
@@ -858,6 +983,34 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 		end
 
 		-- 4. the torch round
+		-- throwing: TorchThrowClient fires this with the camera's look direction (checked here, never trusted)
+		local remote = ReplicatedStorage:FindFirstChild(REMOTE_NAME)
+		if not remote then
+			remote = Instance.new("RemoteEvent")
+			remote.Name = REMOTE_NAME
+			remote.Parent = ReplicatedStorage
+		end
+		local lastThrowTry: { [Player]: number } = {}
+		if remote and remote:IsA("RemoteEvent") then
+			throwConnection = remote.OnServerEvent:Connect(function(player: Player, look: any)
+				local clock = os.clock()
+				if lastThrowTry[player] and clock - lastThrowTry[player] < 0.25 then
+					return -- too many tries
+				end
+				lastThrowTry[player] = clock
+				if typeof(look) ~= "Vector3" then
+					return
+				end
+				local v = look :: Vector3
+				if v.X ~= v.X or v.Y ~= v.Y or v.Z ~= v.Z or v.Magnitude < 0.01 or v.Magnitude > 10 then
+					return -- not a usable direction (NaN, zero or huge)
+				end
+				if ctx.IsAlive(player) and not out[player] then
+					throwTorch(player, v.Unit)
+				end
+			end)
+		end
+
 		local now = os.clock()
 		for _ = 1, wantedTorches() do
 			newTorch(now)
@@ -893,38 +1046,57 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 				-- drifting toward a player
 				local target = torch.flyingTo
 				if target then
-					local hand = if ctx.IsAlive(target) and not out[target] then getHand(target) else nil
-					if not hand then
+					local head = if ctx.IsAlive(target) and not out[target] then getHead(target) else nil
+					if not head then
 						local nextPlayer = nearestFree(torch.head.Position, target)
 						if nextPlayer then
+							local keepFuse = torch.thrown
 							sendTo(torch, nextPlayer, t)
+							torch.thrown = keepFuse
 						else
 							removeTorch(torch)
 						end
 						continue
 					end
-					local goal = hand.Position + Vector3.new(0, 1.5, 0)
+					local goal = head.Position + Vector3.new(0, HOVER_HEIGHT, 0)
 					local pos = torch.stick.Position
-					local newPos = pos + (goal - pos) * math.min(1, dt * FLY_PULL)
-					local spin = CFrame.Angles(0, t * 4, 0)
+					local pull = if torch.thrown then THROW_PULL else FLY_PULL
+					local newPos = pos + (goal - pos) * math.min(1, dt * pull)
+					local spin = CFrame.Angles(0, t * (if torch.thrown then 12 else 4), 0)
 					torch.model:PivotTo(CFrame.new(newPos) * spin * CFrame.Angles(0, 0, math.pi / 2))
 					if (goal - newPos).Magnitude < 2 or t - torch.flyStart > FLY_TIME_MAX then
+						local keepFuse = torch.thrown
 						giveTo(torch, target, t)
-						startFuse(torch, t)
+						if not keepFuse then
+							startFuse(torch, t) -- a fresh torch (or one after a blast) starts a new fuse
+						end
 					end
 					continue
 				end
 
 				local holder = torch.holder
-				if not holder or not ctx.IsAlive(holder) or out[holder] or not torch.stick.Parent then
+				local holderHead = holder and getHead(holder)
+				if not holder or not holderHead or not ctx.IsAlive(holder) or out[holder] or not torch.stick.Parent then
 					-- the holder is out or gone: drift to the next player, the fuse carries on
 					local nextPlayer = nearestFree(torch.head.Position, holder)
 					if nextPlayer then
 						sendTo(torch, nextPlayer, t)
+						torch.thrown = true -- keeps the fuse running
 					else
 						removeTorch(torch)
 					end
 					continue
+				end
+
+				-- the torch floats over the holder's head, slowly turning
+				do
+					local goal = holderHead.Position + Vector3.new(0, HOVER_HEIGHT, 0)
+					local pos = torch.stick.Position
+					local newPos = pos + (goal - pos) * math.min(1, dt * 15)
+					local bob = math.sin(t * 5) * 0.25
+					torch.model:PivotTo(
+						CFrame.new(newPos + Vector3.new(0, bob, 0)) * CFrame.Angles(0, t * 2, 0) * CFrame.Angles(0, 0, math.pi / 2)
+					)
 				end
 
 				-- the fuse: ticks faster and the flame grows as it burns down
@@ -1053,6 +1225,12 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 	-- stop the torches and put walk speeds back now; the arena resets after players are back in the box
 	if connection then
 		connection:Disconnect()
+	end
+	if throwConnection then
+		throwConnection:Disconnect()
+	end
+	for _, player in ipairs(ctx.Players) do
+		setThrowButton(player, false)
 	end
 	for _, torch in ipairs(torches) do
 		if not torch.gone then
