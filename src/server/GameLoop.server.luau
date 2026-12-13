@@ -165,8 +165,83 @@ local function makeContext(participants)
 	return ctx
 end
 
+-- Game rotation: a shuffled playlist ("bag"). Every mini game plays once, in random order, before any
+-- game repeats. When a new playlist starts, its first two games can't be either of the last two games
+-- played, so a game never comes back within 2 rounds, even across playlists.
+local NO_REPEAT_WITHIN = 2
+local playlist: { ModuleScript } = {}
+local recentGames: { ModuleScript } = {} -- newest first, at most NO_REPEAT_WITHIN long
+
+local function currentGames(): { ModuleScript }
+	local games = {}
+	for _, module in ipairs(miniGamesFolder:GetChildren()) do
+		if module:IsA("ModuleScript") then
+			table.insert(games, module)
+		end
+	end
+	return games
+end
+
+-- builds the next playlist one slot at a time: each slot gets a random game that wasn't one of the
+-- previous NO_REPEAT_WITHIN games (counting the end of the last playlist), when there is one
+local function refillPlaylist()
+	local remaining = currentGames()
+	local window = table.clone(recentGames) -- newest first
+	local games = {}
+	while #remaining > 0 do
+		local candidates = {}
+		for i, module in ipairs(remaining) do
+			if not table.find(window, module) then
+				table.insert(candidates, i)
+			end
+		end
+		if #candidates == 0 then
+			-- too few games to avoid every repeat: at least never the same game twice in a row
+			for i, module in ipairs(remaining) do
+				if module ~= window[1] then
+					table.insert(candidates, i)
+				end
+			end
+		end
+		local index = if #candidates > 0
+			then candidates[math.random(1, #candidates)]
+			else math.random(1, #remaining) -- only one game left in the playlist
+		local module = table.remove(remaining, index)
+		table.insert(games, module)
+		table.insert(window, 1, module)
+		while #window > NO_REPEAT_WITHIN do
+			table.remove(window)
+		end
+	end
+	playlist = games
+end
+
+local function nextGame(): ModuleScript?
+	for _ = 1, 2 do
+		while #playlist > 0 do
+			local module = table.remove(playlist, 1)
+			-- skip games that were removed from MiniGames since the playlist was made
+			if module.Parent == miniGamesFolder then
+				return module
+			end
+		end
+		refillPlaylist()
+	end
+	return nil
+end
+
+local function rememberGame(module: ModuleScript)
+	local i = table.find(recentGames, module)
+	if i then
+		table.remove(recentGames, i)
+	end
+	table.insert(recentGames, 1, module)
+	while #recentGames > NO_REPEAT_WITHIN do
+		table.remove(recentGames)
+	end
+end
+
 -- Main loop
-local lastGame = nil
 while true do
 	while #Players:GetPlayers() < MIN_PLAYERS do
 		status.Value = "Waiting for players..."
@@ -178,24 +253,23 @@ while true do
 		task.wait(1)
 	end
 
-	-- Pick a random mini game (not the same one twice in a row)
-	local allGames = {}
-	for _, module in ipairs(miniGamesFolder:GetChildren()) do
-		if module:IsA("ModuleScript") then
-			table.insert(allGames, module)
+	-- Pick the next mini game from the shuffled playlist (see "Game rotation" above)
+	local chosenModule: ModuleScript
+	-- Testing switch: set ServerStorage attribute ForceGame to a mini game's name to always play it (leave blank normally)
+	local forced = ServerStorage:GetAttribute("ForceGame")
+	local forcedModule = if type(forced) == "string" and forced ~= "" then miniGamesFolder:FindFirstChild(forced) else nil
+	if forcedModule and forcedModule:IsA("ModuleScript") then
+		chosenModule = forcedModule -- testing only: doesn't use up the playlist
+	else
+		local picked = nextGame()
+		if not picked then
+			status.Value = "No mini games found"
+			task.wait(5)
+			continue
 		end
+		chosenModule = picked
+		rememberGame(chosenModule)
 	end
-	local choices = {}
-	for _, module in ipairs(allGames) do
-		if module ~= lastGame or #allGames == 1 then
-			table.insert(choices, module)
-		end
-	end
-	local chosenModule = choices[math.random(1, #choices)]
-		-- Testing switch: set ServerStorage attribute ForceGame to a mini game's name to always play it (leave blank normally)
-		local forced = ServerStorage:GetAttribute("ForceGame")
-		if forced and forced ~= "" and miniGamesFolder:FindFirstChild(forced) then chosenModule = miniGamesFolder[forced] end
-	lastGame = chosenModule
 	local miniGame = require(chosenModule)
 
 	-- Everyone alive on the sand plays
