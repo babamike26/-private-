@@ -70,6 +70,7 @@ local ARM_RESPONSIVENESS = 35
 local WRIST_TORQUE = 3000 -- AlignOrientation.MaxTorque on the grip
 local WRIST_SPEED = 22 -- AlignOrientation.MaxAngularVelocity, rad/s
 local WRIST_RESPONSIVENESS = 30
+local GRIP_TILT = math.rad(40) -- blade tilt from the line of the arm towards the front of the fist
 
 local STEEL = Color3.fromRGB(196, 200, 206)
 local BRONZE = Color3.fromRGB(176, 124, 58)
@@ -288,8 +289,11 @@ function Weapons.Equip(character: Model, def: Def, side: number): Rig?
 	local isR15 = rightHand.Name == "RightHand"
 	local model, handle, edge, grip, leftGrip = buildWeapon(def)
 
-	-- Hand space: weapon +Y (the blade) points out of the front of the fist (hand -Z).
-	local handGrip = (isR15 and CFrame.new(0, -0.15, 0) or CFrame.new(0, -1, 0)) * CFrame.Angles(-math.pi / 2, 0, 0)
+	-- Hand space: weapon +Y (the blade) runs on along the arm (hand -Y), tilted GRIP_TILT towards the front of
+	-- the fist (hand -Z). With the blade roughly in line with the arm, the hand target and the blade direction
+	-- the client sets agree, so the wrist never has to twist the weapon round behind the arm.
+	local handGrip = (isR15 and CFrame.new(0, -0.15, 0) or CFrame.new(0, -1, 0))
+		* CFrame.Angles(math.pi + GRIP_TILT, 0, 0)
 	model:PivotTo(rightHand.CFrame * handGrip * grip:Inverse())
 	model.Parent = character
 	local weld = weldTo(rightHand, handle, handGrip, grip, "PD_GripWeld")
@@ -298,7 +302,8 @@ function Weapons.Equip(character: Model, def: Def, side: number): Rig?
 	if leftGrip then
 		local leftHand = findPart(character, { "LeftHand", "Left Arm" })
 		if leftHand then
-			local lc0 = (isR15 and CFrame.new(0, -0.15, 0) or CFrame.new(0, -1, 0)) * CFrame.Angles(-math.pi / 2, 0, 0)
+			local lc0 = (isR15 and CFrame.new(0, -0.15, 0) or CFrame.new(0, -1, 0))
+				* CFrame.Angles(math.pi + GRIP_TILT, 0, 0)
 			leftWeld = weldTo(leftHand, handle, lc0, leftGrip, "PD_LeftGripWeld")
 		end
 	end

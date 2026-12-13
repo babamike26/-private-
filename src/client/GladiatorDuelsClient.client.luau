@@ -35,7 +35,7 @@ local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- weapon block (no sh
 local HAND_DISTANCE = 2.1 -- hand target distance from the shoulder (an R15 arm reaches about 2.4)
 local BLADE_YAW_GAIN = 1.35 -- the blade points further round than the arm, so swings sweep wide
 local BLADE_PITCH_GAIN = 1.2
-local BLADE_LIFT = math.rad(25)
+local BLADE_LIFT = math.rad(10) -- extra upward tilt of the blade (the grip already tilts it 40 degrees)
 local CAM_BACK, CAM_UP, CAM_SIDE = 11, 5, 2.5
 local CAM_SMOOTH = 9
 

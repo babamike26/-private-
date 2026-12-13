@@ -43,6 +43,7 @@ local DUEL_WALKSPEED = 12
 
 type Saved = {
 	motors: { Motor6D | AnimationConstraint },
+	sockets: { BallSocketConstraint }, -- the rig's own sockets switched off for the duel
 	aligns: { [AlignOrientation]: number }, -- base torque
 	groups: { [BasePart]: string },
 	collide: { [BasePart]: boolean },
@@ -113,6 +114,7 @@ function Ragdoll.Setup(character: Model): boolean
 
 	local s: Saved = {
 		motors = {},
+		sockets = {},
 		aligns = {},
 		groups = {},
 		collide = {},
@@ -193,6 +195,17 @@ function Ragdoll.Setup(character: Model): boolean
 
 		joint.inst.Enabled = false
 		table.insert(s.motors, joint.inst)
+
+		-- Rigs with the avatar joint upgrade also carry their own limited "<Joint>BallSocket" for ragdolls.
+		-- Its cone limits stop the arms reaching forward and up for swings, so the arm ones are switched off
+		-- for the duel (and back on in Teardown).
+		if string.find(key, "Shoulder") or string.find(key, "Elbow") or string.find(key, "Wrist") then
+			local rigSocket = part1:FindFirstChild(name .. "BallSocket")
+			if rigSocket and rigSocket:IsA("BallSocketConstraint") and rigSocket.Enabled then
+				rigSocket.Enabled = false
+				table.insert(s.sockets, rigSocket)
+			end
+		end
 	end
 
 	-- Facing: the client turns the root towards the opponent with this (it only sets the CFrame).
@@ -300,6 +313,11 @@ function Ragdoll.Teardown(character: Model)
 	for _, motor in ipairs(s.motors) do
 		if motor.Parent then
 			motor.Enabled = true
+		end
+	end
+	for _, socket in ipairs(s.sockets) do
+		if socket.Parent then
+			socket.Enabled = true
 		end
 	end
 	for part, group in pairs(s.groups) do
