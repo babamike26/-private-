@@ -45,10 +45,9 @@ type Session = {
 	root: BasePart,
 	isR15: boolean,
 	targets: { [string]: { att: Attachment, c0: CFrame } },
-	shoulder: { att: Attachment, part: BasePart }?,
+	shoulderRest: Vector3, -- right shoulder position in root space, measured at the start
 	facing: AlignOrientation?,
-	alignPos: AlignPosition?,
-	alignRot: AlignOrientation?,
+	weaponTarget: Attachment?, -- on the root: where the weapon grip is pulled to (root space)
 	hasShield: boolean,
 	yaw: number,
 	pitch: number,
@@ -312,21 +311,21 @@ local function update(s: Session, dt: number)
 	s.pitch = math.clamp(s.pitch, PITCH_MIN, PITCH_MAX)
 
 	-- Weapon targets
-	local shoulderPos = root.Position + basis:VectorToWorldSpace(Vector3.new(1.4, 1.3, 0))
-	if s.shoulder and s.shoulder.part.Parent then
-		shoulderPos = s.shoulder.att.WorldPosition
-	end
-	if s.alignPos and s.alignRot then
+	-- The shoulder point is fixed relative to the root (measured once at the start). Using the live, swaying
+	-- shoulder would make the target chase the body, and the body chase the target.
+	local shoulderPos = basis:PointToWorldSpace(s.shoulderRest)
+	if s.weaponTarget then
 		local armDir = basis:VectorToWorldSpace(aimDir(yaw, pitch))
-		s.alignPos.Position = shoulderPos + armDir * HAND_DISTANCE
+		local handPos = shoulderPos + armDir * HAND_DISTANCE
 		local bladePitch = math.clamp(pitch * BLADE_PITCH_GAIN + BLADE_LIFT, math.rad(-85), math.rad(85))
 		local blade = basis:VectorToWorldSpace(aimDir(yaw * BLADE_YAW_GAIN, bladePitch))
 		local up = basis.UpVector
 		if math.abs(blade:Dot(up)) > 0.97 then
 			up = -basis.LookVector
 		end
-		-- Weapon +Y runs along the blade: turn lookAt's -Z onto +Y.
-		s.alignRot.CFrame = CFrame.lookAt(Vector3.zero, blade, up) * CFrame.Angles(-math.pi / 2, 0, 0)
+		-- Weapon +Y runs along the blade: turn lookAt's -Z onto +Y. The target lives on the root, in root space.
+		local goal = CFrame.lookAt(handPos, handPos + blade, up) * CFrame.Angles(-math.pi / 2, 0, 0)
+		s.weaponTarget.CFrame = root.CFrame:ToObjectSpace(goal)
 	end
 
 	-- Muscles
@@ -447,7 +446,7 @@ local function start()
 	-- Wait for the server's joints and weapon to replicate.
 	local deadline = os.clock() + 4
 	while
-		(not root:FindFirstChild("PD_Facing") or not character:FindFirstChild("PD_Weapon"))
+		(not root:FindFirstChild("PD_Facing") or not root:FindFirstChild("PD_WeaponTarget"))
 		and os.clock() < deadline
 	do
 		task.wait(0.05)
@@ -462,10 +461,9 @@ local function start()
 		root = root,
 		isR15 = humanoid.RigType == Enum.HumanoidRigType.R15,
 		targets = {},
-		shoulder = nil,
+		shoulderRest = Vector3.new(1, 1.4, 0),
 		facing = nil,
-		alignPos = nil,
-		alignRot = nil,
+		weaponTarget = nil,
 		hasShield = character:FindFirstChild("PD_Shield") ~= nil,
 		yaw = GUARD_YAW,
 		pitch = GUARD_PITCH,
@@ -502,7 +500,7 @@ local function start()
 			if key == "RightShoulder" and part0:IsA("BasePart") then
 				local a0 = part0:FindFirstChild("PD_A0_" .. joint.Name)
 				if a0 and a0:IsA("Attachment") then
-					s.shoulder = { att = a0, part = part0 }
+					s.shoulderRest = root.CFrame:PointToObjectSpace(a0.WorldPosition)
 				end
 			end
 		end
@@ -511,17 +509,9 @@ local function start()
 	if facing and facing:IsA("AlignOrientation") then
 		s.facing = facing
 	end
-	local weapon = character:FindFirstChild("PD_Weapon")
-	local handle = weapon and weapon:FindFirstChild("Handle")
-	if handle then
-		local ap = handle:FindFirstChild("PD_WeaponPos")
-		local ar = handle:FindFirstChild("PD_WeaponRot")
-		if ap and ap:IsA("AlignPosition") then
-			s.alignPos = ap
-		end
-		if ar and ar:IsA("AlignOrientation") then
-			s.alignRot = ar
-		end
+	local weaponTarget = root:FindFirstChild("PD_WeaponTarget")
+	if weaponTarget and weaponTarget:IsA("Attachment") then
+		s.weaponTarget = weaponTarget
 	end
 	session = s
 	buildHud(s)

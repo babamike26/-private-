@@ -313,24 +313,36 @@ function Weapons.Equip(character: Model, def: Def, side: number): Rig?
 	att.CFrame = grip
 	att.Parent = handle
 
+	-- The weapon is pulled towards a target attachment on the HumanoidRootPart (TwoAttachment mode with
+	-- reaction force). The pull is then an internal force: it moves the weapon and arm relative to the body,
+	-- but cannot drag the whole fighter around. (A one-attachment pull towards a point that moves with the
+	-- body would push the fighter back and forth.) The client sets the target's CFrame in root space.
+	local root = findPart(character, { "HumanoidRootPart" }) or rightHand
+	local target = Instance.new("Attachment")
+	target.Name = "PD_WeaponTarget"
+	target.CFrame = root.CFrame:ToObjectSpace(handle.CFrame * grip)
+	target.Parent = root
+
 	local alignPos = Instance.new("AlignPosition")
 	alignPos.Name = "PD_WeaponPos"
-	alignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
+	alignPos.Mode = Enum.PositionAlignmentMode.TwoAttachment
 	alignPos.Attachment0 = att
+	alignPos.Attachment1 = target
+	alignPos.ReactionForceEnabled = true
 	alignPos.MaxForce = ARM_FORCE
 	alignPos.MaxVelocity = ARM_SPEED
 	alignPos.Responsiveness = ARM_RESPONSIVENESS
-	alignPos.Position = handle.Position
 	alignPos.Parent = handle
 
 	local alignRot = Instance.new("AlignOrientation")
 	alignRot.Name = "PD_WeaponRot"
-	alignRot.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	alignRot.Mode = Enum.OrientationAlignmentMode.TwoAttachment
 	alignRot.Attachment0 = att
+	alignRot.Attachment1 = target
+	alignRot.ReactionTorqueEnabled = true
 	alignRot.MaxTorque = WRIST_TORQUE
 	alignRot.MaxAngularVelocity = WRIST_SPEED
 	alignRot.Responsiveness = WRIST_RESPONSIVENESS
-	alignRot.CFrame = handle.CFrame * grip
 	alignRot.Parent = handle
 
 	local rig: Rig = {
