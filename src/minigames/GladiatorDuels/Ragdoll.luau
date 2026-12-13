@@ -9,7 +9,7 @@
 -- but the torso hangs off it on a muscle, so the whole body sways, balances and gets knocked around.
 --
 -- The muscle targets are Attachments named "PD_T_<joint>" on the joint's Part0. The fighter's own client
--- moves them every frame (walk cycle, shield arm, leaning). The server only changes how strong the muscles
+-- moves them every frame (walk cycle, guard arm, leaning). The server only changes how strong the muscles
 -- are (Strength): 1 = normal, lower = staggered, near 0 = limp (knocked down or knocked out).
 -- Everything the duel adds is named "PD_..." so Teardown can find and remove it.
 
@@ -22,7 +22,7 @@ local TORQUE: { [string]: number } = {
 	RootJoint = 9000,
 	Waist = 6000,
 	Neck = 900,
-	LeftShoulder = 2500, -- shield arm
+	LeftShoulder = 1500, -- free arm: holds a guard
 	RightShoulder = 350, -- weapon arm: the weapon leads, the arm follows
 	LeftElbow = 1200,
 	RightElbow = 250,
@@ -138,7 +138,7 @@ function Ragdoll.Setup(character: Model): boolean
 
 	-- Collision groups (see Weapons.SetupCollisionGroups)
 	for _, d in ipairs(character:GetDescendants()) do
-		if d:IsA("BasePart") and not d:FindFirstAncestor("PD_Weapon") and not d:FindFirstAncestor("PD_Shield") then
+		if d:IsA("BasePart") and not d:FindFirstAncestor("PD_Weapon") then
 			s.groups[d] = d.CollisionGroup
 			s.collide[d] = d.CanCollide
 			d.CollisionGroup = (d == root) and "PD_Root" or "PD_Body"
@@ -260,20 +260,6 @@ function Ragdoll.SetLimp(character: Model, limp: boolean)
 	local face = root and root:FindFirstChild("PD_Facing")
 	if face and face:IsA("AlignOrientation") then
 		face.Enabled = not limp
-	end
-end
-
--- Scales one joint's muscle (e.g. a loose left arm for two-handed weapons, so it follows the weapon).
-function Ragdoll.ScaleJoint(character: Model, jointName: string, mult: number)
-	local s = saved[character]
-	if not s then
-		return
-	end
-	for align, torque in pairs(s.aligns) do
-		if align.Name == "PD_Align_" .. jointName then
-			s.aligns[align] = torque * mult
-			align.MaxTorque = torque * mult * s.strength
-		end
 	end
 end
 

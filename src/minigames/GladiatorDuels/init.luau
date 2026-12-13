@@ -14,15 +14,16 @@
 -- Duel losers are knocked out of the round with ctx.Eliminate. The champion is the round's winner.
 --
 -- ===== The fighting =====
--- Both fighters in a duel get the same random loadout (Weapons.luau): gladius and scutum, spear and round
--- shield, mace, or two-handed sword. Bodies are active ragdolls (Ragdoll.luau). The fighter's own client
--- (src/client/GladiatorDuelsClient) moves the weapon from mouse / touch / gamepad input with physics
--- constraints, so a swing has weight and momentum.
+-- Both fighters in a duel get the same random one-handed weapon (Weapons.luau): gladius or mace.
+-- (Spears, shields and two-handed weapons are out for now, 2026-12-13.)
+-- Bodies are active ragdolls (Ragdoll.luau). The fighter's own client (src/client/GladiatorDuelsClient)
+-- moves the weapon from mouse / touch / gamepad input with physics constraints, so a swing has weight and
+-- momentum.
 -- Hits are found here on the server, by overlapping each weapon's Edge part with the opponent's body. Damage
 -- = (edge speed - MIN_SPEED) x DAMAGE_PER_SPEED x weapon weight x body zone:
---   head x1.6, torso x1.0; arm x0.5 and the hand drops its weapon or shield for DISARM_TIME;
+--   head x1.6, torso x1.0; arm x0.5 and a weapon-arm hit drops the weapon for DISARM_TIME;
 --   leg x0.5 and the fighter is slowed for SLOW_TIME.
--- Big hits stagger (weak muscles) or knock down (limp ragdoll). A blade that touches a shield or weapon first
+-- Big hits stagger (weak muscles) or knock down (limp ragdoll). A blade that touches the other weapon first
 -- is parried. The edge speed is measured from the server's own view of the edge's position, capped at
 -- MAX_SPEED, and the edge must be within the weapon's reach of its owner, so a client cannot fake a hit.
 -- Clients send nothing to the server in this game: the only RemoteEvent is server -> client.
@@ -103,7 +104,6 @@ type Fighter = {
 	KnockUntil: number,
 	SlowUntil: number,
 	WeaponBackAt: number,
-	ShieldBackAt: number,
 	KO: boolean,
 	Released: boolean,
 }
@@ -237,7 +237,6 @@ local function newFighter(player: Player?, name: string, character: Model, root:
 		KnockUntil = 0,
 		SlowUntil = 0,
 		WeaponBackAt = 0,
-		ShieldBackAt = 0,
 		KO = false,
 		Released = false,
 	}
@@ -429,16 +428,8 @@ local function applyHit(
 
 	local vrig = victim.Rig
 	if zone == "RightArm" and damage >= DISARM_DAMAGE and vrig and victim.WeaponBackAt == 0 then
-		Weapons.Drop(vrig, "Weapon")
+		Weapons.Drop(vrig)
 		victim.WeaponBackAt = now + DISARM_TIME
-	elseif zone == "LeftArm" and damage >= DISARM_DAMAGE and vrig then
-		if vrig.Shield and victim.ShieldBackAt == 0 then
-			Weapons.Drop(vrig, "Shield")
-			victim.ShieldBackAt = now + DISARM_TIME
-		elseif vrig.Def.TwoHanded and victim.WeaponBackAt == 0 then
-			Weapons.Drop(vrig, "Weapon")
-			victim.WeaponBackAt = now + DISARM_TIME
-		end
 	elseif zone == "Leg" then
 		victim.SlowUntil = now + SLOW_TIME
 	end
@@ -552,11 +543,7 @@ local function updateFighter(f: Fighter, now: number, fighting: boolean)
 	local rig = f.Rig
 	if rig and f.WeaponBackAt > 0 and now >= f.WeaponBackAt then
 		f.WeaponBackAt = 0
-		Weapons.Regrip(rig, "Weapon")
-	end
-	if rig and f.ShieldBackAt > 0 and now >= f.ShieldBackAt then
-		f.ShieldBackAt = 0
-		Weapons.Regrip(rig, "Shield")
+		Weapons.Regrip(rig)
 	end
 
 	local player = f.Player
@@ -573,8 +560,6 @@ local function updateFighter(f: Fighter, now: number, fighting: boolean)
 		local disarmed = ""
 		if f.WeaponBackAt > 0 then
 			disarmed = "Weapon knocked away!"
-		elseif f.ShieldBackAt > 0 then
-			disarmed = "Shield knocked away!"
 		end
 		if player:GetAttribute("PD_Disarmed") ~= disarmed then
 			player:SetAttribute("PD_Disarmed", disarmed)
@@ -658,13 +643,7 @@ local function setupDuel(ctx: any, duel: Duel, fightAt: number): boolean
 			ok = false
 			continue
 		end
-		f.Rig = Weapons.Equip(f.Character, duel.Def, f.Side)
-		if duel.Def.TwoHanded then
-			-- The left hand holds the hilt too: a loose left arm lets the weapon lead both arms.
-			for _, joint in ipairs({ "LeftShoulder", "LeftElbow", "LeftWrist", "Left Shoulder" }) do
-				Ragdoll.ScaleJoint(f.Character, joint, 0.1)
-			end
-		end
+		f.Rig = Weapons.Equip(f.Character, duel.Def)
 		giveOwnership(f)
 		local opp = f.Opponent :: Fighter
 		player:SetAttribute("PD_HP", f.Hp)

@@ -10,9 +10,10 @@
 --      Phone: drag on the swing pad (right side of the screen). Block button.
 --      Console: hold RT and point the right stick. LT: block.
 --    Physics limits how fast the weapon can follow, so fast aim changes become heavy swings.
--- 2. Muscles: sets the active ragdoll's joint targets (walk cycle, shield arm, leaning into swings).
+-- 2. Muscles: sets the active ragdoll's joint targets (walk cycle, guard arm, leaning into swings).
 -- 3. Facing and camera: the body turns to the opponent; the camera sits behind you, looking at them.
 -- 4. HUD: health bars, countdown, results, hit numbers.
+-- 5. Swing effects: a trail and a swing sound on every duelling weapon that moves fast (all players).
 -- The client sends nothing to the server; hits are judged on the server.
 
 local Players = game:GetService("Players")
@@ -31,7 +32,7 @@ local RETURN_RATE = 1.2 -- how fast the aim drifts back to guard when you are no
 local YAW_LIMIT = math.rad(110)
 local PITCH_MIN, PITCH_MAX = math.rad(-75), math.rad(80)
 local GUARD_YAW, GUARD_PITCH = math.rad(15), math.rad(-5)
-local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- weapon block (no shield): blade across the body
+local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- block: blade held across the body
 local HAND_DISTANCE = 2.1 -- hand target distance from the shoulder (an R15 arm reaches about 2.4)
 local BLADE_YAW_GAIN = 1.35 -- the blade points further round than the arm, so swings sweep wide
 local BLADE_PITCH_GAIN = 1.2
@@ -48,7 +49,6 @@ type Session = {
 	shoulderRest: Vector3, -- right shoulder position in root space, measured at the start
 	facing: AlignOrientation?,
 	weaponTarget: Attachment?, -- on the root: where the weapon grip is pulled to (root space)
-	hasShield: boolean,
 	yaw: number,
 	pitch: number,
 	swingMouse: boolean,
@@ -300,7 +300,7 @@ local function update(s: Session, dt: number)
 	end
 	local swinging = s.swingMouse or s.swingPad or s.swingTouch ~= nil
 	local yaw, pitch = s.yaw, s.pitch
-	if s.blocking and not s.hasShield then
+	if s.blocking then
 		yaw, pitch = BLOCK_YAW, BLOCK_PITCH
 	elseif not swinging then
 		local a = 1 - math.exp(-RETURN_RATE * dt)
@@ -345,22 +345,15 @@ local function update(s: Session, dt: number)
 		setTarget(s, "LeftKnee", CFrame.Angles(-kneeL - math.rad(12), 0, 0))
 		setTarget(s, "RightKnee", CFrame.Angles(-kneeR - math.rad(12), 0, 0))
 		setTarget(s, "RightElbow", CFrame.Angles(math.rad(25), 0, 0))
-		if s.hasShield then
-			if s.blocking then
-				setTarget(s, "LeftShoulder", CFrame.Angles(0, math.rad(-25), 0) * CFrame.Angles(math.rad(95), 0, 0))
-				setTarget(s, "LeftElbow", CFrame.Angles(math.rad(90), 0, 0))
-			else
-				setTarget(s, "LeftShoulder", CFrame.Angles(math.rad(45), 0, 0))
-				setTarget(s, "LeftElbow", CFrame.Angles(math.rad(70), 0, 0))
-			end
-		end
+		-- Free left arm: fist up in a guard, swinging against the weapon arm for balance; higher when blocking.
+		local guardLift = s.blocking and math.rad(70) or math.rad(40)
+		setTarget(s, "LeftShoulder", CFrame.Angles(0, yaw * 0.25, 0) * CFrame.Angles(guardLift, 0, 0))
+		setTarget(s, "LeftElbow", CFrame.Angles(math.rad(85), 0, 0))
 	else
 		-- R6: legs only swing (the classic rig has no knees or elbows)
 		setTarget(s, "LeftHip", CFrame.Angles(0, 0, -swingL))
 		setTarget(s, "RightHip", CFrame.Angles(0, 0, -swingL))
-		if s.hasShield then
-			setTarget(s, "LeftShoulder", CFrame.Angles(0, 0, s.blocking and -math.rad(95) or -math.rad(40)))
-		end
+		setTarget(s, "LeftShoulder", CFrame.Angles(0, 0, s.blocking and -math.rad(70) or -math.rad(30)))
 	end
 
 	-- Camera: behind you, looking past you at the opponent
@@ -464,7 +457,6 @@ local function start()
 		shoulderRest = Vector3.new(1, 1.4, 0),
 		facing = nil,
 		weaponTarget = nil,
-		hasShield = character:FindFirstChild("PD_Shield") ~= nil,
 		yaw = GUARD_YAW,
 		pitch = GUARD_PITCH,
 		swingMouse = false,
@@ -624,3 +616,57 @@ for _, child in ipairs(ReplicatedStorage:GetChildren()) do
 	hookRemote(child)
 end
 ReplicatedStorage.ChildAdded:Connect(hookRemote)
+
+-- ===== Swing effects for every duelling weapon (trail and swing sound) =====
+-- Runs for all players' weapons, not just your own, so everyone sees and hears a fast swing. Purely visual:
+-- speed here is measured locally from the edge's movement and never affects damage.
+local TRAIL_SPEED = 22 -- edge speed (studs/s) above which the trail shows
+local WHOOSH_SPEED = 45 -- edge speed above which a swing sound plays
+local WHOOSH_GAP = 0.35 -- seconds before the same weapon can whoosh again
+local WHOOSH_SOUND = "rbxasset://sounds/swordlunge.wav"
+
+type WeaponFx = { last: Vector3?, nextWhoosh: number, sound: Sound? }
+local weaponFx: { [BasePart]: WeaponFx } = setmetatable({}, { __mode = "k" }) :: any
+
+RunService.Heartbeat:Connect(function(dt)
+	if dt <= 0 then
+		return
+	end
+	local now = os.clock()
+	for _, p in ipairs(Players:GetPlayers()) do
+		local weapon = p.Character and p.Character:FindFirstChild("PD_Weapon")
+		local edge = weapon and weapon:FindFirstChild("Edge")
+		if edge and edge:IsA("BasePart") then
+			local fx = weaponFx[edge]
+			if not fx then
+				fx = { last = nil, nextWhoosh = 0, sound = nil }
+				weaponFx[edge] = fx
+			end
+			local pos = edge.Position
+			local speed = fx.last and (pos - fx.last).Magnitude / dt or 0
+			fx.last = pos
+			local trail = edge:FindFirstChild("PD_Trail")
+			if trail and trail:IsA("Trail") then
+				trail.Enabled = speed > TRAIL_SPEED
+			end
+			if speed > WHOOSH_SPEED and now >= fx.nextWhoosh then
+				fx.nextWhoosh = now + WHOOSH_GAP
+				local sound = fx.sound
+				if not sound then
+					local newSound = Instance.new("Sound")
+					newSound.Name = "PD_Whoosh"
+					newSound.SoundId = WHOOSH_SOUND
+					newSound.RollOffMaxDistance = 80
+					newSound.Parent = edge
+					fx.sound = newSound
+					sound = newSound
+				end
+				if sound then
+					sound.Volume = math.clamp(speed / 90, 0.3, 1)
+					sound.PlaybackSpeed = 0.9 + math.random() * 0.2
+					sound:Play()
+				end
+			end
+		end
+	end
+end)
