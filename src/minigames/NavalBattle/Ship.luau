@@ -8,6 +8,8 @@
 -- - AlignOrientation turns it to the heading the helmsman sets
 -- Local axes: the bow points along -Z, +X is starboard (right), the deck top is at Y +1.5.
 
+local ShipThemes = require(script.Parent.ShipThemes)
+
 local Ship = {}
 
 export type Team = { name: string, color: Color3 }
@@ -76,8 +78,12 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 	local root = Instance.new("Part")
 	root.Name = "Hull"
 	root.Size = Vector3.new(12, 3, 30)
-	root.Material = Enum.Material.Wood
-	root.Color = WOOD
+	local theme = ShipThemes[team.name]
+	local hullColor = if theme then theme.hull else WOOD
+	local hullMaterial = if theme then theme.hullMaterial else Enum.Material.Wood
+	local trimColor = if theme then theme.trim else DARK_WOOD
+	root.Material = hullMaterial
+	root.Color = hullColor
 	root.CFrame = base
 	root.CustomPhysicalProperties = PhysicalProperties.new(2, 0.5, 0.1)
 	root.TopSurface = Enum.SurfaceType.Smooth
@@ -134,7 +140,7 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 	end
 
 	-- hull ends, ram and decks
-	add("WedgePart", "Bow", Vector3.new(12, 3, 7), CFrame.new(0, 0, -18.5), WOOD, Enum.Material.Wood, true)
+	add("WedgePart", "Bow", Vector3.new(12, 3, 7), CFrame.new(0, 0, -18.5), hullColor, hullMaterial, true)
 	add("Part", "Ram", Vector3.new(2, 1.2, 5), CFrame.new(0, -1, -23), BRONZE, Enum.Material.Metal, true)
 	add("Part", "Stern", Vector3.new(12, 1.5, 7), CFrame.new(0, 2.25, 11.5), DARK_WOOD, Enum.Material.Wood, true)
 	add(
@@ -142,8 +148,8 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 		"SternPost",
 		Vector3.new(12, 3, 4),
 		CFrame.new(0, 0, 17) * CFrame.Angles(0, math.pi, 0),
-		WOOD,
-		Enum.Material.Wood,
+		hullColor,
+		hullMaterial,
 		true
 	)
 	for _, side in ipairs({ -1, 1 }) do
@@ -152,7 +158,7 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 			"Rail",
 			Vector3.new(0.6, 1.4, 30),
 			CFrame.new(side * 5.7, 2.2, 0),
-			DARK_WOOD,
+			trimColor,
 			Enum.Material.Wood,
 			true
 		)
@@ -203,13 +209,12 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 	)
 	local yard =
 		add("Part", "Yard", Vector3.new(12, 0.6, 0.6), CFrame.new(0, 21, -2), DARK_WOOD, Enum.Material.Wood, false)
-	add("Part", "Sail", Vector3.new(11, 9, 0.3), CFrame.new(0, 16.5, -2.6), SAILCLOTH, Enum.Material.Fabric, false)
 	add(
 		"Part",
-		"SailStripe",
-		Vector3.new(11, 2.5, 0.35),
+		"Sail",
+		Vector3.new(11, 9, 0.3),
 		CFrame.new(0, 16.5, -2.6),
-		team.color,
+		if theme then theme.sail else SAILCLOTH,
 		Enum.Material.Fabric,
 		false
 	)
@@ -251,18 +256,66 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 		table.insert(gunSeats, seat)
 	end
 
-	-- shields along the rails and oars (decoration, no collisions)
-	for _, side in ipairs({ -1, 1 }) do
-		for _, z in ipairs({ -13, -1, 3, 7 }) do
-			cylinder(
-				"Shield",
-				Vector3.new(0.3, 1.8, 1.8),
-				CFrame.new(side * 6.1, 2.4, z),
-				team.color,
-				Enum.Material.SmoothPlastic,
-				false
-			)
+	-- the fleet's mythic look (decoration only, see ShipThemes.luau)
+	if theme then
+		local function deco(
+			className: string,
+			name: string,
+			size: Vector3,
+			offset: CFrame,
+			color: Color3,
+			material: Enum.Material?
+		): BasePart
+			local p = add(className, name, size, offset, color, material or Enum.Material.SmoothPlastic, false)
+			if material == Enum.Material.Neon then
+				p.CastShadow = false
+			end
+			return p
 		end
+		local d: ShipThemes.Deco = {
+			part = function(name, size, offset, color, material)
+				return deco("Part", name, size, offset, color, material)
+			end,
+			wedge = function(name, size, offset, color, material)
+				return deco("WedgePart", name, size, offset, color, material)
+			end,
+			ball = function(name, diameter, offset, color, material)
+				local p = deco("Part", name, Vector3.one * diameter, offset, color, material) :: Part
+				p.Shape = Enum.PartType.Ball
+				return p
+			end,
+			cyl = function(name, size, offset, color, material)
+				local p = deco("Part", name, size, offset, color, material) :: Part
+				p.Shape = Enum.PartType.Cylinder
+				return p
+			end,
+			glow = function(part, color, range)
+				local light = Instance.new("PointLight")
+				light.Color = color
+				light.Range = range
+				light.Brightness = 2
+				light.Parent = part
+			end,
+			emitter = function(offset, props)
+				local a = Instance.new("Attachment")
+				a.Name = "Effect"
+				a.CFrame = offset
+				a.Parent = root
+				local e = Instance.new("ParticleEmitter")
+				for key, value in pairs(props) do
+					(e :: any)[key] = value
+				end
+				e.Parent = a
+			end,
+		}
+		local ok, err = pcall(theme.decorate, d)
+		if not ok then
+			warn("Naval Battle: ship decoration failed for " .. team.name .. ": " .. tostring(err))
+		end
+	end
+
+	-- oars (decoration, no collisions)
+	for _, side in ipairs({ -1, 1 }) do
 		for _, z in ipairs({ -10, -2, 4, 9 }) do
 			add(
 				"Part",
