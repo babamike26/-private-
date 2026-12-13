@@ -29,14 +29,17 @@ local MOUSE_SENS = math.rad(0.25) -- aim radians per pixel of mouse movement
 local TOUCH_SENS = math.rad(0.35) -- aim radians per pixel of finger movement
 local STICK_RATE = 14 -- how fast the aim follows the right stick (per second)
 local RETURN_RATE = 2.5 -- how fast the aim settles back to guard when you are not swinging
-local YAW_LIMIT = math.rad(70) -- side to side: swings stay in front of the body
-local PITCH_MIN, PITCH_MAX = math.rad(-45), math.rad(45) -- up and down: no swinging over the head
+local YAW_LIMIT = math.rad(60) -- side to side: swings stay in front of the body
+local PITCH_MIN, PITCH_MAX = math.rad(-40), math.rad(35) -- up and down: no swinging over the head
 local GUARD_YAW, GUARD_PITCH = math.rad(15), math.rad(-5)
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- block: blade held across the body
 local HAND_DISTANCE = 2.1 -- hand distance from the shoulder along the aim (an R15 arm reaches about 2.4)
--- The aim is a point on a sphere round the shoulder. The arm and the weapon both lie along the aim line, so the
--- weapon tip sits exactly at that point: a mouse swipe from left to right moves the tip along the same arc.
+-- The aim is the weapon tip's point on a sphere round the chest: a mouse swipe from left to right moves the
+-- tip along the same arc.
 local TIP_MARKER = true -- show a small dot where the tip is being pulled while swinging
+-- Centre of the swing arc, from the right shoulder: X is the share of the shoulder's sideways offset kept
+-- (0 = the middle of the chest), Y is studs below the shoulder (negative), Z is studs in front (negative).
+local ARC_CENTRE = Vector3.new(0.25, -0.2, -0.8)
 local CAM_BACK, CAM_UP, CAM_SIDE = 11, 5, 2.5
 local CAM_SMOOTH = 9
 
@@ -317,10 +320,15 @@ local function update(s: Session, dt: number)
 	-- shoulder would make the target chase the body, and the body chase the target.
 	local shoulderPos = basis:PointToWorldSpace(s.shoulderRest)
 	if s.weaponTarget then
-		-- One aim line from the shoulder: the hand sits HAND_DISTANCE along it and the blade points along it,
-		-- so the tip is at shoulder + aim * (HAND_DISTANCE + blade length).
-		local aim = basis:VectorToWorldSpace(aimDir(yaw, pitch))
-		local handPos = shoulderPos + aim * HAND_DISTANCE
+		-- The aim picks the tip point on a sphere round the chest (ARC_CENTRE, in front of the body). The hand
+		-- sits on the line from the shoulder to that point and the blade points from the hand to it, so the tip
+		-- follows the mouse's arc and the sphere's centre keeps it in front of the face, never behind the head.
+		local centre = basis:PointToWorldSpace(
+			Vector3.new(s.shoulderRest.X * ARC_CENTRE.X, s.shoulderRest.Y + ARC_CENTRE.Y, ARC_CENTRE.Z)
+		)
+		local tipPos = centre + basis:VectorToWorldSpace(aimDir(yaw, pitch)) * (HAND_DISTANCE + s.bladeLength)
+		local handPos = shoulderPos + (tipPos - shoulderPos).Unit * HAND_DISTANCE
+		local aim = (tipPos - handPos).Unit
 		local up = basis.UpVector
 		if math.abs(aim:Dot(up)) > 0.97 then
 			up = -basis.LookVector
@@ -330,7 +338,7 @@ local function update(s: Session, dt: number)
 		s.weaponTarget.CFrame = root.CFrame:ToObjectSpace(goal)
 		local marker = s.marker
 		if marker then
-			marker.Position = handPos + aim * s.bladeLength
+			marker.Position = tipPos
 			marker.Transparency = swinging and 0.35 or 1
 		end
 	end
@@ -532,7 +540,7 @@ local function start()
 		local marker = Instance.new("Part")
 		marker.Name = "PD_TipMarker"
 		marker.Shape = Enum.PartType.Ball
-		marker.Size = Vector3.new(0.35, 0.35, 0.35)
+		marker.Size = Vector3.new(0.25, 0.25, 0.25)
 		marker.Material = Enum.Material.Neon
 		marker.Color = Color3.fromRGB(255, 230, 160)
 		marker.Anchored = true
