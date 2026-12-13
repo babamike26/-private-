@@ -1,0 +1,9 @@
+# Keep line endings consistent between machines so diffs stay clean
+* text=auto eol=lf
+
+*.rbxm binary
+*.rbxl binary
+*.png binary
+*.jpg binary
+*.ogg binary
+*.mp3 binary

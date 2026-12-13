@@ -1,0 +1,57 @@
+{
+  "name": "roblox-game",
+  "globIgnorePaths": [
+    "**/.gitkeep"
+  ],
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "$path": "src/shared",
+      "$ignoreUnknownInstances": true
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "$path": "src/server",
+      "$ignoreUnknownInstances": true
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$ignoreUnknownInstances": true,
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "$path": "src/client",
+        "$ignoreUnknownInstances": true
+      },
+      "StarterCharacterScripts": {
+        "$className": "StarterCharacterScripts",
+        "$path": "src/character",
+        "$ignoreUnknownInstances": true
+      }
+    },
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "$ignoreUnknownInstances": true,
+      "MiniGames": {
+        "$className": "Folder",
+        "$path": "src/minigames",
+        "$ignoreUnknownInstances": true
+      }
+    }
+  },
+  "syncbackRules": {
+    "ignoreTrees": [],
+    "ignorePaths": [
+      "**/.gitkeep"
+    ],
+    "ignoreProperties": {
+      "Instance": [
+        "SerializedOverrides",
+        "ExplorerIconContent"
+      ]
+    },
+    "syncCurrentCamera": false,
+    "syncUnscriptable": true,
+    "ignoreReferents": false
+  }
+}

@@ -1,0 +1,6 @@
+# Toolchain pinned for everyone on the project.
+# Run `rokit install` after cloning or whenever this file changes.
+[tools]
+rojo = "rojo-rbx/rojo@7.7.1"
+stylua = "JohnnyMorganz/StyLua@2.5.2"
+selene = "Kampfkarren/selene@0.30.0"

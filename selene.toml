@@ -1,0 +1,6 @@
+std = "roblox"
+
+[lints]
+# Imported legacy code often trips these; tighten later if you want.
+shadowing = "allow"
+unused_variable = "warn"
