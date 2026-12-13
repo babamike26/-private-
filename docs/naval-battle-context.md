@@ -4,7 +4,7 @@ Context for building the **Naval Battle** mini game in *Baba's Mini Games* (Robl
 any work. The full game reference is Mike's developer guide ("Baba's Mini Games – Developer guide") and the
 repo's `CLAUDE.md`; this file is the short version plus everything specific to Naval Battle.
 
-Last updated: 2026-12-12.
+Last updated: 2026-12-13.
 
 ---
 
@@ -164,7 +164,13 @@ Tuning constants at the top of the file: `CHUTE_STEP`, `FADE_TIME`, `GATE_TIME`,
 
 ## 10. Open decisions and next steps
 
-- **Ownership:** agree with Mike that Jon builds Naval Battle (it overlaps his "water level" item).
+- **Ownership:** agreed 2026-12-13: Mike is okay with Jon building Naval Battle.
+- **Max players: 20 per server (PENDING MIKE'S CONFIRMATION).** Requested by Mike via Jon on 2026-12-13.
+  The place is currently set to 60 (`Players.MaxPlayers`). Server size is a place setting, not code: Mike, as owner,
+  changes it in Studio under Game Settings > Places > Server Size (or on the Creator Dashboard). Design Naval Battle for
+  up to 20 players: 2 teams of up to 10, one ship per team (about 10 players per ship).
+- **Flood height:** the Colosseum now sits about 50 studs higher than this guide's numbers. The flood depth is relative
+  (`FLOOD_DEPTH` = 32 above the sand, capped 1 stud under the measured wall top; full fill Y 83.7 in the test copy).
 - **Water physics:** `FloodWater` is a plain part, so players can't swim in it. Choose one:
   1. ships only: falling in counts as out, so no swimming is needed;
   2. scripted swimming;
