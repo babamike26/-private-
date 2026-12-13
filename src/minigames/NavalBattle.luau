@@ -27,7 +27,7 @@
 -- 1. The cascade: ChuteWater segments in Lobby.Colosseum.AqueductCascade light up from the top down,
 --    then the Waterfall parts, Splash and Mist emitters.
 -- 2. The sluice gates (Lobby.Colosseum.WaterInlets.SluiceGate) lift, and WaterStream + WaterPour start.
--- 3. AqueductCascade.FloodWater appears and rises from its floor level to its MaxY attribute (30).
+-- 3. AqueductCascade.FloodWater appears and rises from its floor level to TARGET_Y (34), just under the wall top.
 -- Cleanup runs everything backwards and puts every part, emitter and attribute back exactly as it was.
 -- The pit doors stay closed: the water floods over the sand.
 
@@ -41,12 +41,13 @@ NavalBattle.Description = "By order of the Emperor, the Colosseum floods for a s
 local CHUTE_STEP = 0.2 -- seconds between chute segments lighting up (the water running down the stands)
 local FADE_TIME = 0.5 -- seconds for a water part to fade in or out
 local GATE_TIME = 1.8 -- seconds for a sluice gate to lift or drop
-local FILL_TIME = 24 -- seconds for the arena to fill to MaxY
+local FILL_TIME = 24 -- seconds for the arena to fill to TARGET_Y
 local HOLD_TIME = 6 -- seconds of full arena before the round ends (placeholder until there's gameplay)
 local DRAIN_TIME = 8 -- seconds for the water to drain away after the round
 local UPDATE_RATE = 10 -- water level updates per second (server side, as the guide suggests)
-local DEFAULT_MAX_Y = 30 -- used if FloodWater has no MaxY attribute
+local TARGET_Y = 34 -- how high the flood rises (replaces FloodWater's MaxY attribute, which is 30 in the map)
 local WALL_TOP = 36 -- above this the water would spill over the arena wall
+local MAX_SAFE_Y = WALL_TOP - 1 -- TARGET_Y is clamped to this; going higher needs the LavaBarrier glass
 local DEFAULT_SHOW_MATERIAL = Enum.Material.Glass
 local DEFAULT_SHOW_TRANSPARENCY = 0.25
 local FALLBACK_FOCUS = Vector3.new(0, 20, -200) -- where the sluice gates and cascade are, if they can't be found
@@ -246,10 +247,9 @@ function NavalBattle.Run(ctx: any): { Player }
 	focus = if #gates > 0 then focus / #gates else FALLBACK_FOCUS
 
 	local startLevel, setLevel, resetFlood = makeFlood(flood)
-	local maxAttr = flood:GetAttribute("MaxY")
-	local maxLevel = if type(maxAttr) == "number" then maxAttr else DEFAULT_MAX_Y
-	if maxLevel > WALL_TOP then
-		warn("Naval Battle: MaxY is above the arena wall; raise the LavaBarrier glass first or the water spills out")
+	local maxLevel = math.min(TARGET_Y, MAX_SAFE_Y)
+	if TARGET_Y > MAX_SAFE_Y then
+		warn("Naval Battle: TARGET_Y is above the arena wall, clamped to " .. MAX_SAFE_Y)
 	end
 	local level = startLevel
 
