@@ -1,0 +1,903 @@
+--!strict
+-- GladiatorDuels (ModuleScript in ServerStorage > MiniGames)
+-- WORK IN PROGRESS: physics melee duels. Not merged into main until it has been playtested.
+-- Test it with the ServerStorage attribute ForceGame = "GladiatorDuels".
+--
+-- ===== The game =====
+-- Bracket of 1v1 duels. Players are paired up at random; every duel of a round runs at the same time, each in
+-- its own sand ring on the arena floor. Duel winners go through to the next round (an odd player out gets a
+-- bye) until one champion is left. With 20 players that is 5 rounds.
+-- Solo (1 player): a practice duel against a training post. Knock it out in time to win.
+--
+-- Win a duel by knockout (opponent's health to 0) or ring-out (opponent leaves the ring).
+-- At the time limit the fighter with more health wins (tie: the one nearer the ring centre).
+-- Duel losers are knocked out of the round with ctx.Eliminate. The champion is the round's winner.
+--
+-- ===== The fighting =====
+-- Both fighters in a duel get the same random loadout (Weapons.luau): gladius and scutum, spear and round
+-- shield, mace, or two-handed sword. Bodies are active ragdolls (Ragdoll.luau). The fighter's own client
+-- (src/client/GladiatorDuelsClient) moves the weapon from mouse / touch / gamepad input with physics
+-- constraints, so a swing has weight and momentum.
+-- Hits are found here on the server, by overlapping each weapon's Edge part with the opponent's body. Damage
+-- = (edge speed - MIN_SPEED) x DAMAGE_PER_SPEED x weapon weight x body zone:
+--   head x1.6, torso x1.0; arm x0.5 and the hand drops its weapon or shield for DISARM_TIME;
+--   leg x0.5 and the fighter is slowed for SLOW_TIME.
+-- Big hits stagger (weak muscles) or knock down (limp ragdoll). A blade that touches a shield or weapon first
+-- is parried. The edge speed is measured from the server's own view of the edge's position, capped at
+-- MAX_SPEED, and the edge must be within the weapon's reach of its owner, so a client cannot fake a hit.
+-- Clients send nothing to the server in this game: the only RemoteEvent is server -> client.
+--
+-- ===== Map use =====
+-- Rings are built in workspace.Arenas on the closed sand floor (heights are measured with a raycast, because
+-- the Colosseum has moved since the guide's numbers). The pit doors, Colosseum and GameLoop are not touched.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Debris = game:GetService("Debris")
+
+local Weapons = require(script.Weapons)
+local Ragdoll = require(script.Ragdoll)
+
+local GladiatorDuels = {}
+GladiatorDuels.Name = "Gladiator Duels"
+GladiatorDuels.Description =
+	"1v1 physics sword fights! Hold the mouse button and move to swing (swipe on phone, RT + right stick on console)."
+
+-- ===== Tuning =====
+local MAX_HP = 100
+local ROUND_TIME = 50 -- seconds per bracket round
+local SOLO_TIME = 60 -- seconds to knock out the training post
+local COUNTDOWN = 3
+local RESULT_TIME = 3 -- seconds the result shows (and knocked-out fighters lie on the sand) after a round
+local BETWEEN_ROUNDS = 3
+local RING_RADIUS = 14
+local RING_HEIGHT = 1.5
+local RING_SPREAD = 95 -- ring centres sit on a circle this far from the arena centre
+local BYE_SPOT = Vector3.new(0, 0, 45) -- where a player with a bye waits (Y is measured)
+local START_GAP = 6 -- each fighter starts this far from the ring centre
+local RING_OUT_MARGIN = 1.5 -- out when the root is this far past the ring edge
+local MIN_SPEED = 14 -- edge speed (studs/s) below which a touch does no damage
+local MAX_SPEED = 110 -- edge speed cap (also limits what a cheating client could do)
+local DAMAGE_PER_SPEED = 0.8
+local MAX_HIT = 60
+local HIT_COOLDOWN = 0.45 -- seconds between two hits by the same fighter
+local SPEED_WINDOW = 0.1 -- seconds of edge positions used to measure its speed
+local REACH_MARGIN = 5 -- the edge must be within Reach + this of its owner's root
+local ZONE_MULT: { [string]: number } = { Head = 1.6, Torso = 1.0, LeftArm = 0.5, RightArm = 0.5, Leg = 0.5 }
+local STAGGER_DAMAGE = 15
+local STAGGER_TIME = 0.6
+local KNOCKDOWN_DAMAGE = 30
+local KNOCKDOWN_TIME = 1.4
+local DISARM_DAMAGE = 8
+local DISARM_TIME = 2
+local SLOW_TIME = 4
+local SLOW_WALKSPEED = 7
+local KNOCKBACK = 0.9 -- shove speed (studs/s) per point of damage
+local PARRY_SHOVE = 10 -- shove speed for the defender when a hard swing is parried
+local PARRY_HARD_SPEED = 55
+
+local MARBLE = Color3.fromRGB(236, 231, 220)
+local RED = Color3.fromRGB(150, 30, 30)
+local STRAW = Color3.fromRGB(214, 180, 100)
+local WOOD = Color3.fromRGB(105, 70, 40)
+local HIT_SOUND = "rbxasset://sounds/swordslash.wav"
+local CLANG_SOUND = "rbxasset://sounds/collide.wav"
+
+type Sample = { t: number, p: Vector3 }
+
+type Fighter = {
+	Player: Player?,
+	Name: string,
+	Character: Model,
+	Root: BasePart,
+	IsDummy: boolean,
+	Side: number,
+	Hp: number,
+	Rig: Weapons.Rig?,
+	Opponent: Fighter?,
+	Overlap: OverlapParams?,
+	Samples: { Sample },
+	NextHit: number,
+	StaggerUntil: number,
+	KnockUntil: number,
+	SlowUntil: number,
+	WeaponBackAt: number,
+	ShieldBackAt: number,
+	KO: boolean,
+	Released: boolean,
+}
+
+type Duel = {
+	A: Fighter,
+	B: Fighter,
+	Center: Vector3, -- centre of the ring's top surface
+	Def: Weapons.Def,
+	Winner: Fighter?,
+	Loser: Fighter?,
+	Reason: string,
+}
+
+-- ===== Helpers =====
+local function shuffle<T>(list: { T })
+	for i = #list, 2, -1 do
+		local j = math.random(1, i)
+		list[i], list[j] = list[j], list[i]
+	end
+end
+
+local function getHumanoid(character: Model?): Humanoid?
+	return character and character:FindFirstChildOfClass("Humanoid")
+end
+
+-- Height of the sand at (x, z). Skips invisible parts; falls back to the guide's floor height.
+local function sandTopAt(x: number, z: number, fallback: number): number
+	local exclude: { Instance } = {}
+	local arenas = workspace:FindFirstChild("Arenas")
+	if arenas then
+		table.insert(exclude, arenas)
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.RespectCanCollide = true
+	for _ = 1, 8 do
+		params.FilterDescendantsInstances = exclude
+		local result = workspace:Raycast(Vector3.new(x, fallback + 150, z), Vector3.new(0, -400, 0), params)
+		if not result then
+			return fallback
+		end
+		local inst = result.Instance
+		if inst:IsA("BasePart") and inst.Transparency >= 0.95 then
+			table.insert(exclude, inst)
+		else
+			return result.Position.Y
+		end
+	end
+	return fallback
+end
+
+local function anchoredPart(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+-- A low round platform with a red rim. Returns the centre of its top surface.
+local function buildRing(parent: Instance, x: number, z: number, floorY: number): Vector3
+	local y = sandTopAt(x, z, floorY)
+	local upright = CFrame.Angles(0, 0, math.pi / 2) -- cylinders lie along X: stand them up
+	local rim = anchoredPart(
+		parent,
+		"RingRim",
+		Vector3.new(RING_HEIGHT - 0.2, RING_RADIUS * 2 + 1.2, RING_RADIUS * 2 + 1.2),
+		CFrame.new(x, y + (RING_HEIGHT - 0.2) / 2, z) * upright,
+		RED
+	)
+	rim.Shape = Enum.PartType.Cylinder
+	rim.Material = Enum.Material.Brick
+	local top = anchoredPart(
+		parent,
+		"Ring",
+		Vector3.new(RING_HEIGHT, RING_RADIUS * 2, RING_RADIUS * 2),
+		CFrame.new(x, y + RING_HEIGHT / 2, z) * upright,
+		MARBLE
+	)
+	top.Shape = Enum.PartType.Cylinder
+	top.Material = Enum.Material.Marble
+	return Vector3.new(x, y + RING_HEIGHT, z)
+end
+
+-- Training post for solo practice: anchored, in the PD_Body group so blades pass into it.
+local function buildDummy(parent: Instance, pos: Vector3): Model
+	local model = Instance.new("Model")
+	model.Name = "TrainingPost"
+	local leg = anchoredPart(model, "Leg", Vector3.new(0.8, 3, 0.8), CFrame.new(pos + Vector3.new(0, 1.5, 0)), WOOD)
+	local torso =
+		anchoredPart(model, "Torso", Vector3.new(2, 2.2, 1.1), CFrame.new(pos + Vector3.new(0, 4.1, 0)), STRAW)
+	local head =
+		anchoredPart(model, "Head", Vector3.new(1.4, 1.4, 1.4), CFrame.new(pos + Vector3.new(0, 5.9, 0)), STRAW)
+	head.Shape = Enum.PartType.Ball
+	for _, p in ipairs({ leg, torso, head }) do
+		p.Material = Enum.Material.Fabric
+		p.CollisionGroup = "PD_Body"
+	end
+	leg.Material = Enum.Material.Wood
+	model.PrimaryPart = torso
+	model.Parent = parent
+	return model
+end
+
+local function newFighter(player: Player?, name: string, character: Model, root: BasePart, side: number): Fighter
+	return {
+		Player = player,
+		Name = name,
+		Character = character,
+		Root = root,
+		IsDummy = player == nil,
+		Side = side,
+		Hp = MAX_HP,
+		Rig = nil,
+		Opponent = nil,
+		Overlap = nil,
+		Samples = {},
+		NextHit = 0,
+		StaggerUntil = 0,
+		KnockUntil = 0,
+		SlowUntil = 0,
+		WeaponBackAt = 0,
+		ShieldBackAt = 0,
+		KO = false,
+		Released = false,
+	}
+end
+
+local function playSound(at: Vector3, id: string, volume: number, parent: Instance)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Transparency = 1
+	p.Size = Vector3.new(0.2, 0.2, 0.2)
+	p.Position = at
+	local s = Instance.new("Sound")
+	s.SoundId = id
+	s.Volume = volume
+	s.RollOffMaxDistance = 120
+	s.Parent = p
+	local burst = Instance.new("ParticleEmitter")
+	burst.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	burst.Color = ColorSequence.new(Color3.fromRGB(255, 230, 160))
+	burst.Size = NumberSequence.new(0.6, 0)
+	burst.Lifetime = NumberRange.new(0.2, 0.4)
+	burst.Speed = NumberRange.new(8, 16)
+	burst.SpreadAngle = Vector2.new(180, 180)
+	burst.Enabled = false
+	burst.Parent = p
+	p.Parent = parent
+	s:Play()
+	burst:Emit(10)
+	Debris:AddItem(p, 2)
+end
+
+local PLAYER_ATTRIBUTES = {
+	"PD_Active",
+	"PD_HP",
+	"PD_OppHP",
+	"PD_OppName",
+	"PD_OppId",
+	"PD_Focus",
+	"PD_Ring",
+	"PD_RingRadius",
+	"PD_Weapon",
+	"PD_FightAt",
+	"PD_Result",
+	"PD_Disarmed",
+}
+
+local function clearAttributes(player: Player)
+	for _, a in ipairs(PLAYER_ATTRIBUTES) do
+		player:SetAttribute(a, nil)
+	end
+end
+
+-- Gives every loose part of the character (and the weapon welded to it) to the player's client to simulate.
+local function giveOwnership(f: Fighter)
+	local player = f.Player
+	if not player then
+		return
+	end
+	for _, d in ipairs(f.Character:GetDescendants()) do
+		if d:IsA("BasePart") and not d.Anchored then
+			local ok = d:CanSetNetworkOwnership()
+			if ok then
+				d:SetNetworkOwner(player)
+			end
+		end
+	end
+end
+
+-- Puts a fighter back to normal: weapon gone, joints back, HUD off. Safe to call more than once.
+local function release(f: Fighter)
+	if f.Released or f.IsDummy then
+		return
+	end
+	f.Released = true
+	if f.Player then
+		f.Player:SetAttribute("PD_Active", false)
+	end
+	pcall(Weapons.Unequip, f.Character, f.Rig)
+	f.Rig = nil
+	pcall(Ragdoll.Teardown, f.Character)
+	if f.Player then
+		clearAttributes(f.Player)
+	end
+end
+
+-- Is this fighter still able to fight (in the game, same character, not dead)?
+local function present(f: Fighter): boolean
+	if f.IsDummy then
+		return f.Character.Parent ~= nil
+	end
+	local player = f.Player
+	if not player or player.Parent == nil or player.Character ~= f.Character then
+		return false
+	end
+	local humanoid = getHumanoid(f.Character)
+	return humanoid ~= nil and humanoid.Health > 0
+end
+
+local function zoneOf(part: BasePart): string?
+	if part:GetAttribute("PD_Guard") then
+		return "Guard"
+	end
+	local n = part.Name
+	if n == "Head" then
+		return "Head"
+	elseif n == "UpperTorso" or n == "LowerTorso" or n == "Torso" then
+		return "Torso"
+	elseif string.find(n, "Arm") or string.find(n, "Hand") then
+		return string.find(n, "Left") and "LeftArm" or "RightArm"
+	elseif string.find(n, "Leg") or string.find(n, "Foot") then
+		return "Leg"
+	end
+	return nil -- root, accessories
+end
+
+-- ===== One duel =====
+local function finishDuel(duel: Duel, winner: Fighter, reason: string)
+	if duel.Winner then
+		return
+	end
+	duel.Winner = winner
+	duel.Loser = (winner == duel.A) and duel.B or duel.A
+	duel.Reason = reason
+	if winner.Player then
+		winner.Player:SetAttribute("PD_Result", "Victory! (" .. reason .. ")")
+	end
+	local loser = duel.Loser :: Fighter
+	if loser.Player then
+		loser.Player:SetAttribute("PD_Result", "Defeated (" .. reason .. ")")
+	end
+end
+
+local function edgePoint(rig: Weapons.Rig): Vector3
+	local e = rig.Edge
+	if e.Shape == Enum.PartType.Ball then
+		return e.Position
+	end
+	return (e.CFrame * CFrame.new(0, e.Size.Y * 0.25, 0)).Position -- towards the tip
+end
+
+local function edgeSpeed(f: Fighter, rig: Weapons.Rig, now: number): number
+	local p = edgePoint(rig)
+	table.insert(f.Samples, { t = now, p = p })
+	while #f.Samples > 2 and now - f.Samples[2].t >= SPEED_WINDOW do
+		table.remove(f.Samples, 1)
+	end
+	local first = f.Samples[1]
+	local dt = now - first.t
+	if dt < 1 / 90 then
+		return 0
+	end
+	return math.min((p - first.p).Magnitude / dt, MAX_SPEED)
+end
+
+local function shove(f: Fighter, velocity: Vector3, remote: RemoteEvent)
+	if f.Player then
+		remote:FireClient(f.Player, "Shove", velocity)
+	end
+end
+
+local function applyHit(
+	duel: Duel,
+	attacker: Fighter,
+	victim: Fighter,
+	zone: string,
+	speed: number,
+	at: Vector3,
+	now: number,
+	remote: RemoteEvent,
+	fx: Instance
+)
+	local rig = attacker.Rig :: Weapons.Rig
+	local damage = (speed - MIN_SPEED) * DAMAGE_PER_SPEED * rig.Def.Weight * (ZONE_MULT[zone] or 0)
+	damage = math.floor(math.min(damage, MAX_HIT) + 0.5)
+	if damage < 1 then
+		return
+	end
+	attacker.NextHit = now + HIT_COOLDOWN
+	victim.Hp = math.max(0, victim.Hp - damage)
+	playSound(at, HIT_SOUND, 0.6 + damage / 60, fx)
+
+	local away = victim.Root.Position - attacker.Root.Position
+	away = Vector3.new(away.X, 0, away.Z)
+	away = away.Magnitude > 0.1 and away.Unit or Vector3.new(0, 0, 1)
+	shove(victim, away * damage * KNOCKBACK + Vector3.new(0, damage * 0.2, 0), remote)
+
+	local vrig = victim.Rig
+	if zone == "RightArm" and damage >= DISARM_DAMAGE and vrig and victim.WeaponBackAt == 0 then
+		Weapons.Drop(vrig, "Weapon")
+		victim.WeaponBackAt = now + DISARM_TIME
+	elseif zone == "LeftArm" and damage >= DISARM_DAMAGE and vrig then
+		if vrig.Shield and victim.ShieldBackAt == 0 then
+			Weapons.Drop(vrig, "Shield")
+			victim.ShieldBackAt = now + DISARM_TIME
+		elseif vrig.Def.TwoHanded and victim.WeaponBackAt == 0 then
+			Weapons.Drop(vrig, "Weapon")
+			victim.WeaponBackAt = now + DISARM_TIME
+		end
+	elseif zone == "Leg" then
+		victim.SlowUntil = now + SLOW_TIME
+	end
+	if damage >= KNOCKDOWN_DAMAGE then
+		victim.KnockUntil = now + KNOCKDOWN_TIME
+	elseif damage >= STAGGER_DAMAGE then
+		victim.StaggerUntil = now + STAGGER_TIME
+	end
+
+	for _, f in ipairs({ attacker, victim }) do
+		if f.Player then
+			remote:FireClient(f.Player, "Hit", at, damage, zone, f == victim)
+		end
+	end
+
+	if victim.Hp <= 0 then
+		victim.KO = true
+		finishDuel(duel, attacker, "knockout")
+	end
+end
+
+local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: RemoteEvent, fx: Instance)
+	local victim = attacker.Opponent
+	local rig = attacker.Rig
+	if not victim or not rig or attacker.IsDummy then
+		return
+	end
+	local speed = edgeSpeed(attacker, rig, now)
+	if now < attacker.NextHit or attacker.KO or now < attacker.KnockUntil or attacker.WeaponBackAt > 0 then
+		return
+	end
+	if speed < MIN_SPEED then
+		return
+	end
+	if (rig.Edge.Position - attacker.Root.Position).Magnitude > rig.Def.Reach + REACH_MARGIN then
+		return -- the edge is further away than the weapon can reach: ignore it
+	end
+	local overlap = attacker.Overlap
+	if not overlap then
+		overlap = OverlapParams.new()
+		overlap.FilterType = Enum.RaycastFilterType.Include
+		overlap.FilterDescendantsInstances = { victim.Character }
+		attacker.Overlap = overlap
+	end
+	local touched = workspace:GetPartsInPart(rig.Edge, overlap)
+	if #touched == 0 then
+		return
+	end
+	local best: string? = nil
+	for _, part in ipairs(touched) do
+		local zone = zoneOf(part)
+		if zone == "Guard" then
+			best = "Guard"
+			break
+		elseif zone and (not best or (ZONE_MULT[zone] or 0) > (ZONE_MULT[best] or 0)) then
+			best = zone
+		end
+	end
+	if not best then
+		return
+	end
+	local at = edgePoint(rig)
+	if best == "Guard" then
+		attacker.NextHit = now + HIT_COOLDOWN
+		playSound(at, CLANG_SOUND, 0.8, fx)
+		if speed >= PARRY_HARD_SPEED then
+			local away = victim.Root.Position - attacker.Root.Position
+			away = Vector3.new(away.X, 0, away.Z)
+			if away.Magnitude > 0.1 then
+				shove(victim, away.Unit * PARRY_SHOVE, remote)
+			end
+		end
+		for _, f in ipairs({ attacker, victim }) do
+			if f.Player then
+				remote:FireClient(f.Player, "Parry", at)
+			end
+		end
+		return
+	end
+	applyHit(duel, attacker, victim, best, speed, at, now, remote, fx)
+end
+
+-- Muscle strength, limp, walk speed, regrip after a disarm, and the HUD numbers.
+local function updateFighter(f: Fighter, now: number, fighting: boolean)
+	if f.IsDummy or f.Released then
+		return
+	end
+	local character = f.Character
+	local strength, limp = 1, false
+	if f.KO then
+		strength, limp = 0.05, true
+	elseif now < f.KnockUntil then
+		strength, limp = 0.08, true
+	elseif now < f.StaggerUntil then
+		strength = 0.25
+	end
+	Ragdoll.SetStrength(character, strength)
+	Ragdoll.SetLimp(character, limp)
+
+	local speed = Ragdoll.DUEL_WALKSPEED
+	if not fighting then
+		speed = 0
+	elseif now < f.SlowUntil then
+		speed = SLOW_WALKSPEED
+	end
+	local humanoid = getHumanoid(character)
+	if humanoid and humanoid.WalkSpeed ~= speed then
+		Ragdoll.SetWalkSpeed(character, speed)
+	end
+
+	local rig = f.Rig
+	if rig and f.WeaponBackAt > 0 and now >= f.WeaponBackAt then
+		f.WeaponBackAt = 0
+		Weapons.Regrip(rig, "Weapon")
+	end
+	if rig and f.ShieldBackAt > 0 and now >= f.ShieldBackAt then
+		f.ShieldBackAt = 0
+		Weapons.Regrip(rig, "Shield")
+	end
+
+	local player = f.Player
+	if player then
+		player:SetAttribute("PD_HP", f.Hp)
+		local opp = f.Opponent
+		player:SetAttribute("PD_OppHP", opp and opp.Hp or 0)
+		if opp and opp.IsDummy then
+			local head = opp.Character:FindFirstChild("Head")
+			if head and head:IsA("BasePart") then
+				player:SetAttribute("PD_Focus", head.Position)
+			end
+		end
+		local disarmed = ""
+		if f.WeaponBackAt > 0 then
+			disarmed = "Weapon knocked away!"
+		elseif f.ShieldBackAt > 0 then
+			disarmed = "Shield knocked away!"
+		end
+		if player:GetAttribute("PD_Disarmed") ~= disarmed then
+			player:SetAttribute("PD_Disarmed", disarmed)
+		end
+	end
+end
+
+local function stepDuel(duel: Duel, now: number, fighting: boolean, remote: RemoteEvent, fx: Instance)
+	if duel.Winner then
+		updateFighter(duel.A, now, false)
+		updateFighter(duel.B, now, false)
+		return
+	end
+	-- Someone left, died or reset
+	local aIn, bIn = present(duel.A), present(duel.B)
+	if not aIn or not bIn then
+		finishDuel(duel, aIn and duel.A or duel.B, "opponent left")
+		return
+	end
+	-- Ring-out (only once the fight has started: fighters are still being moved in during the countdown)
+	for _, f in ipairs({ duel.A, duel.B }) do
+		if fighting and not f.IsDummy then
+			local offset = f.Root.Position - duel.Center
+			local flat = Vector3.new(offset.X, 0, offset.Z).Magnitude
+			if flat > RING_RADIUS + RING_OUT_MARGIN or offset.Y < -10 then
+				finishDuel(duel, (f == duel.A) and duel.B or duel.A, "ring-out")
+				return
+			end
+		end
+	end
+	if fighting then
+		checkHits(duel, duel.A, now, remote, fx)
+		if not duel.Winner then
+			checkHits(duel, duel.B, now, remote, fx)
+		end
+	end
+	updateFighter(duel.A, now, fighting)
+	updateFighter(duel.B, now, fighting)
+end
+
+-- At the time limit: more health wins, then nearer the ring centre. A training post is never beaten on time.
+local function resolveOnTime(duel: Duel)
+	if duel.Winner then
+		return
+	end
+	local a, b = duel.A, duel.B
+	if a.IsDummy or b.IsDummy then
+		finishDuel(duel, a.IsDummy and a or b, "time")
+		return
+	end
+	if a.Hp ~= b.Hp then
+		finishDuel(duel, a.Hp > b.Hp and a or b, "more health at the time limit")
+		return
+	end
+	local da = (a.Root.Position - duel.Center).Magnitude
+	local db = (b.Root.Position - duel.Center).Magnitude
+	finishDuel(duel, da <= db and a or b, "held the centre at the time limit")
+end
+
+-- Puts both fighters in the ring and arms them. Returns false if a fighter couldn't be set up.
+local function setupDuel(ctx: any, duel: Duel, fightAt: number): boolean
+	local ok = true
+	local axis = Vector3.new(duel.Center.X, 0, duel.Center.Z)
+	axis = axis.Magnitude > 1 and axis.Unit:Cross(Vector3.yAxis) or Vector3.xAxis -- across the ring, tangent to the arena
+	for i, f in ipairs({ duel.A, duel.B }) do
+		local sign = (i == 1) and -1 or 1
+		if f.IsDummy then
+			continue
+		end
+		local player = f.Player :: Player
+		local pos = duel.Center + axis * (START_GAP * sign) + Vector3.new(0, 3.5, 0)
+		ctx.Teleport(player, CFrame.lookAt(pos, Vector3.new(duel.Center.X, pos.Y, duel.Center.Z)))
+	end
+	task.wait(0.3)
+	for _, f in ipairs({ duel.A, duel.B }) do
+		if f.IsDummy then
+			continue
+		end
+		local player = f.Player :: Player
+		if not present(f) or not Ragdoll.Setup(f.Character) then
+			ok = false
+			continue
+		end
+		f.Rig = Weapons.Equip(f.Character, duel.Def, f.Side)
+		if duel.Def.TwoHanded then
+			-- The left hand holds the hilt too: a loose left arm lets the weapon lead both arms.
+			for _, joint in ipairs({ "LeftShoulder", "LeftElbow", "LeftWrist", "Left Shoulder" }) do
+				Ragdoll.ScaleJoint(f.Character, joint, 0.1)
+			end
+		end
+		giveOwnership(f)
+		local opp = f.Opponent :: Fighter
+		player:SetAttribute("PD_HP", f.Hp)
+		player:SetAttribute("PD_OppHP", opp.Hp)
+		player:SetAttribute("PD_OppName", opp.Name)
+		player:SetAttribute("PD_OppId", opp.Player and opp.Player.UserId or 0)
+		local head = opp.Character:FindFirstChild("Head")
+		player:SetAttribute("PD_Focus", (head and head:IsA("BasePart")) and head.Position or opp.Root.Position)
+		player:SetAttribute("PD_Ring", duel.Center)
+		player:SetAttribute("PD_RingRadius", RING_RADIUS)
+		player:SetAttribute("PD_Weapon", duel.Def.Name)
+		player:SetAttribute("PD_FightAt", fightAt)
+		player:SetAttribute("PD_Result", "")
+		player:SetAttribute("PD_Disarmed", "")
+		player:SetAttribute("PD_Active", true)
+	end
+	return ok
+end
+
+local function formatTime(seconds: number): string
+	seconds = math.max(0, math.ceil(seconds))
+	return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
+-- Runs one round of the bracket. Returns the players who go through (winners and the bye).
+local function runRound(
+	ctx: any,
+	parent: Instance,
+	remote: RemoteEvent,
+	fighters: { Player },
+	roundNo: number,
+	totalRounds: number,
+	allFighters: { Fighter }
+): { Player }
+	local folder = Instance.new("Folder")
+	folder.Name = "Round" .. roundNo
+	folder.Parent = parent
+
+	shuffle(fighters)
+	local solo = #fighters == 1
+	local bye: Player? = nil
+	if not solo and #fighters % 2 == 1 then
+		bye = table.remove(fighters)
+	end
+	local duelCount = solo and 1 or #fighters // 2
+
+	local duels: { Duel } = {}
+	for i = 1, duelCount do
+		local x, z = 0, 0
+		if duelCount > 1 then
+			local angle = (i - 1) * 2 * math.pi / duelCount
+			x, z = math.cos(angle) * RING_SPREAD, math.sin(angle) * RING_SPREAD
+		end
+		local center = buildRing(folder, x, z, ctx.FloorY)
+		local def = Weapons.Pool[math.random(1, #Weapons.Pool)]
+
+		local pa = fighters[i * 2 - 1]
+		local rootA = ctx.GetRoot(pa)
+		local a: Fighter? = nil
+		if rootA and pa.Character then
+			a = newFighter(pa, pa.DisplayName, pa.Character, rootA, 1)
+		end
+		local b: Fighter? = nil
+		if solo then
+			local axis = Vector3.xAxis
+			local dummy = buildDummy(folder, center + axis * START_GAP)
+			b = newFighter(nil, "Training post", dummy, dummy.PrimaryPart :: BasePart, 2)
+		else
+			local pb = fighters[i * 2]
+			local rootB = ctx.GetRoot(pb)
+			if rootB and pb.Character then
+				b = newFighter(pb, pb.DisplayName, pb.Character, rootB, 2)
+			end
+		end
+		if a and b then
+			a.Opponent = b
+			b.Opponent = a
+			table.insert(allFighters, a)
+			table.insert(allFighters, b)
+			table.insert(duels, { A = a, B = b, Center = center, Def = def, Winner = nil, Loser = nil, Reason = "" })
+		end
+	end
+
+	if bye then
+		local y = sandTopAt(BYE_SPOT.X, BYE_SPOT.Z, ctx.FloorY)
+		ctx.Teleport(bye, CFrame.new(BYE_SPOT.X, y + 3.5, BYE_SPOT.Z))
+		ctx.SetStatus(bye.DisplayName .. " gets a bye this round!")
+	end
+
+	local fightAt = workspace:GetServerTimeNow() + 0.3 + COUNTDOWN
+	for _, duel in ipairs(duels) do
+		task.spawn(function()
+			if not setupDuel(ctx, duel, fightAt) then
+				warn("Gladiator Duels: a fighter could not be set up (no character / humanoid)")
+			end
+		end)
+	end
+	task.wait(0.4)
+
+	local fx = Instance.new("Folder")
+	fx.Name = "Effects"
+	fx.Parent = folder
+	local limit = solo and SOLO_TIME or ROUND_TIME
+	local endAt = fightAt + limit
+	local warned = false
+	local conn = RunService.Heartbeat:Connect(function()
+		local now = workspace:GetServerTimeNow()
+		local fighting = now >= fightAt
+		for _, duel in ipairs(duels) do
+			local ok, err = pcall(stepDuel, duel, now, fighting, remote, fx)
+			if not ok and not warned then
+				warned = true
+				warn("Gladiator Duels step error: " .. tostring(err))
+			end
+		end
+	end)
+
+	local label = solo and "Practice: knock out the training post!"
+		or string.format("Round %d of %d", roundNo, totalRounds)
+	while true do
+		local now = workspace:GetServerTimeNow()
+		local open = 0
+		for _, duel in ipairs(duels) do
+			if not duel.Winner then
+				open += 1
+			end
+		end
+		if open == 0 or now >= endAt then
+			break
+		end
+		if now < fightAt then
+			ctx.SetStatus(string.format("Gladiator Duels: %s. Fight in %d...", label, math.ceil(fightAt - now)))
+		else
+			ctx.SetStatus(
+				string.format("Gladiator Duels: %s. %s. Duels left: %d", label, formatTime(endAt - now), open)
+			)
+		end
+		task.wait(0.25)
+	end
+
+	for _, duel in ipairs(duels) do
+		resolveOnTime(duel)
+	end
+	ctx.SetStatus(string.format("Gladiator Duels: %s is over!", solo and "practice" or ("round " .. roundNo)))
+	task.wait(RESULT_TIME)
+	conn:Disconnect()
+
+	local through: { Player } = {}
+	for _, duel in ipairs(duels) do
+		release(duel.A)
+		release(duel.B)
+		local winner, loser = duel.Winner, duel.Loser
+		if loser and loser.Player then
+			ctx.Eliminate(loser.Player)
+		end
+		if winner and winner.Player and ctx.IsAlive(winner.Player) then
+			table.insert(through, winner.Player)
+		end
+	end
+	if bye and ctx.IsAlive(bye) then
+		table.insert(through, bye)
+	end
+	folder:Destroy()
+	return through
+end
+
+function GladiatorDuels.Run(ctx: any): { Player }
+	local arenas = workspace:FindFirstChild("Arenas")
+	if not arenas then
+		arenas = Instance.new("Folder")
+		arenas.Name = "Arenas"
+		arenas.Parent = workspace
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "GladiatorDuels"
+	folder.Parent = arenas
+
+	local old = ReplicatedStorage:FindFirstChild("GladiatorDuelsEvent")
+	if old then
+		old:Destroy()
+	end
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = "GladiatorDuelsEvent" -- server -> client only (shoves and hit effects)
+	remote.Parent = ReplicatedStorage
+
+	local allFighters: { Fighter } = {}
+	local winners: { Player } = {}
+
+	local ok, err = pcall(function()
+		Weapons.SetupCollisionGroups()
+		local remaining = ctx.GetAlive()
+		if #remaining == 0 then
+			return
+		end
+		local totalRounds = math.max(1, math.ceil(math.log(#remaining, 2) - 1e-9))
+		if #remaining == 1 then
+			winners = runRound(ctx, folder, remote, remaining, 1, 1, allFighters)
+			return
+		end
+		local roundNo = 0
+		while #remaining >= 2 do
+			roundNo += 1
+			remaining = runRound(ctx, folder, remote, remaining, roundNo, totalRounds, allFighters)
+			if #remaining >= 2 then
+				ctx.SetStatus(string.format("Gladiator Duels: %d fighters left. Next round soon...", #remaining))
+				task.wait(BETWEEN_ROUNDS)
+				local alive = {}
+				for _, p in ipairs(remaining) do
+					if ctx.IsAlive(p) and p.Parent then
+						table.insert(alive, p)
+					end
+				end
+				remaining = alive
+			end
+		end
+		winners = remaining
+	end)
+	if not ok then
+		warn("Gladiator Duels error: " .. tostring(err))
+	end
+
+	-- Everyone must have their normal body back before GameLoop moves them to the box.
+	for _, f in ipairs(allFighters) do
+		release(f)
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		clearAttributes(p)
+	end
+	task.delay(0.5, function()
+		folder:Destroy()
+		remote:Destroy()
+	end)
+	return winners
+end
+
+return GladiatorDuels

@@ -1,0 +1,291 @@
+--!strict
+-- Ragdoll.luau (child of GladiatorDuels)
+-- Turns a character into an active ragdoll for the duel, and back again afterwards.
+--
+-- How it works:
+-- Every Motor6D in the character (including the root joint between HumanoidRootPart and the torso) is
+-- disabled and replaced by a BallSocketConstraint (keeps the joint together) and an AlignOrientation (a
+-- "muscle" that pulls the limb towards a target pose). The Humanoid still walks the HumanoidRootPart around,
+-- but the torso hangs off it on a muscle, so the whole body sways, balances and gets knocked around.
+--
+-- The muscle targets are Attachments named "PD_T_<joint>" on the joint's Part0. The fighter's own client
+-- moves them every frame (walk cycle, shield arm, leaning). The server only changes how strong the muscles
+-- are (Strength): 1 = normal, lower = staggered, near 0 = limp (knocked down or knocked out).
+-- Everything the duel adds is named "PD_..." so Teardown can find and remove it.
+
+local Ragdoll = {}
+
+-- Muscle strength per joint (AlignOrientation.MaxTorque at Strength 1). Names are the Motor6D names with
+-- spaces removed, so R6 joints ("Left Shoulder") share entries with R15 ones where they can.
+local TORQUE: { [string]: number } = {
+	Root = 9000,
+	RootJoint = 9000,
+	Waist = 6000,
+	Neck = 900,
+	LeftShoulder = 2500, -- shield arm
+	RightShoulder = 350, -- weapon arm: the weapon leads, the arm follows
+	LeftElbow = 1200,
+	RightElbow = 250,
+	LeftWrist = 300,
+	RightWrist = 150,
+	LeftHip = 3500,
+	RightHip = 3500,
+	LeftKnee = 2000,
+	RightKnee = 2000,
+	LeftAnkle = 600,
+	RightAnkle = 600,
+}
+local DEFAULT_TORQUE = 800
+local RESPONSIVENESS = 30
+local MAX_ANGULAR_SPEED = 25 -- rad/s: stops limbs snapping instantly, gives the swaying feel
+
+local DUEL_WALKSPEED = 12
+
+type Saved = {
+	motors: { Motor6D },
+	aligns: { [AlignOrientation]: number }, -- base torque
+	groups: { [BasePart]: string },
+	collide: { [BasePart]: boolean },
+	walkSpeed: number,
+	jumpPower: number,
+	jumpHeight: number,
+	autoRotate: boolean,
+	breakJoints: boolean,
+	requiresNeck: boolean,
+	strength: number,
+	limp: boolean,
+}
+
+local saved: { [Model]: Saved } = {}
+
+local function jointKey(name: string): string
+	return (string.gsub(name, " ", ""))
+end
+
+function Ragdoll.IsRagdolled(character: Model): boolean
+	return saved[character] ~= nil
+end
+
+function Ragdoll.Setup(character: Model): boolean
+	if saved[character] then
+		return true
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not root or not root:IsA("BasePart") then
+		return false
+	end
+
+	local s: Saved = {
+		motors = {},
+		aligns = {},
+		groups = {},
+		collide = {},
+		walkSpeed = humanoid.WalkSpeed,
+		jumpPower = humanoid.JumpPower,
+		jumpHeight = humanoid.JumpHeight,
+		autoRotate = humanoid.AutoRotate,
+		breakJoints = humanoid.BreakJointsOnDeath,
+		requiresNeck = humanoid.RequiresNeck,
+		strength = 1,
+		limp = false,
+	}
+	saved[character] = s
+
+	humanoid.BreakJointsOnDeath = false
+	humanoid.RequiresNeck = false
+	humanoid.AutoRotate = false -- the client turns the fighter to face the opponent
+	humanoid.WalkSpeed = DUEL_WALKSPEED
+	humanoid.JumpPower = 0
+	humanoid.JumpHeight = 0
+
+	-- Collision groups (see Weapons.SetupCollisionGroups)
+	for _, d in ipairs(character:GetDescendants()) do
+		if d:IsA("BasePart") and not d:FindFirstAncestor("PD_Weapon") and not d:FindFirstAncestor("PD_Shield") then
+			s.groups[d] = d.CollisionGroup
+			s.collide[d] = d.CanCollide
+			d.CollisionGroup = (d == root) and "PD_Root" or "PD_Body"
+		end
+	end
+
+	for _, motor in ipairs(character:GetDescendants()) do
+		if motor:IsA("Motor6D") and motor.Part0 and motor.Part1 and motor.Enabled then
+			local part0 = motor.Part0 :: BasePart
+			local part1 = motor.Part1 :: BasePart
+			local key = jointKey(motor.Name)
+
+			local a0 = Instance.new("Attachment")
+			a0.Name = "PD_A0_" .. motor.Name
+			a0.CFrame = motor.C0
+			a0.Parent = part0
+
+			local a1 = Instance.new("Attachment")
+			a1.Name = "PD_A1_" .. motor.Name
+			a1.CFrame = motor.C1
+			a1.Parent = part1
+
+			local target = Instance.new("Attachment")
+			target.Name = "PD_T_" .. motor.Name
+			target.CFrame = motor.C0
+			target.Parent = part0
+
+			local socket = Instance.new("BallSocketConstraint")
+			socket.Name = "PD_Socket_" .. motor.Name
+			socket.Attachment0 = a0
+			socket.Attachment1 = a1
+			socket.Parent = part1
+
+			-- When aligned: Part1.CFrame * C1 == Part0.CFrame * target.CFrame, the same equation a Motor6D uses
+			-- with Transform = C0:Inverse() * target.CFrame.
+			local align = Instance.new("AlignOrientation")
+			align.Name = "PD_Align_" .. motor.Name
+			align.Mode = Enum.OrientationAlignmentMode.TwoAttachment
+			align.Attachment0 = a1
+			align.Attachment1 = target
+			align.ReactionTorqueEnabled = true
+			align.RigidityEnabled = false
+			align.Responsiveness = RESPONSIVENESS
+			align.MaxAngularVelocity = MAX_ANGULAR_SPEED
+			local torque = TORQUE[key] or DEFAULT_TORQUE
+			align.MaxTorque = torque
+			align.Parent = part1
+			s.aligns[align] = torque
+
+			-- Neighbouring parts overlap at the joint: never let them collide with each other.
+			local nc = Instance.new("NoCollisionConstraint")
+			nc.Name = "PD_NoCollide_" .. motor.Name
+			nc.Part0 = part0
+			nc.Part1 = part1
+			nc.Parent = part1
+
+			motor.Enabled = false
+			table.insert(s.motors, motor)
+		end
+	end
+
+	-- Facing: the client turns the root towards the opponent with this (it only sets the CFrame).
+	local faceAtt = Instance.new("Attachment")
+	faceAtt.Name = "PD_FaceAtt"
+	faceAtt.Parent = root
+	local face = Instance.new("AlignOrientation")
+	face.Name = "PD_Facing"
+	face.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	face.Attachment0 = faceAtt
+	face.MaxTorque = 1e6
+	face.Responsiveness = 25
+	face.CFrame = root.CFrame
+	face.Parent = root
+
+	return true
+end
+
+-- Muscle strength for the whole body: 1 = normal, 0.25 = staggered, 0.05 = limp.
+function Ragdoll.SetStrength(character: Model, strength: number)
+	local s = saved[character]
+	if not s or math.abs(s.strength - strength) < 1e-3 then
+		return
+	end
+	s.strength = strength
+	for align, torque in pairs(s.aligns) do
+		if align.Parent then
+			align.MaxTorque = torque * strength
+		end
+	end
+end
+
+-- Limp: the body falls over as a full ragdoll (knockdown and knockout). The client sets PlatformStand
+-- (it owns its character's Humanoid); the server also sets it so the state survives a slow client.
+function Ragdoll.SetLimp(character: Model, limp: boolean)
+	local s = saved[character]
+	if not s or s.limp == limp then
+		return
+	end
+	s.limp = limp
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.PlatformStand = limp
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	for part, wasCollide in pairs(s.collide) do
+		if part.Parent and part ~= root then
+			-- Limbs collide with the ground only while limp, so standing legs never fight the Humanoid.
+			part.CanCollide = limp or wasCollide
+		end
+	end
+	local face = root and root:FindFirstChild("PD_Facing")
+	if face and face:IsA("AlignOrientation") then
+		face.Enabled = not limp
+	end
+end
+
+-- Scales one joint's muscle (e.g. a loose left arm for two-handed weapons, so it follows the weapon).
+function Ragdoll.ScaleJoint(character: Model, jointName: string, mult: number)
+	local s = saved[character]
+	if not s then
+		return
+	end
+	for align, torque in pairs(s.aligns) do
+		if align.Name == "PD_Align_" .. jointName then
+			s.aligns[align] = torque * mult
+			align.MaxTorque = torque * mult * s.strength
+		end
+	end
+end
+
+function Ragdoll.SetWalkSpeed(character: Model, speed: number)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid and saved[character] then
+		humanoid.WalkSpeed = speed
+	end
+end
+
+Ragdoll.DUEL_WALKSPEED = DUEL_WALKSPEED
+
+-- Puts the character back exactly as it was. Safe to call twice and on a character that is gone.
+function Ragdoll.Teardown(character: Model)
+	local s = saved[character]
+	saved[character] = nil
+	if not s then
+		return
+	end
+	for _, d in ipairs(character:GetDescendants()) do
+		if
+			string.sub(d.Name, 1, 3) == "PD_"
+			and not d:IsA("Model")
+			and d.Parent
+			and not d:FindFirstAncestor("PD_Weapon")
+		then
+			if
+				d:IsA("Attachment")
+				or d:IsA("Constraint")
+				or d:IsA("NoCollisionConstraint")
+				or d:IsA("AlignOrientation")
+			then
+				d:Destroy()
+			end
+		end
+	end
+	for _, motor in ipairs(s.motors) do
+		if motor.Parent then
+			motor.Enabled = true
+		end
+	end
+	for part, group in pairs(s.groups) do
+		if part.Parent then
+			part.CollisionGroup = group
+			part.CanCollide = s.collide[part]
+		end
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.PlatformStand = false
+		humanoid.WalkSpeed = s.walkSpeed
+		humanoid.JumpPower = s.jumpPower
+		humanoid.JumpHeight = s.jumpHeight
+		humanoid.AutoRotate = s.autoRotate
+		humanoid.BreakJointsOnDeath = s.breakJoints
+		humanoid.RequiresNeck = s.requiresNeck
+	end
+end
+
+return Ragdoll
