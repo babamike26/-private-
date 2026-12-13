@@ -106,6 +106,18 @@ and update the Handoff log at the end of the **Developer guide** Google Doc
 These two Google Docs are the only shared copies. The older Claude Docs copies (claude.ai/artifact links)
 are out of date: don't read or write them.
 
+## Token use (both Claudes)
+
+- Model is `opusplan` (set in `.claude/settings.json`): Opus while in plan mode, Sonnet when executing.
+  For any feature or multi-file change, enter plan mode first (Shift+Tab), get the plan approved, then execute.
+- Delegate to the subagents in `.claude/agents/`: `repo-scout` (find code, Haiku),
+  `luau-implementer` (one planned step, Sonnet), `changelog-drafter` (log text, Haiku).
+  Give each a self-contained brief; they do not see this conversation.
+- Large modules (HotPotatoTorch, ChariotDodge, GameLoop): Grep for the function, then read that
+  line range. Do not read whole files unless the task is a full rewrite.
+- `docs/naval-battle-context.md` is for naval-battle work only; do not read it otherwise.
+- Humans: `/clear` between unrelated tasks; `/compact` when a long session slows down.
+
 ## Working together (both Claudes, every session)
 
 @docs/coordination.md
