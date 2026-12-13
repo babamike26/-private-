@@ -33,11 +33,10 @@ local YAW_LIMIT = math.rad(70) -- side to side: swings stay in front of the body
 local PITCH_MIN, PITCH_MAX = math.rad(-45), math.rad(45) -- up and down: no swinging over the head
 local GUARD_YAW, GUARD_PITCH = math.rad(15), math.rad(-5)
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- block: blade held across the body
-local HAND_DISTANCE = 2.1 -- hand target distance from the shoulder (an R15 arm reaches about 2.4)
-local BLADE_YAW_GAIN = 1.1 -- the blade points a little further round than the arm
-local BLADE_PITCH_GAIN = 1.0
-local BLADE_PITCH_LIMIT = math.rad(55) -- the blade never points further up or down than this
-local BLADE_LIFT = math.rad(10) -- extra upward tilt of the blade (the grip already tilts it 40 degrees)
+local HAND_DISTANCE = 2.1 -- hand distance from the shoulder along the aim (an R15 arm reaches about 2.4)
+-- The aim is a point on a sphere round the shoulder. The arm and the weapon both lie along the aim line, so the
+-- weapon tip sits exactly at that point: a mouse swipe from left to right moves the tip along the same arc.
+local TIP_MARKER = true -- show a small dot where the tip is being pulled while swinging
 local CAM_BACK, CAM_UP, CAM_SIDE = 11, 5, 2.5
 local CAM_SMOOTH = 9
 
@@ -50,6 +49,8 @@ type Session = {
 	shoulderRest: Vector3, -- right shoulder position in root space, measured at the start
 	facing: AlignOrientation?,
 	weaponTarget: Attachment?, -- on the root: where the weapon grip is pulled to (root space)
+	bladeLength: number, -- grip to weapon tip, studs
+	marker: Part?, -- the tip marker (local only)
 	yaw: number,
 	pitch: number,
 	swingMouse: boolean,
@@ -316,17 +317,22 @@ local function update(s: Session, dt: number)
 	-- shoulder would make the target chase the body, and the body chase the target.
 	local shoulderPos = basis:PointToWorldSpace(s.shoulderRest)
 	if s.weaponTarget then
-		local armDir = basis:VectorToWorldSpace(aimDir(yaw, pitch))
-		local handPos = shoulderPos + armDir * HAND_DISTANCE
-		local bladePitch = math.clamp(pitch * BLADE_PITCH_GAIN + BLADE_LIFT, -BLADE_PITCH_LIMIT, BLADE_PITCH_LIMIT)
-		local blade = basis:VectorToWorldSpace(aimDir(yaw * BLADE_YAW_GAIN, bladePitch))
+		-- One aim line from the shoulder: the hand sits HAND_DISTANCE along it and the blade points along it,
+		-- so the tip is at shoulder + aim * (HAND_DISTANCE + blade length).
+		local aim = basis:VectorToWorldSpace(aimDir(yaw, pitch))
+		local handPos = shoulderPos + aim * HAND_DISTANCE
 		local up = basis.UpVector
-		if math.abs(blade:Dot(up)) > 0.97 then
+		if math.abs(aim:Dot(up)) > 0.97 then
 			up = -basis.LookVector
 		end
 		-- Weapon +Y runs along the blade: turn lookAt's -Z onto +Y. The target lives on the root, in root space.
-		local goal = CFrame.lookAt(handPos, handPos + blade, up) * CFrame.Angles(-math.pi / 2, 0, 0)
+		local goal = CFrame.lookAt(handPos, handPos + aim, up) * CFrame.Angles(-math.pi / 2, 0, 0)
 		s.weaponTarget.CFrame = root.CFrame:ToObjectSpace(goal)
+		local marker = s.marker
+		if marker then
+			marker.Position = handPos + aim * s.bladeLength
+			marker.Transparency = swinging and 0.35 or 1
+		end
 	end
 
 	-- Muscles
@@ -416,6 +422,9 @@ local function stop()
 	if s.gui then
 		s.gui:Destroy()
 	end
+	if s.marker then
+		s.marker:Destroy()
+	end
 	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	local camera = workspace.CurrentCamera
 	if camera then
@@ -458,6 +467,8 @@ local function start()
 		shoulderRest = Vector3.new(1, 1.4, 0),
 		facing = nil,
 		weaponTarget = nil,
+		bladeLength = 3.5,
+		marker = nil,
 		yaw = GUARD_YAW,
 		pitch = GUARD_PITCH,
 		swingMouse = false,
@@ -505,6 +516,33 @@ local function start()
 	local weaponTarget = root:FindFirstChild("PD_WeaponTarget")
 	if weaponTarget and weaponTarget:IsA("Attachment") then
 		s.weaponTarget = weaponTarget
+	end
+	-- Blade length: from the grip to the far end of the Edge part.
+	local weapon = character:FindFirstChild("PD_Weapon")
+	local handle = weapon and weapon:FindFirstChild("Handle")
+	local grip = handle and handle:FindFirstChild("PD_Grip")
+	local edge = weapon and weapon:FindFirstChild("Edge")
+	if grip and grip:IsA("Attachment") and edge and edge:IsA("BasePart") then
+		local tip = if edge.Shape == Enum.PartType.Ball
+			then edge.Position + (edge.Position - grip.WorldPosition).Unit * edge.Size.X / 2
+			else (edge.CFrame * CFrame.new(0, edge.Size.Y / 2, 0)).Position
+		s.bladeLength = (tip - grip.WorldPosition).Magnitude
+	end
+	if TIP_MARKER then
+		local marker = Instance.new("Part")
+		marker.Name = "PD_TipMarker"
+		marker.Shape = Enum.PartType.Ball
+		marker.Size = Vector3.new(0.35, 0.35, 0.35)
+		marker.Material = Enum.Material.Neon
+		marker.Color = Color3.fromRGB(255, 230, 160)
+		marker.Anchored = true
+		marker.CanCollide = false
+		marker.CanQuery = false
+		marker.CanTouch = false
+		marker.CastShadow = false
+		marker.Transparency = 1
+		marker.Parent = workspace.CurrentCamera
+		s.marker = marker
 	end
 	session = s
 	buildHud(s)
