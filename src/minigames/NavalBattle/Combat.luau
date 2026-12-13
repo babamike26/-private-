@@ -89,6 +89,7 @@ type Cannon = {
 	firedAt: number,
 	selfLoadEnd: number?,
 	selfLoader: Player?,
+	prompt: ProximityPrompt?,
 }
 
 type Projectile = {
@@ -531,6 +532,7 @@ function Combat.start(opts: Options): Handle
 				firedAt = -math.huge,
 				selfLoadEnd = nil,
 				selfLoader = nil,
+				prompt = nil,
 			}
 			table.insert(cannons, cannon)
 			cannonBySeat[seat] = cannon
@@ -546,6 +548,7 @@ function Combat.start(opts: Options): Handle
 			prompt:SetAttribute("NavalShip", index)
 			prompt:SetAttribute("NavalFor", "Carry")
 			prompt.Parent = cannon.barrel
+			cannon.prompt = prompt
 			table.insert(
 				connections,
 				prompt.Triggered:Connect(function(player: Player)
@@ -629,6 +632,10 @@ function Combat.start(opts: Options): Handle
 		stepProjectiles(dt, now)
 
 		for _, cannon in ipairs(cannons) do
+			local prompt = cannon.prompt
+			if prompt and prompt:GetAttribute("NavalLoaded") ~= cannon.loaded then
+				prompt:SetAttribute("NavalLoaded", cannon.loaded) -- the client hides Load on loaded cannons
+			end
 			local finish = cannon.selfLoadEnd
 			if finish then
 				local loader = cannon.selfLoader

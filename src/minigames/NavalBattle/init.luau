@@ -44,6 +44,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 local TweenService = game:GetService("TweenService")
 
 local Combat = require(script.Combat)
@@ -63,6 +64,19 @@ local CREW_SIZE = 5
 local MIN_SHIPS = 2
 local MAX_SHIPS = 4
 local ROLE_NAMES = { "Helmsman", "Port gunner", "Starboard gunner", "Loader", "Loader" }
+-- Studio-only test switch: ServerStorage attribute NavalTestRole = "Gunner" or "Loader" gives the first player of
+-- every crew that role (so loading and spears can be tested with 1-2 players). Ignored in live servers.
+local function roleSlot(slot: number): number
+	if slot == 1 and RunService:IsStudio() then
+		local test = ServerStorage:GetAttribute("NavalTestRole")
+		if test == "Gunner" then
+			return 2
+		elseif test == "Loader" then
+			return 4
+		end
+	end
+	return slot
+end
 local BATTLE_TIME = 180 -- seconds before the round ends on time
 local START_DELAY = 4 -- seconds after boarding before the helms work
 local WATER_GRACE = 1.5 -- seconds after boarding before the swim timer starts
@@ -499,7 +513,8 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 		-- board: helmsman and gunners sit at their stations, loaders stand on deck
 		for _, crew in ipairs(crews) do
 			local ship = crew.ship
-			for slot, player in ipairs(crew.players) do
+			for rawSlot, player in ipairs(crew.players) do
+				local slot = roleSlot(rawSlot)
 				local role = ROLE_NAMES[slot] or "Loader"
 				local seat: BasePart? = if slot == 1
 					then ship.helm
@@ -534,7 +549,8 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 		local infos: { Combat.CrewInfo } = {}
 		for index, crew in ipairs(crews) do
 			local roles: { [Player]: string } = {}
-			for slot, player in ipairs(crew.players) do
+			for rawSlot, player in ipairs(crew.players) do
+				local slot = roleSlot(rawSlot)
 				roles[player] = if slot == 1 then "Helmsman" elseif slot <= 3 then "Gunner" else "Loader"
 			end
 			infos[index] = { ship = crew.ship, players = crew.players, roles = roles }

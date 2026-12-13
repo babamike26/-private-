@@ -348,7 +348,11 @@ local function updatePrompts(now: number)
 		if d:IsA("ProximityPrompt") and d:GetAttribute("NavalShip") ~= nil then
 			local mine = d:GetAttribute("NavalShip") == myShip
 			local who = d:GetAttribute("NavalFor")
-			d.Enabled = mine and ((who == "Loader" and loader and not carrying) or (who == "Carry" and carrying))
+			d.Enabled = mine
+				and (
+					(who == "Loader" and loader and not carrying)
+					or (who == "Carry" and carrying and d:GetAttribute("NavalLoaded") ~= true)
+				)
 		end
 	end
 end
