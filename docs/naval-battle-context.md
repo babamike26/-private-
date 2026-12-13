@@ -183,6 +183,9 @@ Tuning constants at the top of the file: `CHUTE_STEP`, `FADE_TIME`, `GATE_TIME`,
   - The last ship afloat, or the last team standing, wins.
 - **Ships:** build them as a template in `ServerStorage.MiniGameAssets`, cloned into `workspace.Arenas` each round, and
   moved by the server.
+- **TODO (later): smoother flood fill.** Terrain water rises in visible steps (2 terrain writes per second,
+  `TERRAIN_RATE`; measured 49 writes, max 1.2 ms each, so there is headroom to raise the rate or animate the
+  FloodWater part surface on top while terrain fills underneath). Requested by Jon 2026-12-13.
 - **Before merging:** the module is in the random rotation as soon as it's in `MiniGames`. Either finish the gameplay
   first or don't merge until it's ready.
 - After each session: commit on the branch, update the Handoff log, and open a PR for Mike to review.
