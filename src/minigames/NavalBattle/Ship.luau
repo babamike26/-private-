@@ -209,15 +209,17 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 	)
 	local yard =
 		add("Part", "Yard", Vector3.new(12, 0.6, 0.6), CFrame.new(0, 21, -2), DARK_WOOD, Enum.Material.Wood, false)
-	add(
-		"Part",
-		"Sail",
-		Vector3.new(11, 9, 0.3),
-		CFrame.new(0, 16.5, -2.6),
-		if theme then theme.sail else SAILCLOTH,
-		Enum.Material.Fabric,
-		false
-	)
+	if not (theme and theme.hideBaseSail) then
+		add(
+			"Part",
+			"Sail",
+			Vector3.new(11, 9, 0.3),
+			CFrame.new(0, 16.5, -2.6),
+			if theme then theme.sail else SAILCLOTH,
+			Enum.Material.Fabric,
+			false
+		)
+	end
 
 	-- cannons on both sides (PHASE 2 makes them fire; for now the gunners man them)
 	local gunSeats: { Seat } = {}

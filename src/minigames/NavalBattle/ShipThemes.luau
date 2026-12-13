@@ -22,6 +22,7 @@ export type Theme = {
 	hullMaterial: Enum.Material,
 	trim: Color3,
 	sail: Color3,
+	hideBaseSail: boolean?, -- true if decorate() builds its own sail
 	decorate: (d: Deco) -> (),
 }
 
@@ -80,10 +81,11 @@ Themes.Corcyra = {
 	hullMaterial = Enum.Material.Slate,
 	trim = rgb(22, 66, 82),
 	sail = rgb(70, 175, 200),
+	hideBaseSail = true,
 	decorate = function(d: Deco)
 		local skin = rgb(40, 130, 140)
 		local glow = rgb(90, 220, 255)
-		serpentHead(d, 0, 0, 1, skin, glow, 0.35)
+		serpentHead(d, 0, 0, 1.5, skin, glow, 0.35)
 		-- a ridge of fins along both rails
 		for _, side in ipairs({ -1, 1 }) do
 			for i, z in ipairs({ -12, -6, 0, 6 }) do
@@ -127,20 +129,20 @@ Themes.Corinth = {
 		local orange = rgb(245, 130, 30)
 		local yellow = rgb(255, 205, 60)
 		-- firebird figurehead
-		d.ball("BirdBody", 3.2, CFrame.new(0, 3.2, -21), red)
-		d.ball("BirdNeck", 2.2, CFrame.new(0, 5.2, -22.8), orange)
-		local head = CFrame.new(0, 6.8, -24.2)
-		d.ball("BirdHead", 2.3, head, red)
-		d.wedge("BirdBeak", Vector3.new(0.7, 0.7, 1.8), head * CFrame.new(0, -0.2, -1.6), yellow, METAL)
+		d.ball("BirdBody", 4.6, CFrame.new(0, 3.6, -21), red)
+		d.ball("BirdNeck", 3.2, CFrame.new(0, 6.6, -23), orange)
+		local head = CFrame.new(0, 9, -24.6)
+		d.ball("BirdHead", 3.2, head, red)
+		d.wedge("BirdBeak", Vector3.new(1, 1, 2.6), head * CFrame.new(0, -0.3, -2.2), yellow, METAL)
 		for _, side in ipairs({ -1, 1 }) do
-			local e = d.ball("BirdEye", 0.45, head * CFrame.new(side * 0.85, 0.35, -0.6), yellow, NEON)
+			local e = d.ball("BirdEye", 0.65, head * CFrame.new(side * 1.2, 0.5, -0.8), yellow, NEON)
 			e.CastShadow = false
 		end
 		for i, c in ipairs({ yellow, orange, red }) do
 			d.wedge(
 				"BirdCrest",
-				Vector3.new(0.25, 1.2 + i * 0.3, 1.6),
-				head * CFrame.new(0, 1.3 + i * 0.15, 0.4 + i * 0.5) * CFrame.Angles(-0.3, 0, 0),
+				Vector3.new(0.3, 1.8 + i * 0.4, 2.2),
+				head * CFrame.new(0, 1.8 + i * 0.2, 0.5 + i * 0.7) * CFrame.Angles(-0.3, 0, 0),
 				c,
 				NEON
 			)
@@ -150,9 +152,9 @@ Themes.Corinth = {
 			for i, c in ipairs({ red, orange, yellow }) do
 				d.wedge(
 					"Wing",
-					Vector3.new(0.4, 6 - i, 9 - i * 1.5),
-					CFrame.new(side * (6.6 + i * 0.4), 4.5 + i * 0.6, -1 + i * 1.5)
-						* CFrame.Angles(0, 0, -side * (0.5 + i * 0.12))
+					Vector3.new(0.4, 10 - i * 1.5, 13 - i * 2),
+					CFrame.new(side * (8 + i * 0.3), 4.5 + i * 0.5, -1 + i * 1.5)
+						* CFrame.Angles(0, 0, -side * (1 + i * 0.1))
 						* CFrame.Angles(0, math.pi, 0),
 					c,
 					if i == 3 then NEON else SMOOTH
@@ -204,18 +206,18 @@ Themes.Athens = {
 		local cream = rgb(236, 224, 196)
 		local eyeGlow = rgb(255, 214, 80)
 		-- owl figurehead
-		d.ball("OwlBody", 3.6, CFrame.new(0, 3.4, -21), feather)
-		local head = CFrame.new(0, 6, -22.9)
-		d.ball("OwlHead", 4.2, head, feather)
-		d.cyl("OwlFace", Vector3.new(0.4, 3.4, 3.4), head * CFrame.new(0, 0, -1.9) * Y_90, cream)
+		d.ball("OwlBody", 4.8, CFrame.new(0, 3.8, -21), feather)
+		local head = CFrame.new(0, 8.2, -23.2)
+		d.ball("OwlHead", 5.6, head, feather)
+		d.cyl("OwlFace", Vector3.new(0.4, 4.6, 4.6), head * CFrame.new(0, 0, -2.5) * Y_90, cream)
 		for _, side in ipairs({ -1, 1 }) do
-			local eye = d.ball("OwlEye", 1.3, head * CFrame.new(side * 0.85, 0.35, -2.1), eyeGlow, NEON)
+			local eye = d.ball("OwlEye", 1.8, head * CFrame.new(side * 1.15, 0.45, -2.75), eyeGlow, NEON)
 			eye.CastShadow = false
-			d.ball("OwlPupil", 0.55, head * CFrame.new(side * 0.85, 0.35, -2.7), rgb(20, 20, 20), SMOOTH)
+			d.ball("OwlPupil", 0.75, head * CFrame.new(side * 1.15, 0.45, -3.55), rgb(20, 20, 20), SMOOTH)
 			d.wedge(
 				"OwlTuft",
-				Vector3.new(0.4, 1.4, 1.2),
-				head * CFrame.new(side * 1.3, 2.1, 0) * CFrame.Angles(0, 0, -side * 0.35),
+				Vector3.new(0.5, 2, 1.6),
+				head * CFrame.new(side * 1.8, 2.8, 0) * CFrame.Angles(0, 0, -side * 0.35),
 				feather
 			)
 			if side == 1 then
@@ -224,8 +226,8 @@ Themes.Athens = {
 		end
 		d.wedge(
 			"OwlBeak",
-			Vector3.new(0.5, 0.9, 0.7),
-			head * CFrame.new(0, -0.45, -2.2) * CFrame.Angles(math.pi, 0, 0),
+			Vector3.new(0.7, 1.2, 1),
+			head * CFrame.new(0, -0.6, -2.95) * CFrame.Angles(math.pi, 0, 0),
 			gold,
 			METAL
 		)
@@ -269,9 +271,9 @@ Themes.Sparta = {
 		local skin = rgb(48, 110, 60)
 		local bronze = rgb(176, 120, 52)
 		local eye = rgb(255, 70, 40)
-		serpentHead(d, 0, 0, 1, skin, eye, 0.45)
-		serpentHead(d, -2.6, -1, 0.75, skin, eye, 0.3)
-		serpentHead(d, 2.6, 1, 0.75, skin, eye, 0.3)
+		serpentHead(d, 0, 0, 1.3, skin, eye, 0.45)
+		serpentHead(d, -3, -1, 1, skin, eye, 0.3)
+		serpentHead(d, 3, 1, 1, skin, eye, 0.3)
 		-- bronze round shields along the rails
 		for _, side in ipairs({ -1, 1 }) do
 			for _, z in ipairs({ -13, -8, 2, 6 }) do
