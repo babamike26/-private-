@@ -108,8 +108,9 @@ are out of date: don't read or write them.
 
 ## Token use (both Claudes)
 
-- Model is `opusplan` (set in `.claude/settings.json`): Opus while in plan mode, Sonnet when executing.
-  For any feature or multi-file change, enter plan mode first (Shift+Tab), get the plan approved, then execute.
+- Recommended model: `opusplan` (Opus while in plan mode, Sonnet when executing). Not set for the repo;
+  each person opts in with `/model opusplan` or `"model": "opusplan"` in `.claude/settings.local.json`.
+  With it, enter plan mode first (Shift+Tab) for any feature or multi-file change, then execute.
 - Delegate to the subagents in `.claude/agents/`: `repo-scout` (find code, Haiku),
   `luau-implementer` (one planned step, Sonnet), `changelog-drafter` (log text, Haiku).
   Give each a self-contained brief; they do not see this conversation.
