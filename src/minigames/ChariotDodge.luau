@@ -12,6 +12,9 @@
 -- then rise and swing shut again in cleanup (they end exactly at ClosedPivot).
 -- For the round the arena sand is swapped for a tiled copy (so bands can fall); the original
 -- ArenaSand, loop patterns and SandCollision are restored in cleanup.
+-- All chariots race the same way round (like a Roman circus race) and keep a gap: they slow behind
+-- the one in front, only enter a loop where there's room and only swerve into a clear lane.
+-- Horses gallop (legs swing, bodies and heads bob) and wheels spin while they run.
 -- Everything else is built by this script.
 
 local RunService = game:GetService("RunService")
@@ -42,6 +45,10 @@ local SAND_INNER, SAND_OUTER = 109.3, 221 -- arena sand ring (the pit is inside 
 local MOAT_INNER, MOAT_OUTER = 176, 194 -- the band that collapses (loop tracks at 170 and 200 stay)
 local SAND_BOTTOM, SAND_TOP = -0.4, 1.0 -- same height as the SandCollision blocks
 local TILE_COUNT = 64
+local RACE_DIR = 1 -- every chariot laps the same way round, so none run head-on
+local MIN_GAP = 30 -- studs a chariot keeps behind the one in front on the same loop
+local LANE_WIDTH = 9 -- chariots closer than this in radius share a lane
+local STRIDE = 13 -- studs travelled per gallop stride
 
 -- difficulty over the round: t goes 0 -> 1
 local function settings(t: number): (number, number, number)
@@ -502,6 +509,67 @@ local function buildChariot(parent: Instance, floorY: number): Model
 	return m
 end
 
+-- Every part's place relative to the chariot's pivot, plus how it moves when the horses gallop.
+type AnimPart = { part: BasePart, offset: CFrame, kind: string, hip: CFrame?, phase: number }
+
+local function animParts(m: Model): { AnimPart }
+	local base = m.WorldPivot
+	local list = {}
+	for _, p in ipairs(m:GetChildren()) do
+		if p:IsA("BasePart") then
+			local offset = base:ToObjectSpace(p.CFrame)
+			local x, z = offset.Position.X, offset.Position.Z
+			local entry: AnimPart = { part = p, offset = offset, kind = "static", hip = nil, phase = 0 }
+			if p.Name == "HorseLeg" then
+				-- rotary gallop: front and back pairs out of step, left and right slightly apart
+				entry.kind = "leg"
+				entry.hip = offset * CFrame.new(0, p.Size.Y / 2, 0)
+				local front = z < -4
+				local outer = math.abs(x) > 2.2
+				entry.phase = (front and 0 or math.pi * 0.9) + (outer and 0.35 or 0) + (x > 0 and 0.2 or 0)
+			elseif p.Name == "HorseBody" or p.Name == "Harness" then
+				entry.kind = "body"
+				entry.phase = x > 0 and 0.4 or 0
+			elseif p.Name == "HorseNeck" or p.Name == "HorseHead" or p.Name == "HorsePlume" then
+				entry.kind = "head"
+				entry.phase = x > 0 and 0.4 or 0
+			elseif p.Name == "Wheel" or p.Name == "WheelHub" then
+				entry.kind = "wheel"
+			elseif p.Name:sub(1, 6) == "Driver" or p.Name == "HelmetCrest" then
+				entry.kind = "driver"
+			end
+			table.insert(list, entry)
+		end
+	end
+	return list
+end
+
+-- Places every part of a chariot for this frame (one BulkMoveTo per chariot).
+local function poseChariot(anim: { AnimPart }, pivot: CFrame, gait: number, wheelSpin: number)
+	local parts, cfs = table.create(#anim), table.create(#anim)
+	for i, a in ipairs(anim) do
+		local cf: CFrame
+		if a.kind == "leg" and a.hip then
+			local swing = math.sin(gait + a.phase) * math.rad(38)
+			cf = pivot * a.hip * CFrame.Angles(swing, 0, 0) * a.hip:Inverse() * a.offset
+		elseif a.kind == "body" then
+			cf = pivot * CFrame.new(0, math.abs(math.sin(gait + a.phase)) * 0.45, 0) * a.offset
+		elseif a.kind == "head" then
+			local bob = math.sin(gait + a.phase + 0.6)
+			cf = pivot * CFrame.new(0, math.abs(bob) * 0.45, bob * 0.25) * a.offset
+		elseif a.kind == "wheel" then
+			cf = pivot * a.offset * CFrame.Angles(-wheelSpin, 0, 0)
+		elseif a.kind == "driver" then
+			cf = pivot * CFrame.new(0, math.abs(math.sin(gait * 2)) * 0.2, 0) * a.offset
+		else
+			cf = pivot * a.offset
+		end
+		parts[i] = a.part
+		cfs[i] = cf
+	end
+	workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+end
+
 -- ===== red warnings on the sand =====
 -- One glowing ring per loop, made of short segments; hidden until a warning flashes.
 local function buildRings(parent: Instance, floorY: number): { { Part } }
@@ -597,10 +665,15 @@ function ChariotDodge.Run(ctx: any): { Player }
 	local roundOver = false
 	type Chariot = {
 		model: Model,
+		anim: { AnimPart },
 		r: number,
 		angle: number,
 		dirSign: number,
-		speed: number,
+		speed: number, -- the speed it wants to go
+		curSpeed: number, -- the speed it is going (slower when stuck behind another chariot)
+		gait: number,
+		travelled: number,
+		laneTo: number?, -- loop it has announced a swerve to
 		swerveFrom: number?,
 		swerveTo: number?,
 		swerveT: number,
@@ -642,9 +715,43 @@ function ChariotDodge.Run(ctx: any): { Player }
 		end)
 	end
 
+	-- the loop a chariot counts as being on (a swerving chariot already claims its new loop)
+	local function laneOf(c: Chariot): number
+		return c.swerveTo or c.laneTo or c.r
+	end
+
+	-- arc distance (studs) from angle a forward (in the race direction) to angle b, on radius r
+	local function aheadDist(a: number, b: number, r: number): number
+		local d = ((b - a) * RACE_DIR) % (2 * math.pi)
+		return d * r
+	end
+
+	-- is there room on loop r around angle a (no chariot within `gap` studs either side)?
+	local function laneClear(r: number, a: number, gap: number, except: Chariot?): boolean
+		for _, o in ipairs(chariots) do
+			if o ~= except and math.abs(laneOf(o) - r) < LANE_WIDTH then
+				local fwd = aheadDist(a, o.angle, r)
+				local back = aheadDist(o.angle, a, r)
+				if fwd < gap or back < gap then
+					return false
+				end
+			end
+		end
+		return true
+	end
+
 	local function addChariot(speed: number)
 		local loopIndex = math.random(1, #LOOPS)
 		local r = LOOPS[loopIndex]
+		local busy = 0
+		for _, o in ipairs(chariots) do
+			if math.abs(laneOf(o) - r) < LANE_WIDTH then
+				busy += 1
+			end
+		end
+		if busy >= math.floor(2 * math.pi * r / (MIN_GAP * 4)) then
+			return -- that loop is full; try again next time
+		end
 		pending += 1
 		flash(rings[loopIndex], WARN_TIME)
 		task.delay(WARN_TIME, function()
@@ -652,13 +759,29 @@ function ChariotDodge.Run(ctx: any): { Player }
 			if roundOver then
 				return
 			end
+			-- enter where there's room on the loop
+			local angle: number? = nil
+			for _ = 1, 24 do
+				local a = math.random() * 2 * math.pi
+				if laneClear(r, a, MIN_GAP * 1.5, nil) then
+					angle = a
+					break
+				end
+			end
+			if not angle then
+				return
+			end
 			local model = buildChariot(folder, floorY)
 			table.insert(chariots, {
 				model = model,
+				anim = animParts(model),
 				r = r,
-				angle = math.random() * 2 * math.pi,
-				dirSign = math.random() < 0.5 and -1 or 1,
+				angle = angle,
+				dirSign = RACE_DIR,
 				speed = speed,
+				curSpeed = speed,
+				gait = math.random() * 2 * math.pi,
+				travelled = 0,
 				swerveT = 0,
 				swerving = false,
 			})
@@ -677,8 +800,14 @@ function ChariotDodge.Run(ctx: any): { Player }
 			return
 		end
 		local toR = options[math.random(1, #options)]
+		-- only swerve into a clear lane: check around where it will merge
+		local mergeAngle = c.angle + c.dirSign * (c.curSpeed / c.r) * (SWERVE_WARN + SWERVE_TIME)
+		if not laneClear(toR, mergeAngle, MIN_GAP * 1.6, c) or not laneClear(toR, c.angle, MIN_GAP, c) then
+			return
+		end
 		c.swerving = true
-		local path = swervePath(folder, floorY, c.r, toR, c.angle, c.dirSign, c.speed / c.r)
+		c.laneTo = toR
+		local path = swervePath(folder, floorY, c.r, toR, c.angle, c.dirSign, c.curSpeed / c.r)
 		flash(path, SWERVE_WARN)
 		task.delay(SWERVE_WARN, function()
 			for _, p in ipairs(path) do
@@ -686,6 +815,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 			end
 			c.swerveFrom = c.r
 			c.swerveTo = toR
+			c.laneTo = nil
 			c.swerveT = 0
 		end)
 	end
@@ -704,10 +834,23 @@ function ChariotDodge.Run(ctx: any): { Player }
 					c.swerving = false
 				end
 			end
-			c.angle += c.dirSign * (c.speed / c.r) * dt
+			-- keep a gap: slow down behind the nearest chariot ahead in the same lane
+			local target = c.speed
+			for _, o in ipairs(chariots) do
+				if o ~= c and math.abs(laneOf(o) - c.r) < LANE_WIDTH then
+					local gap = aheadDist(c.angle, o.angle, c.r)
+					if gap < MIN_GAP then
+						target = math.min(target, o.curSpeed * (gap < MIN_GAP * 0.6 and 0.7 or 0.95))
+					end
+				end
+			end
+			c.curSpeed += (target - c.curSpeed) * math.min(1, dt * 4)
+			c.angle += c.dirSign * (c.curSpeed / c.r) * dt
+			c.travelled += c.curSpeed * dt
+			c.gait += (c.curSpeed / STRIDE) * 2 * math.pi * dt
 			local pos = Vector3.new(math.cos(c.angle) * c.r, floorY, math.sin(c.angle) * c.r)
 			local dir = Vector3.new(-math.sin(c.angle), 0, math.cos(c.angle)) * c.dirSign
-			c.model:PivotTo(CFrame.lookAt(pos, pos + dir))
+			poseChariot(c.anim, CFrame.lookAt(pos, pos + dir), c.gait, c.travelled / 2.2)
 			if not roundOver then
 				for _, player in ipairs(ctx.GetAlive()) do
 					if not knocked[player] then
