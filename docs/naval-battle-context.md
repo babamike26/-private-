@@ -56,6 +56,16 @@ on the arena floor, losers go back to the box and winners get coins. It's owned 
   (create the gitignored `builds` folder first if it's missing).
 - Tools: `rokit install` installs rojo 7.7.1, stylua 2.5.2 and selene 0.30.0 from `rokit.toml`.
 - Live testing: `rojo serve default.project.json` (port 34872), then Connect in the Rojo plugin in the local test copy.
+- **Rule (Jon, 2026-12-13): before every push, review and update the Change log and the dev log (Handoff log)**
+  in the Google Doc Developer guide (not repo files).
+  No push until both logs have the new entries.
+
+**Push checklist**
+
+1. Checks pass: `stylua` (only on files you changed), `selene src`, `rojo build`.
+2. `git status` is clean; the commits touch only your own files (no reformatted files of the other dev).
+3. List the Change log and Handoff log entries to add, and wait for confirmation that they're in.
+4. Push to your own branch only (`git push origin jon/<topic>`): never `main`, never force.
 
 ## 4. How a mini game works
 
@@ -188,4 +198,4 @@ Tuning constants at the top of the file: `CHUTE_STEP`, `FADE_TIME`, `GATE_TIME`,
   FloodWater part surface on top while terrain fills underneath). Requested by Jon 2026-12-13.
 - **Before merging:** the module is in the random rotation as soon as it's in `MiniGames`. Either finish the gameplay
   first or don't merge until it's ready.
-- After each session: commit on the branch, update the Handoff log, and open a PR for Mike to review.
+- After each session: commit on the branch, update the Change log and Handoff log (required before any push, see section 3), and open a PR for Mike to review.
