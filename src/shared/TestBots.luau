@@ -145,6 +145,7 @@ local byModel: { [Model]: any } = {}
 local started = false
 local generation = 0 -- bumps on every start/stop so loops from an earlier start end
 local round: any = nil -- the ctx of the round being played, or nil between rounds
+local goal: ((bot: any, pos: Vector3) -> Vector3?)? = nil -- a mini game's "go here" for this round
 local dataFolder: Folder? = nil
 
 function TestBots.enabled(): boolean
@@ -392,8 +393,10 @@ local function think(bot: any, ignore: { Instance })
 	if not inRound then
 		-- waiting in the box: stand still
 		if bot._idle ~= true then
+			humanoid:Move(Vector3.zero)
 			humanoid:MoveTo(root.Position)
 			bot._idle = true
+			bot._pushing = false
 		end
 		return
 	end
@@ -414,9 +417,33 @@ local function think(bot: any, ignore: { Instance })
 		humanoid.Jump = true
 	end
 
+	-- the mini game gave the bots a goal (climb this ladder, reach that platform): push straight at it.
+	-- Pressing into a TrussPart makes a Humanoid climb it.
+	local target = goal and goal(bot, pos)
+	if target then
+		bot._pushing = true
+		local away = Vector3.new(target.X - pos.X, 0, target.Z - pos.Z)
+		if (bot._detourUntil or 0) > os.clock() then
+			humanoid:Move(bot._detour)
+		elseif bot._stuck >= 4 and humanoid:GetState() ~= Enum.HumanoidStateType.Climbing then
+			-- blocked by a wall or a crowd: sidestep for a moment, then try again
+			local side = Vector3.new(-away.Z, 0, away.X)
+			bot._detour = (if side.Magnitude > 0.1 then side.Unit else Vector3.xAxis) * (if math.random() < 0.5 then 1 else -1)
+			bot._detourUntil = os.clock() + 1
+			humanoid:Move(bot._detour)
+		elseif away.Magnitude > 0.05 then
+			humanoid:Move(away.Unit)
+		end
+		return
+	end
+	if bot._pushing then
+		bot._pushing = false
+		humanoid:Move(Vector3.zero)
+	end
+
 	local here = groundAt(pos, ignore)
 	local onHazard = here ~= nil and isHazard(here)
-	local target = bot._target :: Vector3?
+	target = bot._target :: Vector3?
 	local needNew = target == nil
 		or onHazard
 		or bot._stuck >= 4
@@ -577,6 +604,13 @@ end
 
 function TestBots.roundEnded()
 	round = nil
+	goal = nil
+end
+
+-- a mini game can steer the bots for this round: fn(bot, position) returns where to head, or nil to wander
+-- (cleared when the round ends)
+function TestBots.setGoal(fn: ((bot: any, pos: Vector3) -> Vector3?)?)
+	goal = fn
 end
 
 return TestBots

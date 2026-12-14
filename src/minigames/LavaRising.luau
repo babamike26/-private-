@@ -11,6 +11,7 @@
 -- Uses ServerStorage.MiniGameAssets.SiegeTower and .LavaBarrier (built in their final, raised positions).
 
 local Debris = game:GetService("Debris")
+local TestBots = require(game:GetService("ReplicatedStorage"):WaitForChild("TestBots")) -- Studio-only fake test players
 
 local LavaRising = {}
 LavaRising.Name = "Lava Rising"
@@ -20,13 +21,13 @@ local LAVA_START = -40     -- lava surface in the pit
 local LAVA_FLOOR = -1      -- lava reaches the arena floor at the end of phase 1
 local LAVA_SLOW_AT = 56    -- just under the 3rd floor (deck at 58.2): from here the lava slows down
 local LAVA_MAX = 110       -- tower top deck is at about 118
-local PHASE1 = 14          -- seconds for the lava to fill the pit (the bottom deck goes under at the end)
-local PHASE_FAST = 26      -- seconds for the lava to rise from the arena floor to LAVA_SLOW_AT
-local PHASE_SLOW = 60      -- seconds for the last climb from LAVA_SLOW_AT to LAVA_MAX
+local PHASE1 = 10          -- seconds for the lava to fill the pit (the bottom deck goes under at the end)
+local PHASE_FAST = 18      -- seconds for the lava to rise from the arena floor to LAVA_SLOW_AT
+local PHASE_SLOW = 45      -- seconds for the last climb from LAVA_SLOW_AT to LAVA_MAX
 local HOLD = 5             -- seconds at the top before the round ends
 local FIRE_MIN_Y = 77      -- parts at or above this height (4th floor deck at 78.2 and up) can burn
-local COLLAPSE_AFTER = 40  -- seconds after the fire starts before the burnt top of the tower collapses
-local BURN_MIN, BURN_MAX = 12, 22 -- a burning part breaks off after this many seconds
+local COLLAPSE_AFTER = 30  -- seconds after the fire starts before the burnt top of the tower collapses
+local BURN_MIN, BURN_MAX = 9, 16 -- a burning part breaks off after this many seconds
 local MAX_FIRES = 70       -- at most this many Fire effects at once (performance)
 local CHAR = Color3.fromRGB(28, 20, 16)
 local TOWER_DROP = 175     -- the tower waits this far below its raised position
@@ -507,6 +508,30 @@ function LavaRising.Run(ctx)
 			end
 		end)
 	end
+
+	-- test bots race for the top: head for the nearest climbing ladder (TrussPart) and climb it
+	local ladders = {}
+	for _, d in ipairs(tower:GetDescendants()) do
+		if d:IsA("TrussPart") then
+			table.insert(ladders, d)
+		end
+	end
+	local topDeckY = (deckTop or -1.8) + 120 -- the top deck is 120 studs above the bottom deck
+	TestBots.setGoal(function(_bot, pos)
+		if pos.Y > topDeckY - 2 then
+			return nil -- made it to the top deck: just stay up there
+		end
+		local best, bestDist = nil, math.huge
+		for _, l in ipairs(ladders) do
+			if l.Parent and l.Anchored and l.Position.Y + l.Size.Y / 2 > pos.Y then
+				local d = Vector2.new(l.Position.X - pos.X, l.Position.Z - pos.Z).Magnitude
+				if d < bestDist then
+					best, bestDist = l, d
+				end
+			end
+		end
+		return if best then best.Position else Vector3.new(0, pos.Y, 0)
+	end)
 
 	-- then the floor slides all the way open around the tower
 	task.spawn(slideDoors, DOOR_SLIDE, DOOR_FULL, 3)
