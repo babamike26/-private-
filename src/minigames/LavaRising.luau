@@ -25,13 +25,13 @@ local LAVA_START = -40     -- lava surface in the pit
 local LAVA_FLOOR = -1      -- lava reaches the arena floor at the end of phase 1
 local LAVA_SLOW_AT = 56    -- just under the 3rd floor (deck at 58.2): from here the lava slows down
 local LAVA_MAX = 110       -- tower top deck is at about 118
-local PHASE1 = 5           -- seconds for the lava to fill the pit (the bottom deck goes under at the end)
-local PHASE_FAST = 9       -- seconds for the lava to rise from the arena floor to LAVA_SLOW_AT
-local PHASE_SLOW = 22      -- seconds for the last climb from LAVA_SLOW_AT to LAVA_MAX
+local PHASE1 = 6           -- seconds for the lava to fill the pit (the bottom deck goes under at the end)
+local PHASE_FAST = 11      -- seconds for the lava to rise from the arena floor to LAVA_SLOW_AT
+local PHASE_SLOW = 27      -- seconds for the last climb from LAVA_SLOW_AT to LAVA_MAX
 local HOLD = 5             -- seconds at the top before the round ends
 local FIRE_MIN_Y = 77      -- parts at or above this height (4th floor deck at 78.2 and up) can burn
-local COLLAPSE_AFTER = 15  -- seconds after the fire starts before the burnt top of the tower collapses
-local BURN_MIN, BURN_MAX = 5, 10 -- a burning part breaks off after this many seconds
+local COLLAPSE_AFTER = 18  -- seconds after the fire starts before the burnt top of the tower collapses
+local BURN_MIN, BURN_MAX = 6, 11 -- a burning part breaks off after this many seconds
 local SPREAD_UP, SPREAD_SIDE = 0.35, 0.15 -- chance per half second that fire jumps to a part above / beside
 local MAX_FIRES = 70       -- at most this many Fire effects at once (performance)
 local CHAR = Color3.fromRGB(28, 20, 16)
@@ -679,6 +679,25 @@ function LavaRising.Run(ctx)
 		end
 	end
 	local topDeckY = (deckTop or -1.8) + 120 -- the top deck is 120 studs above the bottom deck
+	-- a free spot on the top deck for the bots' route (found with a few raycasts around the middle)
+	local towerDeck = tower.PrimaryPart
+	local cx = if towerDeck then towerDeck.Position.X else 0
+	local cz = if towerDeck then towerDeck.Position.Z else 0
+	local topGoal = Vector3.new(cx + 8, topDeckY, cz + 8)
+	do
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Include
+		params.FilterDescendantsInstances = { tower }
+		for _, o in ipairs({ { 8, 8 }, { -8, 8 }, { 8, -8 }, { -8, -8 }, { 11, 0 }, { -11, 0 }, { 0, 11 }, { 0, -11 } }) do
+			local hit = workspace:Raycast(Vector3.new(cx + o[1], topDeckY + 25, cz + o[2]), Vector3.new(0, -40, 0), params)
+			if hit and math.abs(hit.Position.Y - topDeckY) < 3 then
+				topGoal = hit.Position
+				break
+			end
+		end
+	end
+	-- bots find a route to the top deck (stairs, outside ramp, ladders) with pathfinding; when no route is
+	-- found they fall back to running at the nearest ladder on their floor
 	TestBots.setGoal(function(_bot, pos)
 		if pos.Y > topDeckY - 2 then
 			return nil -- made it to the top deck: just stay up there
@@ -694,9 +713,9 @@ function LavaRising.Run(ctx)
 				end
 			end
 		end
-		-- no ladder from here (3rd floor and up): wander, preferring higher ground (stairs, ramp)
-		return if best then Vector3.new(best.Position.X, pos.Y, best.Position.Z) else nil
-	end)
+		-- no ladder from here (3rd floor and up): head for the middle of the floor
+		return if best then Vector3.new(best.Position.X, pos.Y, best.Position.Z) else Vector3.new(cx, pos.Y, cz)
+	end, { pathTo = topGoal })
 
 	-- lightning bolts: E / the on-screen button calls one down on the nearest player in front of you
 	local old = ReplicatedStorage:FindFirstChild("LavaBolt")

@@ -15,6 +15,7 @@
 -- FindFirstChildOfClass("Backpack")). Code that needs a real Player (RemoteEvent:FireClient,
 -- Part:SetNetworkOwner, Players:GetPlayerFromCharacter) goes through the helpers below instead.
 
+local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
@@ -28,6 +29,14 @@ local THINK = 0.4 -- seconds between a bot's movement decisions
 local WANDER = 28 -- studs a bot looks around for its next spot
 local MAX_DROP = 7 -- a bot won't walk to a spot more than this far below its feet
 local ARENA_RADIUS = 205 -- keep wander spots inside the arena wall (r 220) while on the arena floor
+local PATH_REFRESH = 5 -- seconds before a bot following a route works it out again
+local PATH_AGENT = {
+	AgentRadius = 2,
+	AgentHeight = 5,
+	AgentCanJump = true,
+	AgentCanClimb = true, -- ladders (TrussParts)
+	WaypointSpacing = 5,
+}
 
 local GAMERTAGS = {
 	"xX_SandStorm_Xx",
@@ -146,6 +155,7 @@ local started = false
 local generation = 0 -- bumps on every start/stop so loops from an earlier start end
 local round: any = nil -- the ctx of the round being played, or nil between rounds
 local goal: ((bot: any, pos: Vector3) -> Vector3?)? = nil -- a mini game's "go here" for this round
+local goalOptions: { pathTo: Vector3? } = {}
 local dataFolder: Folder? = nil
 
 function TestBots.enabled(): boolean
@@ -382,6 +392,57 @@ local function characterList(): { Instance }
 	return list
 end
 
+-- follow a PathfindingService route to `destination` (stairs, ramps, ladders). Works the route out in the
+-- background and again every PATH_REFRESH seconds or when the bot is stuck. Returns false when there is no route
+-- (yet), so the caller can do something simpler.
+local function followPath(bot: any, humanoid: Humanoid, pos: Vector3, destination: Vector3): boolean
+	local now = os.clock()
+	if not bot._computing and (bot._path == nil or now - (bot._pathAt or 0) > PATH_REFRESH or bot._stuck >= 4) then
+		bot._computing = true
+		task.spawn(function()
+			local path = PathfindingService:CreatePath(PATH_AGENT)
+			local ok = pcall(function()
+				path:ComputeAsync(pos, destination)
+			end)
+			bot._computing = false
+			bot._pathAt = os.clock()
+			if ok and path.Status == Enum.PathStatus.Success then
+				bot._path = path:GetWaypoints()
+				bot._wp = 2
+			else
+				bot._path = nil
+			end
+		end)
+	end
+	local waypoints = bot._path
+	if not waypoints then
+		return false
+	end
+	local wp = waypoints[bot._wp]
+	while wp do
+		local flat = Vector3.new(wp.Position.X - pos.X, 0, wp.Position.Z - pos.Z).Magnitude
+		if flat < 2.5 and math.abs(wp.Position.Y - (pos.Y - 3)) < 4 then
+			bot._wp += 1
+			wp = waypoints[bot._wp]
+		else
+			break
+		end
+	end
+	if not wp then
+		bot._path = nil -- reached the end: work out a new route next time if still not there
+		return false
+	end
+	if bot._pushing then
+		bot._pushing = false
+		humanoid:Move(Vector3.zero)
+	end
+	if wp.Action == Enum.PathWaypointAction.Jump then
+		humanoid.Jump = true
+	end
+	humanoid:MoveTo(wp.Position)
+	return true
+end
+
 local function think(bot: any, ignore: { Instance })
 	local character = bot.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -420,6 +481,9 @@ local function think(bot: any, ignore: { Instance })
 	-- the mini game gave the bots a goal (climb this ladder, reach that platform): push straight at it.
 	-- Pressing into a TrussPart makes a Humanoid climb it.
 	local target = goal and goal(bot, pos)
+	if target and goalOptions.pathTo and followPath(bot, humanoid, pos, goalOptions.pathTo) then
+		return
+	end
 	if target then
 		bot._pushing = true
 		local away = Vector3.new(target.X - pos.X, 0, target.Z - pos.Z)
@@ -618,12 +682,23 @@ end
 function TestBots.roundEnded()
 	round = nil
 	goal = nil
+	goalOptions = {}
+	for _, bot in ipairs(bots) do
+		bot._path = nil
+	end
 end
 
--- a mini game can steer the bots for this round: fn(bot, position) returns where to head, or nil to wander
--- (cleared when the round ends)
-function TestBots.setGoal(fn: ((bot: any, pos: Vector3) -> Vector3?)?)
+-- a mini game can steer the bots for this round (cleared when the round ends):
+--   fn(bot, position) returns where to head (the bot runs straight at it, climbing a TrussPart it runs into),
+--   or nil to wander.
+--   options.pathTo: while fn returns a target, follow a PathfindingService route to this point instead
+--   (stairs, ramps, ladders); fn's target is the fallback when no route is found.
+function TestBots.setGoal(fn: ((bot: any, pos: Vector3) -> Vector3?)?, options: { pathTo: Vector3? }?)
 	goal = fn
+	goalOptions = options or {}
+	for _, bot in ipairs(bots) do
+		bot._path = nil
+	end
 end
 
 return TestBots
