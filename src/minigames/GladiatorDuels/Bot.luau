@@ -83,12 +83,12 @@ function Bot.enabled(): boolean
 end
 
 -- Builds the bot's character (yields while Roblox builds the body). Parented to `parent`, standing at `cf`.
-function Bot.spawn(parent: Instance, cf: CFrame, name: string): Handle?
+function Bot.spawn(parent: Instance, cf: CFrame, name: string, tunic: Color3?): Handle?
 	local description = Instance.new("HumanoidDescription")
 	description.HeadColor = SKIN
 	description.LeftArmColor = SKIN
 	description.RightArmColor = SKIN
-	description.TorsoColor = TUNIC
+	description.TorsoColor = tunic or TUNIC
 	description.LeftLegColor = LEGS
 	description.RightLegColor = LEGS
 	local ok, model = pcall(BotKit.Body.newCharacter, name, cf, parent, description)

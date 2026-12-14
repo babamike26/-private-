@@ -4,11 +4,14 @@
 -- Test it with the ServerStorage attribute ForceGame = "GladiatorDuels".
 --
 -- ===== The game =====
--- Bracket of 1v1 duels. Players are paired up at random; every duel of a round runs at the same time, each in
+-- Bracket of 1v1 duels for up to 20 fighters. Bot gladiators (Bot.luau, built on BotKit) fill the bracket up to
+-- DuelsFill fighters (ServerStorage attribute, default 20; 0 = players only), and fight each other and the
+-- players. Once every player is out the game ends (DuelsWatchBots = true lets the bots fight on, for testing).
+-- Fighters are paired up at random; every duel of a round runs at the same time, each in
 -- its own sand ring on the arena floor. Duel winners go through to the next round (an odd player out gets a
 -- bye) until one champion is left. With 20 players that is 5 rounds.
--- Solo (1 player): a practice duel against a bot gladiator (Bot.luau, built on BotKit). Beat it to win.
--- With bots off (ServerStorage DuelsBots = false or Bots = false) it is a training post: knock it out in time.
+-- DuelsFill = 2 with one player is a long practice duel against one bot. With bots off (ServerStorage
+-- DuelsBots = false or Bots = false) a lone player gets a training post: knock it out in time.
 --
 -- Win a duel by knockout (opponent's health to 0) or ring-out (opponent leaves the ring).
 -- At the time limit the fighter with more health wins (tie: the one nearer the ring centre).
@@ -68,6 +71,29 @@ local BETWEEN_ROUNDS = 3
 local RING_RADIUS = 20 -- opened up from 14 (Jon, 2026-12-14)
 local RING_HEIGHT = 1.5
 local RING_SPREAD = 95 -- ring centres sit on a circle this far from the arena centre
+local FILL_TO = 20 -- bots fill the bracket up to this many fighters (ServerStorage DuelsFill overrides, 0 = none)
+local BOT_NAMES = {
+	"Maximus",
+	"Crixus",
+	"Spartacus",
+	"Flamma",
+	"Priscus",
+	"Verus",
+	"Commodus",
+	"Tetraites",
+	"Hermes",
+	"Carpophorus",
+	"Spiculus",
+	"Oenomaus",
+	"Gannicus",
+	"Marcus",
+	"Lucius",
+	"Titus",
+	"Cassius",
+	"Brutus",
+	"Felix",
+	"Nero",
+}
 local BYE_SPOT = Vector3.new(0, 0, 45) -- where a player with a bye waits (Y is measured)
 local START_GAP = 6 -- each fighter starts this far from the ring centre
 local RING_OUT_MARGIN = 1.5 -- out when the root is this far past the ring edge
@@ -1001,86 +1027,141 @@ local function formatTime(seconds: number): string
 	return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
 end
 
--- Runs one round of the bracket. Returns the players who go through (winners and the bye).
+-- One place in the bracket: a player, or a bot (Player = nil). A bot gets a new body every round.
+type Entrant = { Player: Player?, Name: string, Tunic: Color3? }
+
+-- Runs one round of the bracket. Returns the entrants who go through (winners and the bye).
 local function runRound(
 	ctx: any,
 	parent: Instance,
 	remote: RemoteEvent,
-	fighters: { Player },
+	fighters: { Entrant },
 	roundNo: number,
 	totalRounds: number,
-	allFighters: { Fighter }
-): { Player }
+	allFighters: { Fighter },
+	practice: boolean
+): { Entrant }
 	local folder = Instance.new("Folder")
 	folder.Name = "Round" .. roundNo
 	folder.Parent = parent
 
 	shuffle(fighters)
 	local solo = #fighters == 1
-	local bye: Player? = nil
+	local bye: Entrant? = nil
 	if not solo and #fighters % 2 == 1 then
-		bye = table.remove(fighters)
+		-- The bye goes to a bot if there is one, so no player sits a round out.
+		local pick = #fighters
+		for index, e in ipairs(fighters) do
+			if not e.Player then
+				pick = index
+				break
+			end
+		end
+		bye = table.remove(fighters, pick)
 	end
 	local duelCount = solo and 1 or #fighters // 2
 
-	local duels: { Duel } = {}
+	-- Rings, and who fights in each. A lone player (bots off) fights the training post.
+	local centers: { Vector3 } = {}
+	local pairsOf: { { Entrant } } = {}
 	for i = 1, duelCount do
 		local x, z = 0, 0
 		if duelCount > 1 then
 			local angle = (i - 1) * 2 * math.pi / duelCount
 			x, z = math.cos(angle) * RING_SPREAD, math.sin(angle) * RING_SPREAD
 		end
-		local center = buildRing(folder, x, z, ctx.FloorY)
-		local def = Weapons.Pool[math.random(1, #Weapons.Pool)]
+		centers[i] = buildRing(folder, x, z, ctx.FloorY)
+		pairsOf[i] = { fighters[i * 2 - 1], fighters[i * 2] }
+	end
 
-		local pa = fighters[i * 2 - 1]
-		local rootA = ctx.GetRoot(pa)
-		local a: Fighter? = nil
-		if rootA and pa.Character then
-			a = newFighter(pa, pa.DisplayName, pa.Character, rootA, 1)
-		end
-		local b: Fighter? = nil
-		local botHandle: Bot.Handle? = nil
-		if solo and Bot.enabled() then
-			botHandle = Bot.spawn(
-				folder,
-				CFrame.new(center + Vector3.xAxis * START_GAP + Vector3.new(0, 3.5, 0)),
-				"Bot Gladiator"
-			)
-		end
-		if botHandle then
-			b = newFighter(nil, "Bot Gladiator", botHandle.model, botHandle.root, 2)
-			local fb = b :: Fighter
-			fb.IsDummy = false
-			fb.IsBot = true
-			fb.Bot = botHandle
-		elseif solo then
-			local axis = Vector3.xAxis
-			local dummy = buildDummy(folder, center + axis * START_GAP)
-			b = newFighter(nil, "Training post", dummy, dummy.PrimaryPart :: BasePart, 2)
-		else
-			local pb = fighters[i * 2]
-			local rootB = ctx.GetRoot(pb)
-			if rootB and pb.Character then
-				b = newFighter(pb, pb.DisplayName, pb.Character, rootB, 2)
+	-- Bot bodies: Roblox builds each one in its own time, so all are asked for at once.
+	local handles: { [Entrant]: Bot.Handle } = {}
+	local pending = 0
+	for i = 1, duelCount do
+		for side, e in ipairs(pairsOf[i]) do
+			if not e.Player then
+				pending += 1
+				task.spawn(function()
+					local sign = if side == 1 then -1 else 1
+					local at = centers[i] + Vector3.xAxis * (START_GAP * sign) + Vector3.new(0, 3.5, 0)
+					local okSpawn, handle = pcall(Bot.spawn, folder, CFrame.new(at), e.Name, e.Tunic)
+					if okSpawn and handle then
+						handles[e] = handle
+					end
+					pending -= 1
+				end)
 			end
+		end
+	end
+	local giveUp = os.clock() + 15
+	while pending > 0 and os.clock() < giveUp do
+		task.wait(0.1)
+	end
+
+	local function fighterFor(e: Entrant?, side: number): Fighter?
+		if not e then
+			return nil
+		end
+		local player = e.Player
+		if player then
+			local root = ctx.GetRoot(player)
+			if root and player.Character then
+				return newFighter(player, e.Name, player.Character, root, side)
+			end
+			return nil
+		end
+		local handle = handles[e]
+		if not handle then
+			return nil
+		end
+		local f = newFighter(nil, e.Name, handle.model, handle.root, side)
+		f.IsDummy = false
+		f.IsBot = true
+		f.Bot = handle
+		return f
+	end
+
+	local duels: { Duel } = {}
+	local entrantOf: { [Fighter]: Entrant } = {}
+	local walkover: { Entrant } = {} -- their opponent could not be set up: straight through
+	for i = 1, duelCount do
+		local center = centers[i]
+		local def = Weapons.Pool[math.random(1, #Weapons.Pool)]
+		local ea, eb = pairsOf[i][1], pairsOf[i][2]
+		local a = fighterFor(ea, 1)
+		local b = fighterFor(eb, 2)
+		if solo and a then
+			local dummy = buildDummy(folder, center + Vector3.xAxis * START_GAP)
+			b = newFighter(nil, "Training post", dummy, dummy.PrimaryPart :: BasePart, 2)
 		end
 		if a and b then
 			a.Opponent = b
 			b.Opponent = a
+			entrantOf[a] = ea
+			if eb then
+				entrantOf[b] = eb
+			end
 			table.insert(allFighters, a)
 			table.insert(allFighters, b)
 			table.insert(duels, { A = a, B = b, Center = center, Def = def, Winner = nil, Loser = nil, Reason = "" })
-		end
-		if botHandle and not (a and b) then
-			botHandle.stop()
+		else
+			for _, pair in ipairs({ { f = a, e = ea }, { f = b, e = eb } }) do
+				local f, e = pair.f, pair.e
+				if f and e then
+					table.insert(walkover, e)
+					if f.Bot then
+						f.Bot.stop()
+					end
+				end
+			end
 		end
 	end
 
-	if bye then
+	local byePlayer = bye and bye.Player
+	if bye and byePlayer then
 		local y = sandTopAt(BYE_SPOT.X, BYE_SPOT.Z, ctx.FloorY)
-		ctx.Teleport(bye, CFrame.new(BYE_SPOT.X, y + 3.5, BYE_SPOT.Z))
-		ctx.SetStatus(bye.DisplayName .. " gets a bye this round!")
+		ctx.Teleport(byePlayer, CFrame.new(BYE_SPOT.X, y + 3.5, BYE_SPOT.Z))
+		ctx.SetStatus(bye.Name .. " gets a bye this round!")
 	end
 
 	local fightAt = workspace:GetServerTimeNow() + 0.3 + COUNTDOWN
@@ -1096,7 +1177,7 @@ local function runRound(
 	local fx = Instance.new("Folder")
 	fx.Name = "Effects"
 	fx.Parent = folder
-	local limit = solo and SOLO_TIME or ROUND_TIME
+	local limit = (solo or practice) and SOLO_TIME or ROUND_TIME
 	local endAt = fightAt + limit
 	local warned = false
 	local conn = RunService.Heartbeat:Connect(function()
@@ -1111,14 +1192,10 @@ local function runRound(
 		end
 	end)
 
-	local hasBot = false
-	for _, duel in ipairs(duels) do
-		if duel.A.IsBot or duel.B.IsBot then
-			hasBot = true
-		end
-	end
-	local label = solo and (hasBot and "Practice: beat the bot gladiator!" or "Practice: knock out the training post!")
-		or string.format("Round %d of %d", roundNo, totalRounds)
+	local label = if solo
+		then "Practice: knock out the training post!"
+		elseif practice then "Practice: beat the bot gladiator!"
+		else string.format("Round %d of %d", roundNo, totalRounds)
 	while true do
 		local now = workspace:GetServerTimeNow()
 		local open = 0
@@ -1143,11 +1220,13 @@ local function runRound(
 	for _, duel in ipairs(duels) do
 		resolveOnTime(duel)
 	end
-	ctx.SetStatus(string.format("Gladiator Duels: %s is over!", solo and "practice" or ("round " .. roundNo)))
+	ctx.SetStatus(
+		string.format("Gladiator Duels: %s is over!", (solo or practice) and "practice" or ("round " .. roundNo))
+	)
 	task.wait(RESULT_TIME)
 	conn:Disconnect()
 
-	local through: { Player } = {}
+	local through: { Entrant } = {}
 	for _, duel in ipairs(duels) do
 		release(duel.A)
 		release(duel.B)
@@ -1155,11 +1234,17 @@ local function runRound(
 		if loser and loser.Player then
 			ctx.Eliminate(loser.Player)
 		end
-		if winner and winner.Player and ctx.IsAlive(winner.Player) then
-			table.insert(through, winner.Player)
+		local e = winner and entrantOf[winner]
+		if e and (not e.Player or ctx.IsAlive(e.Player)) then
+			table.insert(through, e)
 		end
 	end
-	if bye and ctx.IsAlive(bye) then
+	for _, e in ipairs(walkover) do
+		if not e.Player or ctx.IsAlive(e.Player) then
+			table.insert(through, e)
+		end
+	end
+	if bye and (not bye.Player or ctx.IsAlive(bye.Player)) then
 		table.insert(through, bye)
 	end
 	folder:Destroy()
@@ -1190,32 +1275,71 @@ function GladiatorDuels.Run(ctx: any): { Player }
 
 	local ok, err = pcall(function()
 		Weapons.SetupCollisionGroups()
-		local remaining = ctx.GetAlive()
+		local remaining: { Entrant } = {}
+		for _, p in ipairs(ctx.GetAlive()) do
+			table.insert(remaining, { Player = p, Name = p.DisplayName, Tunic = nil })
+		end
 		if #remaining == 0 then
 			return
 		end
-		local totalRounds = math.max(1, math.ceil(math.log(#remaining, 2) - 1e-9))
-		if #remaining == 1 then
-			winners = runRound(ctx, folder, remote, remaining, 1, 1, allFighters)
-			return
+		-- Bots fill the bracket up to DuelsFill fighters (ServerStorage attribute, default FILL_TO; 0 = no bots).
+		local fill = FILL_TO
+		local fillAttr = game:GetService("ServerStorage"):GetAttribute("DuelsFill")
+		if typeof(fillAttr) == "number" then
+			fill = math.clamp(math.floor(fillAttr), 0, FILL_TO)
 		end
+		if Bot.enabled() then
+			local names = table.clone(BOT_NAMES)
+			shuffle(names)
+			local n = 0
+			while #remaining < math.max(fill, 2) and n < #names do
+				n += 1
+				table.insert(remaining, {
+					Player = nil,
+					Name = names[n],
+					Tunic = Color3.fromHSV(math.random(), 0.65, 0.6),
+				})
+			end
+		end
+		local practice = #remaining <= 2
+		local watchBots = game:GetService("ServerStorage"):GetAttribute("DuelsWatchBots") == true
+		local totalRounds = math.max(1, math.ceil(math.log(#remaining, 2) - 1e-9))
 		local roundNo = 0
-		while #remaining >= 2 do
+		while #remaining >= 2 or roundNo == 0 do
 			roundNo += 1
-			remaining = runRound(ctx, folder, remote, remaining, roundNo, totalRounds, allFighters)
+			remaining = runRound(ctx, folder, remote, remaining, roundNo, totalRounds, allFighters, practice)
+			local humans = 0
+			for _, e in ipairs(remaining) do
+				if e.Player then
+					humans += 1
+				end
+			end
+			-- With every player out, the bots do not fight on (unless DuelsWatchBots is set, for testing).
+			if humans == 0 and not watchBots then
+				break
+			end
 			if #remaining >= 2 then
 				ctx.SetStatus(string.format("Gladiator Duels: %d fighters left. Next round soon...", #remaining))
 				task.wait(BETWEEN_ROUNDS)
 				local alive = {}
-				for _, p in ipairs(remaining) do
-					if ctx.IsAlive(p) and p.Parent then
-						table.insert(alive, p)
+				for _, e in ipairs(remaining) do
+					local p = e.Player
+					if not p or (ctx.IsAlive(p) and p.Parent) then
+						table.insert(alive, e)
 					end
 				end
 				remaining = alive
 			end
 		end
-		winners = remaining
+		if #remaining == 1 and not remaining[1].Player then
+			ctx.SetStatus("Gladiator Duels: " .. remaining[1].Name .. " is the champion!")
+			task.wait(RESULT_TIME)
+		end
+		for _, e in ipairs(remaining) do
+			if e.Player and #remaining == 1 then
+				table.insert(winners, e.Player)
+			end
+		end
 	end)
 	if not ok then
 		warn("Gladiator Duels error: " .. tostring(err))
