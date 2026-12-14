@@ -4,6 +4,8 @@
 --   Shove: click (or tap the Shove button) to push the nearest player in front of you.
 --   Rams: every few seconds a shark charges the raft. The raft dips towards the hit, planks there break off, and
 --     anyone standing near that edge is thrown towards the water.
+--   Leaps: sharks also jump out of the water at a player on the raft, flop onto the deck and slide back off.
+--     Anyone the shark touches on the way is knocked hard off the raft.
 --   Shrinking: the raft's outer ring of planks cracks (turns dark) and breaks away every 35 seconds.
 --   In the water you can swim slowly and climb back onto the raft (jump), but the sharks come for you. A shark
 --     that reaches you eats you (out). Swim past the ring of floating barrels and you sink (out).
@@ -18,7 +20,7 @@ local RunService = game:GetService("RunService")
 
 local SharkPlatform = {}
 SharkPlatform.Name = "Shark Platform"
-SharkPlatform.Description = "Sharks circle the raft! Shove the others into the water, and climb back before the sharks get you!"
+SharkPlatform.Description = "Sharks circle the raft and leap out at you! Shove the others into the water, and climb back before the sharks get you!"
 
 -- round
 local COUNTDOWN = 3
@@ -61,6 +63,18 @@ local CHARGE_SPEED = 34
 local RAM_R = 15 -- players within this of the hit are thrown
 local RAM_PUSH = 42
 local RAM_LIFT = 30
+local LEAP_START = 9 -- seconds between leaps at the start
+local LEAP_END = 3.5 -- by the end
+local LEAP_FIRST = 6
+local LEAP_OUT = 10 -- the shark jumps from this far outside the raft edge
+local LEAP_IN = 7 -- and lands this far past its target
+local LEAP_H = 6 -- how high the arc goes
+local LEAP_TIME = 1.0
+local LEAP_SURGE = 0.5 -- the fin rises and the water splashes this long before the jump (the warning)
+local SLIDE_SPEED = 24
+local LEAP_HIT_R = 5.5 -- players this close to the shark's body are hit
+local KNOCK_PUSH = 72
+local KNOCK_LIFT = 46
 local TILT = math.rad(11)
 local TILT_TIME = 0.9
 
@@ -206,12 +220,17 @@ type Shark = {
 	model: Model,
 	pos: Vector3, -- y is ignored; the shark swims just under the surface
 	dir: Vector3,
-	state: string, -- "circle" | "chase" | "windup" | "charge" | "back"
+	state: string, -- "circle" | "chase" | "windup" | "charge" | "back" | "leapwind" | "surge" | "leap" | "slide"
 	angle: number,
 	radius: number,
 	target: Player?,
 	ramAt: Vector3,
 	ramOut: Vector3,
+	leapFrom: Vector3,
+	leapTo: Vector3,
+	leapT: number,
+	hit: { [Player]: boolean },
+	y: number?, -- set while out of the water
 }
 
 function SharkPlatform.Run(ctx: any): { Player }
@@ -384,6 +403,11 @@ function SharkPlatform.Run(ctx: any): { Player }
 			target = nil,
 			ramAt = Vector3.zero,
 			ramOut = Vector3.zero,
+			leapFrom = Vector3.zero,
+			leapTo = Vector3.zero,
+			leapT = 0,
+			hit = {},
+			y = nil,
 		})
 	end
 	for _ = 1, math.min(SHARKS_MAX, SHARKS_START + math.floor(#players / 8)) do
@@ -437,6 +461,27 @@ function SharkPlatform.Run(ctx: any): { Player }
 		return best, bestRoot
 	end
 
+	local flashMsg, flashUntil = "", 0
+	-- a leaping or sliding shark knocks off anyone it touches (once per leap)
+	local function leapHits(s: Shark, at: Vector3)
+		for _, player in ipairs(ctx.GetAlive()) do
+			if not s.hit[player] then
+				local root = ctx.GetRoot(player)
+				if root and not inWater(root) and (root.Position - at).Magnitude < LEAP_HIT_R then
+					s.hit[player] = true
+					local away = Vector3.new(root.Position.X - at.X, 0, root.Position.Z - at.Z)
+					local dir = s.ramOut * 1.2 + (if away.Magnitude > 0.1 then away.Unit else Vector3.zero)
+					dir = Vector3.new(dir.X, 0, dir.Z)
+					dir = if dir.Magnitude > 0.1 then dir.Unit else s.ramOut
+					push(player, dir * KNOCK_PUSH + Vector3.new(0, KNOCK_LIFT, 0))
+					burst(fx, root.Position, Color3.fromRGB(235, 245, 255), 25, 2, 22)
+					flashMsg = player.Name .. " got hit by a shark!"
+					flashUntil = os.clock() + 2
+				end
+			end
+		end
+	end
+
 	local stepConn = RunService.Heartbeat:Connect(function(dt)
 		-- raft dip
 		if tiltT >= 0 then
@@ -454,7 +499,56 @@ function SharkPlatform.Run(ctx: any): { Player }
 		local chase = CHASE_START + (CHASE_END - CHASE_START) * math.clamp(roundT / ROUND_LIMIT, 0, 1)
 		local half = currentHalf()
 		for _, s in ipairs(sharks) do
-			if s.state == "windup" then
+			if s.state == "leapwind" then
+				if moveToward(s, s.leapFrom, WINDUP_SPEED, dt) then
+					s.state = "surge"
+					s.leapT = 0
+					s.dir = -s.ramOut
+					burst(fx, Vector3.new(s.pos.X, waterLevel + 0.5, s.pos.Z), Color3.fromRGB(235, 245, 255), 30, 2, 16)
+				end
+			elseif s.state == "surge" then
+				s.leapT += dt
+				s.dir = -s.ramOut
+				s.y = waterLevel - 1.6 + 1.2 * math.clamp(s.leapT / LEAP_SURGE, 0, 1)
+				if s.leapT >= LEAP_SURGE then
+					s.state = "leap"
+					s.leapT = 0
+					table.clear(s.hit)
+					burst(fx, Vector3.new(s.pos.X, waterLevel + 0.5, s.pos.Z), Color3.fromRGB(235, 245, 255), 50, 3, 34)
+				end
+			elseif s.state == "leap" then
+				s.leapT += dt
+				local k = math.clamp(s.leapT / LEAP_TIME, 0, 1)
+				local base = waterLevel - 1.6
+				local deckY = RAFT_TOP + 1.4
+				local prevY = s.y or base
+				s.pos = s.leapFrom:Lerp(s.leapTo, k)
+				s.y = base + (deckY - base) * k + 4 * LEAP_H * k * (1 - k)
+				local vy = ((s.y :: number) - prevY) / math.max(dt, 1e-3)
+				local horiz = (s.leapTo - s.leapFrom).Magnitude / LEAP_TIME
+				s.dir = (-s.ramOut * horiz + Vector3.new(0, vy, 0)).Unit
+				if fighting then
+					leapHits(s, Vector3.new(s.pos.X, s.y :: number, s.pos.Z))
+				end
+				if k >= 1 then
+					s.state = "slide"
+					burst(fx, Vector3.new(s.pos.X, deckY, s.pos.Z), Color3.fromRGB(235, 245, 255), 30, 2, 20)
+				end
+			elseif s.state == "slide" then
+				-- flop on the deck and slide back off the edge, tail first
+				s.dir = -s.ramOut
+				s.pos += s.ramOut * SLIDE_SPEED * dt
+				s.y = RAFT_TOP + 1.4
+				if fighting then
+					leapHits(s, Vector3.new(s.pos.X, s.y :: number, s.pos.Z))
+				end
+				local h = currentHalf()
+				if math.abs(s.pos.X) > h + 3 or math.abs(s.pos.Z) > h + 3 then
+					s.y = nil
+					s.state = "back"
+					burst(fx, Vector3.new(s.pos.X, waterLevel + 0.5, s.pos.Z), Color3.fromRGB(235, 245, 255), 40, 3, 26)
+				end
+			elseif s.state == "windup" then
 				if moveToward(s, s.ramAt + s.ramOut * RAM_RUNUP, WINDUP_SPEED, dt) then
 					s.state = "charge"
 				end
@@ -489,13 +583,17 @@ function SharkPlatform.Run(ctx: any): { Player }
 					moveToward(s, goal, CIRCLE_SPEED * 1.6, dt)
 				end
 			end
-			if s.state ~= "charge" then
+			local outOfWater = s.state == "leap" or s.state == "slide"
+			if s.state ~= "charge" and not outOfWater then
 				s.pos = keepOffRaft(s.pos)
 			end
-			local y = waterLevel - 1.6 + math.sin(os.clock() * 2 + s.angle) * 0.2
+			if not outOfWater and s.state ~= "surge" then
+				s.y = nil
+			end
+			local y = s.y or (waterLevel - 1.6 + math.sin(os.clock() * 2 + s.angle) * 0.2)
 			local p = Vector3.new(s.pos.X, y, s.pos.Z)
 			local look = if s.dir.Magnitude > 0.01 then s.dir else Vector3.new(0, 0, -1)
-			local wag = math.sin(os.clock() * (if s.state == "charge" then 14 else 6)) * 0.12
+			local wag = math.sin(os.clock() * (if s.state == "charge" or outOfWater then 14 else 6)) * 0.12
 			s.model:PivotTo(CFrame.lookAt(p, p + look) * CFrame.Angles(0, wag, 0))
 		end
 	end)
@@ -528,6 +626,57 @@ function SharkPlatform.Run(ctx: any): { Player }
 		s.ramOut = out
 		s.state = "windup"
 		s.target = nil
+	end
+
+	local function startLeap()
+		local half = currentHalf()
+		if half <= 0 then
+			return
+		end
+		-- a target on the raft, preferring someone near the edge
+		local onRaft: { BasePart } = {}
+		local nearEdge: { BasePart } = {}
+		for _, player in ipairs(ctx.GetAlive()) do
+			local root = ctx.GetRoot(player)
+			if root and not inWater(root) then
+				table.insert(onRaft, root)
+				local edge = half - math.max(math.abs(root.Position.X), math.abs(root.Position.Z))
+				if edge < 12 then
+					table.insert(nearEdge, root)
+				end
+			end
+		end
+		local pool = if #nearEdge > 0 then nearEdge else onRaft
+		if #pool == 0 then
+			return
+		end
+		local target = pool[math.random(1, #pool)].Position
+		local out: Vector3
+		if math.abs(target.X) > math.abs(target.Z) then
+			out = Vector3.new(math.sign(target.X + 1e-3), 0, 0)
+		else
+			out = Vector3.new(0, 0, math.sign(target.Z + 1e-3))
+		end
+		local flat = Vector3.new(target.X, 0, target.Z)
+		local edgePoint = flat - out * flat:Dot(out) + out * half
+		-- the circling shark nearest to that side jumps
+		local best, bestD = nil, math.huge
+		for _, s in ipairs(sharks) do
+			if s.state == "circle" then
+				local d = (s.pos - edgePoint).Magnitude
+				if d < bestD then
+					best, bestD = s, d
+				end
+			end
+		end
+		if not best then
+			return
+		end
+		best.ramOut = out
+		best.leapFrom = edgePoint + out * LEAP_OUT
+		best.leapTo = flat - out * LEAP_IN
+		best.state = "leapwind"
+		best.target = nil
 	end
 
 	-- shoves
@@ -586,6 +735,7 @@ function SharkPlatform.Run(ctx: any): { Player }
 		fighting = true
 		local t0 = os.clock()
 		local nextRam = RAM_START * 0.6
+		local nextLeap = LEAP_FIRST
 		local nextShark = SHARK_ADD_EVERY
 		local shrinkStep = 1
 		local warned = false
@@ -602,6 +752,12 @@ function SharkPlatform.Run(ctx: any): { Player }
 				startRam()
 				local gap = RAM_START + (RAM_END - RAM_START) * math.clamp(t / ROUND_LIMIT, 0, 1)
 				nextRam = t + gap * (0.8 + math.random() * 0.4)
+			end
+			-- leaps
+			if t >= nextLeap then
+				startLeap()
+				local gap = LEAP_START + (LEAP_END - LEAP_START) * math.clamp(t / ROUND_LIMIT, 0, 1)
+				nextLeap = t + gap * (0.8 + math.random() * 0.4)
 			end
 			-- more sharks
 			if t >= nextShark and #sharks < SHARKS_MAX then
@@ -670,7 +826,7 @@ function SharkPlatform.Run(ctx: any): { Player }
 			if left < need then
 				break
 			end
-			ctx.SetStatus(eatenMsg or string.format("Shove them off! Watch the sharks | %d left | %ds", left, math.max(0, math.ceil(ROUND_LIMIT - t))))
+			ctx.SetStatus(eatenMsg or (if os.clock() < flashUntil then flashMsg else nil) or string.format("Shove them off! Watch the sharks | %d left | %ds", left, math.max(0, math.ceil(ROUND_LIMIT - t))))
 			task.wait(1 / CHECK_RATE)
 		end
 		for _, p in ipairs(ctx.GetAlive()) do
