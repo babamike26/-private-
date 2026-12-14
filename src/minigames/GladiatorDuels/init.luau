@@ -24,6 +24,9 @@
 -- = (edge speed - MIN_SPEED) x DAMAGE_PER_SPEED x weapon weight x body zone:
 --   head x1.6, torso x1.0; arm x0.5 and a weapon-arm hit drops the weapon for DISARM_TIME;
 --   leg x0.5 and the fighter is slowed for SLOW_TIME.
+-- Every limb joint also has its own health (injure): a hurt joint's muscle weakens, a broken one hangs limp.
+-- Hurt or broken legs slow the fighter; an injured weapon arm swings weaker. The gladius is Sharp (wears joints
+-- down fast, less knockback); the mace is Blunt (more knockback, a heavy hit breaks a joint outright).
 -- Big hits stagger (weak muscles) or knock down (limp ragdoll). A blade that touches the other weapon first
 -- is parried. The edge speed is measured from the server's own view of the edge's position, capped at
 -- MAX_SPEED, and the edge must be within the weapon's reach of its owner, so a client cannot fake a hit.
@@ -80,6 +83,34 @@ local KNOCKBACK = 0.9 -- shove speed (studs/s) per point of damage
 local PARRY_SHOVE = 10 -- shove speed for the defender when a hard swing is parried
 local PARRY_HARD_SPEED = 55
 
+-- Joint injuries (see injure). Every limb joint has its own health. A hit damages the joint nearest the part
+-- it lands on (upper arm = shoulder, lower arm = elbow, hand = wrist; the same for hip, knee and ankle).
+local JOINT_HP = 100
+local HURT_AT = 60 -- joint health at or below this: "hurt"
+local STAGE_MUSCLE = { [0] = 1, [1] = 0.45, [2] = 0.04 } -- muscle multiplier: healthy, hurt, broken
+local STAGE_ARM = { [0] = 1, [1] = 0.75, [2] = 0.4 } -- weapon arm: grip strength per stage
+local STAGE_LEG = { [0] = 1, [1] = 0.75, [2] = 0.45 } -- each leg: walk speed per stage
+-- Damage types. Joint = share of the hit (before the body-zone multiplier) that goes into the joint.
+-- Knockback scales the shove. A single Blunt hit of Fracture or more (before zones) breaks the joint outright.
+local DAMAGE_TYPES: { [string]: { Joint: number, Knockback: number, Fracture: number? } } = {
+	Sharp = { Joint = 0.9, Knockback = 0.7, Fracture = nil },
+	Blunt = { Joint = 0.6, Knockback = 1.3, Fracture = 40 },
+}
+local LIMB_JOINTS = {
+	"LeftShoulder",
+	"LeftElbow",
+	"LeftWrist",
+	"RightShoulder",
+	"RightElbow",
+	"RightWrist",
+	"LeftHip",
+	"LeftKnee",
+	"LeftAnkle",
+	"RightHip",
+	"RightKnee",
+	"RightAnkle",
+}
+
 local MARBLE = Color3.fromRGB(236, 231, 220)
 local RED = Color3.fromRGB(150, 30, 30)
 local STRAW = Color3.fromRGB(214, 180, 100)
@@ -108,6 +139,8 @@ type Fighter = {
 	KnockUntil: number,
 	SlowUntil: number,
 	WeaponBackAt: number,
+	JointHp: { [string]: number }, -- limb joint health (LIMB_JOINTS)
+	JointStage: { [string]: number }, -- 0 healthy, 1 hurt, 2 broken
 	KO: boolean,
 	Released: boolean,
 }
@@ -224,6 +257,10 @@ local function buildDummy(parent: Instance, pos: Vector3): Model
 end
 
 local function newFighter(player: Player?, name: string, character: Model, root: BasePart, side: number): Fighter
+	local jointHp = {}
+	for _, key in ipairs(LIMB_JOINTS) do
+		jointHp[key] = JOINT_HP
+	end
 	return {
 		Player = player,
 		Name = name,
@@ -243,6 +280,8 @@ local function newFighter(player: Player?, name: string, character: Model, root:
 		KnockUntil = 0,
 		SlowUntil = 0,
 		WeaponBackAt = 0,
+		JointHp = jointHp,
+		JointStage = {},
 		KO = false,
 		Released = false,
 	}
@@ -375,6 +414,69 @@ local function zoneOf(part: BasePart): string?
 	return nil -- root, accessories
 end
 
+-- The limb joint nearest a body part (R15 and R6), or nil for the head, torso and anything else.
+local function jointOf(part: BasePart): string?
+	local n = part.Name
+	local side = if string.find(n, "Left") then "Left" elseif string.find(n, "Right") then "Right" else nil
+	if not side then
+		return nil
+	elseif string.find(n, "UpperArm") or n == side .. " Arm" then
+		return side .. "Shoulder"
+	elseif string.find(n, "LowerArm") then
+		return side .. "Elbow"
+	elseif string.find(n, "Hand") then
+		return side .. "Wrist"
+	elseif string.find(n, "UpperLeg") or n == side .. " Leg" then
+		return side .. "Hip"
+	elseif string.find(n, "LowerLeg") then
+		return side .. "Knee"
+	elseif string.find(n, "Foot") then
+		return side .. "Ankle"
+	end
+	return nil
+end
+
+local function jointLabel(key: string): string
+	local side, joint = string.match(key, "^(%u%l+)(%u%l+)$")
+	return if side and joint then side .. " " .. string.lower(joint) else key
+end
+
+-- Worst injury stage of a group of joints.
+local function worstStage(f: Fighter, keys: { string }): number
+	local worst = 0
+	for _, k in ipairs(keys) do
+		worst = math.max(worst, f.JointStage[k] or 0)
+	end
+	return worst
+end
+
+-- Damages one joint. Returns a message ("Left knee broken!") when the joint gets worse, else nil.
+local function injure(victim: Fighter, key: string, amount: number, fracture: boolean): string?
+	local hp = math.max(0, (victim.JointHp[key] or JOINT_HP) - amount)
+	if fracture then
+		hp = 0
+	end
+	victim.JointHp[key] = hp
+	local stage = if hp <= 0 then 2 elseif hp <= HURT_AT then 1 else 0
+	local old = victim.JointStage[key] or 0
+	if stage <= old then
+		return nil
+	end
+	victim.JointStage[key] = stage
+	Ragdoll.SetJointMult(victim.Character, key, STAGE_MUSCLE[stage])
+	if
+		string.find(key, "^Right")
+		and (string.find(key, "Shoulder") or string.find(key, "Elbow") or string.find(key, "Wrist"))
+	then
+		local rig = victim.Rig
+		if rig then
+			local arm = worstStage(victim, { "RightShoulder", "RightElbow", "RightWrist" })
+			Weapons.SetArmStrength(rig, STAGE_ARM[arm])
+		end
+	end
+	return jointLabel(key) .. (if stage == 2 then " broken!" else " hurt")
+end
+
 -- ===== One duel =====
 local function finishDuel(duel: Duel, winner: Fighter, reason: string)
 	if duel.Winner then
@@ -432,6 +534,7 @@ local function applyHit(
 	attacker: Fighter,
 	victim: Fighter,
 	zone: string,
+	part: BasePart,
 	speed: number,
 	at: Vector3,
 	now: number,
@@ -439,6 +542,8 @@ local function applyHit(
 	fx: Instance
 )
 	local rig = attacker.Rig :: Weapons.Rig
+	local kind = DAMAGE_TYPES[rig.Def.DamageType] or DAMAGE_TYPES.Sharp
+	local base = math.min((speed - MIN_SPEED) * DAMAGE_PER_SPEED * rig.Def.Weight, MAX_HIT) -- before body zones
 	local damage = (speed - MIN_SPEED) * DAMAGE_PER_SPEED * rig.Def.Weight * (ZONE_MULT[zone] or 0)
 	damage = math.floor(math.min(damage, MAX_HIT) + 0.5)
 	if damage < 1 then
@@ -451,7 +556,21 @@ local function applyHit(
 	local away = victim.Root.Position - attacker.Root.Position
 	away = Vector3.new(away.X, 0, away.Z)
 	away = away.Magnitude > 0.1 and away.Unit or Vector3.new(0, 0, 1)
-	shove(victim, away * damage * KNOCKBACK + Vector3.new(0, damage * 0.2, 0), remote)
+	shove(victim, away * damage * KNOCKBACK * kind.Knockback + Vector3.new(0, damage * 0.2, 0), remote)
+
+	-- Joint injury (players and bots; the training post has no joints)
+	local key = if victim.IsDummy then nil else jointOf(part)
+	if key then
+		local fracture = kind.Fracture ~= nil and base >= kind.Fracture
+		local message = injure(victim, key, base * kind.Joint, fracture)
+		if message then
+			for _, f in ipairs({ attacker, victim }) do
+				if f.Player then
+					remote:FireClient(f.Player, "Injury", part.Position, message, f == victim)
+				end
+			end
+		end
+	end
 
 	local vrig = victim.Rig
 	if zone == "RightArm" and damage >= DISARM_DAMAGE and vrig and victim.WeaponBackAt == 0 then
@@ -506,6 +625,7 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 		return
 	end
 	local best: string? = nil
+	local bestPart: BasePart? = nil
 	for _, part in ipairs(touched) do
 		local zone = zoneOf(part)
 		if zone == "Guard" then
@@ -513,6 +633,7 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 			break
 		elseif zone and (not best or (ZONE_MULT[zone] or 0) > (ZONE_MULT[best] or 0)) then
 			best = zone
+			bestPart = part
 		end
 	end
 	if not best then
@@ -536,7 +657,9 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 		end
 		return
 	end
-	applyHit(duel, attacker, victim, best, speed, at, now, remote, fx)
+	if bestPart then
+		applyHit(duel, attacker, victim, best, bestPart, speed, at, now, remote, fx)
+	end
 end
 
 -- Muscle strength, limp, walk speed, regrip after a disarm, and the HUD numbers.
@@ -561,6 +684,12 @@ local function updateFighter(f: Fighter, now: number, fighting: boolean)
 		speed = 0
 	elseif now < f.SlowUntil then
 		speed = SLOW_WALKSPEED
+	end
+	if fighting then
+		-- Hurt or broken legs: each leg scales the walk speed.
+		local left = worstStage(f, { "LeftHip", "LeftKnee", "LeftAnkle" })
+		local right = worstStage(f, { "RightHip", "RightKnee", "RightAnkle" })
+		speed = math.floor(speed * STAGE_LEG[left] * STAGE_LEG[right] * 10 + 0.5) / 10
 	end
 	local humanoid = getHumanoid(character)
 	if humanoid and humanoid.WalkSpeed ~= speed then

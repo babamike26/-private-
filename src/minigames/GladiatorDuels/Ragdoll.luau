@@ -44,10 +44,33 @@ local DUEL_WALKSPEED = 12
 -- pushes back on it (reaction force), which tossed fighters around. A heavy root keeps the stance planted.
 local ROOT_MASS = 40
 
+-- Joint limits (R15 only), in degrees. Each socket gets its own limit attachments whose axes are Part0's axes
+-- (X = the body's right), so on every joint:
+--   Bend = rotation round the right axis (a ball socket's "twist"). Positive swings the limb forward: an elbow
+--          bends positive, a knee bends negative.
+--   Cone = how far the limb may lean sideways or turn about its own length.
+-- Shoulders are left free: the weapon arm needs its whole range, and the rig's own arm limits blocked swings.
+local LIMITS: { [string]: { Cone: number, BendMin: number, BendMax: number } } = {
+	Waist = { Cone = 30, BendMin = -30, BendMax = 45 },
+	Neck = { Cone = 45, BendMin = -40, BendMax = 50 },
+	LeftElbow = { Cone = 45, BendMin = -5, BendMax = 150 },
+	RightElbow = { Cone = 45, BendMin = -5, BendMax = 150 },
+	LeftWrist = { Cone = 70, BendMin = -70, BendMax = 70 },
+	RightWrist = { Cone = 70, BendMin = -70, BendMax = 70 },
+	LeftHip = { Cone = 45, BendMin = -40, BendMax = 110 },
+	RightHip = { Cone = 45, BendMin = -40, BendMax = 110 },
+	LeftKnee = { Cone = 15, BendMin = -150, BendMax = 5 },
+	RightKnee = { Cone = 15, BendMin = -150, BendMax = 5 },
+	LeftAnkle = { Cone = 25, BendMin = -40, BendMax = 45 },
+	RightAnkle = { Cone = 25, BendMin = -40, BendMax = 45 },
+}
+
 type Saved = {
 	motors: { Motor6D | AnimationConstraint },
 	sockets: { BallSocketConstraint }, -- the rig's own sockets switched off for the duel
 	aligns: { [AlignOrientation]: number }, -- base torque
+	alignKey: { [AlignOrientation]: string }, -- joint key of each muscle
+	jointMult: { [string]: number }, -- injury multiplier per joint (1 = healthy)
 	groups: { [BasePart]: string },
 	collide: { [BasePart]: boolean },
 	walkSpeed: number,
@@ -122,6 +145,8 @@ function Ragdoll.Setup(character: Model): boolean
 		motors = {},
 		sockets = {},
 		aligns = {},
+		alignKey = {},
+		jointMult = {},
 		groups = {},
 		collide = {},
 		walkSpeed = humanoid.WalkSpeed,
@@ -163,6 +188,7 @@ function Ragdoll.Setup(character: Model): boolean
 		end
 	end
 
+	local isR15 = character:FindFirstChild("UpperTorso") ~= nil
 	for _, joint in ipairs(Ragdoll.GetJoints(character)) do
 		local part0, part1, name = joint.part0, joint.part1, joint.name
 		local key = jointKey(name)
@@ -186,6 +212,26 @@ function Ragdoll.Setup(character: Model): boolean
 		socket.Name = "PD_Socket_" .. name
 		socket.Attachment0 = a0
 		socket.Attachment1 = a1
+		local limit = isR15 and LIMITS[key] or nil
+		if limit then
+			-- Limit frames: Part0's axes at the joint point, and the matching frame on Part1 in the rest pose
+			-- (Part1 = Part0 * C0 * C1:Inverse()), so the limits measure bending from the rest pose.
+			local l0 = Instance.new("Attachment")
+			l0.Name = "PD_L0_" .. name
+			l0.CFrame = CFrame.new(joint.c0.Position)
+			l0.Parent = part0
+			local l1 = Instance.new("Attachment")
+			l1.Name = "PD_L1_" .. name
+			l1.CFrame = joint.c1 * joint.c0:Inverse() * CFrame.new(joint.c0.Position)
+			l1.Parent = part1
+			socket.Attachment0 = l0
+			socket.Attachment1 = l1
+			socket.LimitsEnabled = true
+			socket.UpperAngle = limit.Cone
+			socket.TwistLimitsEnabled = true
+			socket.TwistLowerAngle = limit.BendMin
+			socket.TwistUpperAngle = limit.BendMax
+		end
 		socket.Parent = part1
 
 		-- When aligned: Part1.CFrame * C1 == Part0.CFrame * target.CFrame, the same equation a Motor6D (or an
@@ -203,6 +249,7 @@ function Ragdoll.Setup(character: Model): boolean
 		align.MaxTorque = torque
 		align.Parent = part1
 		s.aligns[align] = torque
+		s.alignKey[align] = key
 
 		-- Neighbouring parts overlap at the joint: never let them collide with each other.
 		local nc = Instance.new("NoCollisionConstraint")
@@ -215,9 +262,9 @@ function Ragdoll.Setup(character: Model): boolean
 		table.insert(s.motors, joint.inst)
 
 		-- Rigs with the avatar joint upgrade also carry their own limited "<Joint>BallSocket" for ragdolls.
-		-- Its cone limits stop the arms reaching forward and up for swings, so the arm ones are switched off
-		-- for the duel (and back on in Teardown).
-		if string.find(key, "Shoulder") or string.find(key, "Elbow") or string.find(key, "Wrist") then
+		-- The duel's own sockets and LIMITS replace them (their arm cones blocked forward swings), so they are
+		-- switched off for the duel (and back on in Teardown).
+		do
 			local rigSocket = part1:FindFirstChild(name .. "BallSocket")
 			if rigSocket and rigSocket:IsA("BallSocketConstraint") and rigSocket.Enabled then
 				rigSocket.Enabled = false
@@ -251,7 +298,22 @@ function Ragdoll.SetStrength(character: Model, strength: number)
 	s.strength = strength
 	for align, torque in pairs(s.aligns) do
 		if align.Parent then
-			align.MaxTorque = torque * strength
+			align.MaxTorque = torque * strength * (s.jointMult[s.alignKey[align]] or 1)
+		end
+	end
+end
+
+-- Injury: scales one joint's muscle (1 = healthy, about 0.45 = hurt, near 0 = broken and hanging limp).
+-- key is the joint name without spaces (e.g. "LeftKnee").
+function Ragdoll.SetJointMult(character: Model, key: string, mult: number)
+	local s = saved[character]
+	if not s then
+		return
+	end
+	s.jointMult[key] = mult
+	for align, torque in pairs(s.aligns) do
+		if s.alignKey[align] == key and align.Parent then
+			align.MaxTorque = torque * s.strength * mult
 		end
 	end
 end

@@ -669,6 +669,13 @@ local function onEvent(kind: string, a: any, b: any, c: any, d: any)
 		)
 	elseif kind == "Parry" and typeof(a) == "Vector3" then
 		popText(a, "Parried", Color3.fromRGB(255, 210, 90))
+	elseif kind == "Injury" and typeof(a) == "Vector3" and type(b) == "string" then
+		-- A joint got worse ("Left knee broken!"). Shown a little above the hit so it does not cover the number.
+		popText(
+			a + Vector3.new(0, 1.5, 0),
+			b,
+			c == true and Color3.fromRGB(255, 140, 40) or Color3.fromRGB(255, 200, 120)
+		)
 	end
 end
 

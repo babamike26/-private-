@@ -27,6 +27,7 @@ export type Def = {
 	Weight: number, -- damage multiplier
 	Mass: number, -- physical mass of the Edge part
 	Reach: number, -- grip to tip, studs (used to validate hits)
+	DamageType: string, -- "Sharp" (cuts: wears joints down fast) or "Blunt" (heavy knockback, can break a joint in one hit)
 }
 
 export type Rig = {
@@ -42,8 +43,8 @@ export type Rig = {
 
 -- Matched loadouts: both fighters in a duel get the same one.
 Weapons.Pool = {
-	{ Id = "Gladius", Name = "Gladius", Weight = 1.0, Mass = 4, Reach = 3.6 },
-	{ Id = "Mace", Name = "Mace", Weight = 1.35, Mass = 5, Reach = 3.6 },
+	{ Id = "Gladius", Name = "Gladius", Weight = 1.0, Mass = 4, Reach = 3.6, DamageType = "Sharp" },
+	{ Id = "Mace", Name = "Mace", Weight = 1.35, Mass = 5, Reach = 3.6, DamageType = "Blunt" },
 } :: { Def }
 
 -- Arm strength. Tune these first if swings feel too floaty (raise) or too twitchy (lower).
@@ -300,6 +301,12 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 		AlignPos = alignPos,
 		AlignRot = alignRot,
 	}
+end
+
+-- Weapon-arm injury: scales the grip's pull and wrist torque (1 = healthy).
+function Weapons.SetArmStrength(rig: Rig, mult: number)
+	rig.AlignPos.MaxForce = ARM_FORCE * mult
+	rig.AlignRot.MaxTorque = WRIST_TORQUE * mult
 end
 
 -- Knocks the weapon out of the hand. It falls to the ground until Regrip.
