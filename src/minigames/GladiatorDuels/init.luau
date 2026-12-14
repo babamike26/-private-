@@ -24,6 +24,9 @@
 -- = (edge speed - MIN_SPEED) x DAMAGE_PER_SPEED x weapon weight x body zone:
 --   head x1.6, torso x1.0; arm x0.5 and a weapon-arm hit drops the weapon for DISARM_TIME;
 --   leg x0.5 and the fighter is slowed for SLOW_TIME.
+-- Thrust (stab, client key E / X button / Thrust button): an edge moving tip first along the blade counts as a
+-- thrust (isThrust). It hits at lower speed than a swing, with its own damage (THRUST_*) and cooldown; the
+-- gladius stabs hard (Sharp Thrust x1.3), the mace only jabs (Blunt Thrust x0.7).
 -- Every limb joint also has its own health (injure): a hurt joint's muscle weakens, a broken one hangs limp.
 -- Hurt or broken legs slow the fighter; an injured weapon arm swings weaker. The gladius is Sharp (wears joints
 -- down fast, less knockback); the mace is Blunt (more knockback, a heavy hit breaks a joint outright).
@@ -73,6 +76,14 @@ local HIT_COOLDOWN = 0.45 -- seconds between two hits by the same fighter
 local SPEED_WINDOW = 0.1 -- seconds of edge positions used to measure its speed
 local REACH_MARGIN = 5 -- the edge must be within Reach + this of its owner's root
 local ZONE_MULT: { [string]: number } = { Head = 1.6, Torso = 1.0, LeftArm = 0.5, RightArm = 0.5, Leg = 0.5 }
+-- Thrust (stab): the edge moving along the blade, tip first. A thrust is slower than a swing, so it has its own
+-- damage: THRUST_BASE + (speed - THRUST_MIN_SPEED) x DAMAGE_PER_SPEED, times weapon weight and the damage type's
+-- Thrust multiplier. Its own cooldown stops a client from poking back and forth for cheap hits.
+local THRUST_MIN_SPEED = 9
+local THRUST_MAX_SPEED = 30 -- thrust speed above this adds no more thrust damage
+local THRUST_ALIGN = 0.75 -- share of the edge's speed that must be along the blade (cosine of the angle)
+local THRUST_BASE = 12
+local THRUST_COOLDOWN = 0.9
 local STAGGER_DAMAGE = 15
 local STAGGER_TIME = 0.6
 local KNOCKDOWN_DAMAGE = 30
@@ -113,9 +124,11 @@ local SEVER_PARTS: { [string]: { string } } = {
 -- Damage types. Joint = share of the hit (before the body-zone multiplier) that goes into the joint.
 -- Knockback scales the shove. A single Blunt hit of Fracture or more (before zones) breaks the joint outright.
 -- Sever: a hit of this much or more (before zones) on an already broken joint cuts the limb off there.
-local DAMAGE_TYPES: { [string]: { Joint: number, Knockback: number, Fracture: number?, Sever: number? } } = {
-	Sharp = { Joint = 0.9, Knockback = 0.7, Fracture = nil, Sever = 22 },
-	Blunt = { Joint = 0.6, Knockback = 1.3, Fracture = 40, Sever = nil },
+-- Thrust: damage multiplier for a thrust (a gladius stabs well; a mace only jabs).
+type DamageType = { Joint: number, Knockback: number, Fracture: number?, Sever: number?, Thrust: number }
+local DAMAGE_TYPES: { [string]: DamageType } = {
+	Sharp = { Joint = 0.9, Knockback = 0.7, Fracture = nil, Sever = 22, Thrust = 1.3 },
+	Blunt = { Joint = 0.6, Knockback = 1.3, Fracture = 40, Sever = nil, Thrust = 0.7 },
 }
 local LIMB_JOINTS = {
 	"LeftShoulder",
@@ -156,6 +169,7 @@ type Fighter = {
 	Overlap: OverlapParams?,
 	Samples: { Sample },
 	NextHit: number,
+	NextThrust: number,
 	StaggerUntil: number,
 	KnockUntil: number,
 	SlowUntil: number,
@@ -297,6 +311,7 @@ local function newFighter(player: Player?, name: string, character: Model, root:
 		Overlap = nil,
 		Samples = {},
 		NextHit = 0,
+		NextThrust = 0,
 		StaggerUntil = 0,
 		KnockUntil = 0,
 		SlowUntil = 0,
@@ -521,12 +536,7 @@ end
 
 -- Damages one joint. Returns a message ("Left knee broken!") when the joint gets worse, else nil.
 -- kind decides fractures (Blunt) and severing (Sharp hits on a joint that is already broken).
-local function injure(
-	victim: Fighter,
-	key: string,
-	base: number,
-	kind: { Joint: number, Knockback: number, Fracture: number?, Sever: number? }
-): string?
+local function injure(victim: Fighter, key: string, base: number, kind: DamageType): string?
 	local old = victim.JointStage[key] or 0
 	if old >= 3 then
 		return nil
@@ -585,7 +595,8 @@ local function edgePoint(rig: Weapons.Rig): Vector3
 	return (e.CFrame * CFrame.new(0, e.Size.Y * 0.25, 0)).Position -- towards the tip
 end
 
-local function edgeSpeed(f: Fighter, rig: Weapons.Rig, now: number): number
+-- The edge's speed (capped at MAX_SPEED) and its average velocity over the last SPEED_WINDOW.
+local function edgeSpeed(f: Fighter, rig: Weapons.Rig, now: number): (number, Vector3)
 	local p = edgePoint(rig)
 	table.insert(f.Samples, { t = now, p = p })
 	while #f.Samples > 2 and now - f.Samples[2].t >= SPEED_WINDOW do
@@ -594,9 +605,22 @@ local function edgeSpeed(f: Fighter, rig: Weapons.Rig, now: number): number
 	local first = f.Samples[1]
 	local dt = now - first.t
 	if dt < 1 / 90 then
-		return 0
+		return 0, Vector3.zero
 	end
-	return math.min((p - first.p).Magnitude / dt, MAX_SPEED)
+	local velocity = (p - first.p) / dt
+	return math.min(velocity.Magnitude, MAX_SPEED), velocity
+end
+
+-- True when the edge is moving tip first along the blade fast enough to count as a thrust.
+local function isThrust(rig: Weapons.Rig, speed: number, velocity: Vector3): boolean
+	if speed < THRUST_MIN_SPEED or velocity.Magnitude < 1e-3 then
+		return false
+	end
+	local axis = edgePoint(rig) - rig.Grip.WorldPosition
+	if axis.Magnitude < 0.1 then
+		return false
+	end
+	return velocity.Unit:Dot(axis.Unit) >= THRUST_ALIGN
 end
 
 local function shove(f: Fighter, velocity: Vector3, remote: RemoteEvent)
@@ -619,6 +643,7 @@ local function applyHit(
 	zone: string,
 	part: BasePart,
 	speed: number,
+	thrust: boolean,
 	at: Vector3,
 	now: number,
 	remote: RemoteEvent,
@@ -626,13 +651,21 @@ local function applyHit(
 )
 	local rig = attacker.Rig :: Weapons.Rig
 	local kind = DAMAGE_TYPES[rig.Def.DamageType] or DAMAGE_TYPES.Sharp
-	local base = math.min((speed - MIN_SPEED) * DAMAGE_PER_SPEED * rig.Def.Weight, MAX_HIT) -- before body zones
-	local damage = (speed - MIN_SPEED) * DAMAGE_PER_SPEED * rig.Def.Weight * (ZONE_MULT[zone] or 0)
-	damage = math.floor(math.min(damage, MAX_HIT) + 0.5)
+	local raw = math.max(0, speed - MIN_SPEED) * DAMAGE_PER_SPEED * rig.Def.Weight
+	if thrust then
+		-- A thrust never does less than the same speed as a swing would.
+		local push = math.min(speed, THRUST_MAX_SPEED) - THRUST_MIN_SPEED
+		raw = math.max(raw, (THRUST_BASE + push * DAMAGE_PER_SPEED) * rig.Def.Weight * kind.Thrust)
+	end
+	local base = math.min(raw, MAX_HIT) -- before body zones
+	local damage = math.floor(math.min(raw * (ZONE_MULT[zone] or 0), MAX_HIT) + 0.5)
 	if damage < 1 then
 		return
 	end
 	attacker.NextHit = now + HIT_COOLDOWN
+	if thrust then
+		attacker.NextThrust = now + THRUST_COOLDOWN
+	end
 	victim.Hp = math.max(0, victim.Hp - damage)
 	playSound(at, HIT_SOUND, 0.6 + damage / 60, fx)
 
@@ -669,7 +702,7 @@ local function applyHit(
 
 	for _, f in ipairs({ attacker, victim }) do
 		if f.Player then
-			remote:FireClient(f.Player, "Hit", at, damage, zone, f == victim)
+			remote:FireClient(f.Player, "Hit", at, damage, zone, f == victim, thrust)
 		end
 	end
 
@@ -685,11 +718,12 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 	if not victim or not rig or attacker.IsDummy then
 		return
 	end
-	local speed = edgeSpeed(attacker, rig, now)
+	local speed, velocity = edgeSpeed(attacker, rig, now)
 	if now < attacker.NextHit or attacker.KO or now < attacker.KnockUntil or attacker.WeaponBackAt > 0 then
 		return
 	end
-	if speed < MIN_SPEED then
+	local thrust = now >= attacker.NextThrust and isThrust(rig, speed, velocity)
+	if speed < MIN_SPEED and not thrust then
 		return
 	end
 	if (rig.Edge.Position - attacker.Root.Position).Magnitude > rig.Def.Reach + REACH_MARGIN then
@@ -740,7 +774,7 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 		return
 	end
 	if bestPart then
-		applyHit(duel, attacker, victim, best, bestPart, speed, at, now, remote, fx)
+		applyHit(duel, attacker, victim, best, bestPart, speed, thrust, at, now, remote, fx)
 	end
 end
 

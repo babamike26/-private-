@@ -41,6 +41,14 @@ local TIP_MARKER = true -- show a small dot where the tip is being pulled while 
 -- Centre of the swing arc, from the right shoulder: X is the share of the shoulder's sideways offset kept
 -- (0 = the middle of the chest), Y is studs below the shoulder (negative), Z is studs in front (negative).
 local ARC_CENTRE = Vector3.new(0.25, -0.2, -0.8)
+-- Thrust (stab): E / gamepad X / the Thrust button. The hand and tip pull back, then drive forward along the aim
+-- while the body lunges. Times in seconds; reach in studs along the aim (negative = pulled back).
+local THRUST_WINDUP, THRUST_STAB, THRUST_HOLD, THRUST_RECOVER = 0.12, 0.13, 0.08, 0.25
+local THRUST_BACK, THRUST_REACH = -1.0, 1.3
+local THRUST_LUNGE = 16 -- forward speed (studs/s) added to the body when the stab starts
+local THRUST_YAW_LIMIT = math.rad(20) -- a thrust goes forward: the aim is pulled into this cone
+local THRUST_PITCH_MIN, THRUST_PITCH_MAX = math.rad(-30), math.rad(15)
+local THRUST_LEAN = math.rad(14)
 local CAM_BACK, CAM_UP, CAM_SIDE = 11, 5, 2.5
 local CAM_SMOOTH = 9
 
@@ -65,6 +73,9 @@ type Session = {
 	touchLast: Vector3?,
 	stick: Vector2,
 	blocking: boolean,
+	thrustAt: number?, -- os.clock() when the current thrust started
+	lunged: boolean, -- the current thrust's lunge has been applied
+	thrustRequest: boolean, -- the phone Thrust button was pressed (handled in update)
 	phase: number,
 	camCF: CFrame?,
 	connections: { RBXScriptConnection },
@@ -116,11 +127,11 @@ end
 local function controlsHint(): string
 	local last = UserInputService:GetLastInputType()
 	if last == Enum.UserInputType.Touch then
-		return "Drag on the swing pad to swing. Hold Block to block."
+		return "Drag on the swing pad to swing. Thrust stabs. Hold Block to block."
 	elseif string.find(last.Name, "Gamepad") then
-		return "Hold RT and point the right stick to swing. LT blocks."
+		return "Hold RT and point the right stick to swing. X thrusts. LT blocks."
 	end
-	return "Hold left mouse and move the mouse to swing. Right mouse or F blocks."
+	return "Hold left mouse and move the mouse to swing. E thrusts. Right mouse or F blocks."
 end
 
 -- ===== Body diagram (limb health) =====
@@ -294,6 +305,30 @@ local function buildHud(s: Session)
 				end
 			end)
 		)
+
+		local thrust = Instance.new("TextButton")
+		thrust.Name = "Thrust"
+		thrust.AnchorPoint = Vector2.new(1, 1)
+		thrust.Position = UDim2.new(1, -250, 1, -40)
+		thrust.Size = UDim2.fromOffset(80, 80)
+		thrust.BackgroundColor3 = Color3.fromRGB(176, 124, 58)
+		thrust.BackgroundTransparency = 0.3
+		thrust.Text = "Thrust"
+		thrust.Font = Enum.Font.GothamBold
+		thrust.TextSize = 16
+		thrust.TextColor3 = Color3.new(1, 1, 1)
+		thrust.Parent = gui
+		local thrustRound = Instance.new("UICorner")
+		thrustRound.CornerRadius = UDim.new(1, 0)
+		thrustRound.Parent = thrust
+		table.insert(
+			s.connections,
+			thrust.InputBegan:Connect(function(input)
+				if input.UserInputType == Enum.UserInputType.Touch then
+					s.thrustRequest = true
+				end
+			end)
+		)
 	end
 end
 
@@ -341,6 +376,41 @@ local function setTarget(s: Session, joint: string, rot: CFrame)
 	if t then
 		t.att.CFrame = t.c0 * rot
 	end
+end
+
+-- How far the current thrust has moved the hand and tip along the aim (studs), or nil when not thrusting.
+-- Wind-up eases back, the stab drives forward fast, a short hold, then an eased return to the guard.
+local function thrustReach(s: Session): number?
+	local at = s.thrustAt
+	if not at then
+		return nil
+	end
+	local t = os.clock() - at
+	if t < THRUST_WINDUP then
+		return THRUST_BACK * math.sin(t / THRUST_WINDUP * math.pi / 2)
+	end
+	t -= THRUST_WINDUP
+	if t < THRUST_STAB then
+		return THRUST_BACK + (THRUST_REACH - THRUST_BACK) * (t / THRUST_STAB)
+	end
+	t -= THRUST_STAB
+	if t < THRUST_HOLD then
+		return THRUST_REACH
+	end
+	t -= THRUST_HOLD
+	if t < THRUST_RECOVER then
+		return THRUST_REACH * (1 - t / THRUST_RECOVER)
+	end
+	s.thrustAt = nil
+	return nil
+end
+
+local function startThrust(s: Session)
+	if s.thrustAt or s.blocking or s.humanoid.PlatformStand then
+		return
+	end
+	s.thrustAt = os.clock()
+	s.lunged = false
 end
 
 local function opponentFocus(): Vector3?
@@ -416,7 +486,23 @@ local function update(s: Session, dt: number)
 	s.pitch = math.clamp(s.pitch, PITCH_MIN, PITCH_MAX)
 	local goalYaw, goalPitch = s.yaw, s.pitch
 	if s.blocking then
+		s.thrustAt = nil -- blocking cancels a thrust
 		goalYaw, goalPitch = BLOCK_YAW, BLOCK_PITCH
+	end
+	if s.thrustRequest then
+		s.thrustRequest = false
+		startThrust(s)
+	end
+	local reach = thrustReach(s)
+	if reach then
+		goalYaw = math.clamp(goalYaw, -THRUST_YAW_LIMIT, THRUST_YAW_LIMIT)
+		goalPitch = math.clamp(goalPitch, THRUST_PITCH_MIN, THRUST_PITCH_MAX)
+		if not s.lunged and os.clock() - (s.thrustAt :: number) >= THRUST_WINDUP then
+			s.lunged = true
+			if not s.humanoid.PlatformStand then
+				root.AssemblyLinearVelocity += look * THRUST_LUNGE
+			end
+		end
 	end
 	-- The aim the weapon follows turns at most AIM_SLEW rad/s, so a flick becomes a fast swing the weapon can
 	-- keep up with, instead of a jump that lets the blade's momentum carry it round the head.
@@ -436,8 +522,14 @@ local function update(s: Session, dt: number)
 		local centre = basis:PointToWorldSpace(
 			Vector3.new(s.shoulderRest.X * ARC_CENTRE.X, s.shoulderRest.Y + ARC_CENTRE.Y, ARC_CENTRE.Z)
 		)
-		local tipPos = centre + basis:VectorToWorldSpace(aimDir(yaw, pitch)) * (HAND_DISTANCE + s.bladeLength)
+		local aimWorld = basis:VectorToWorldSpace(aimDir(yaw, pitch))
+		local tipPos = centre + aimWorld * (HAND_DISTANCE + s.bladeLength)
 		local handPos = shoulderPos + (tipPos - shoulderPos).Unit * HAND_DISTANCE
+		if reach then
+			-- Thrust: hand and tip move together along the aim, so the blade drives in point first.
+			tipPos += aimWorld * reach
+			handPos += aimWorld * reach
+		end
 		local aim = (tipPos - handPos).Unit
 		local up = basis.UpVector
 		if math.abs(aim:Dot(up)) > 0.97 then
@@ -449,7 +541,7 @@ local function update(s: Session, dt: number)
 		local marker = s.marker
 		if marker then
 			marker.Position = tipPos
-			marker.Transparency = swinging and 0.35 or 1
+			marker.Transparency = (swinging or reach ~= nil) and 0.35 or 1
 		end
 	end
 
@@ -463,7 +555,8 @@ local function update(s: Session, dt: number)
 	local kneeL = math.max(0, math.cos(s.phase)) * stride * 1.3
 	local kneeR = math.max(0, -math.cos(s.phase)) * stride * 1.3
 	if s.isR15 then
-		setTarget(s, "Root", CFrame.Angles(-math.rad(8) * moving, 0, 0))
+		local lean = if reach then THRUST_LEAN * math.max(0, reach) / THRUST_REACH else 0
+		setTarget(s, "Root", CFrame.Angles(-math.rad(8) * moving - lean, 0, 0))
 		setTarget(s, "Waist", CFrame.Angles(0, -yaw * 0.3, 0))
 		setTarget(s, "LeftHip", CFrame.Angles(swingL + math.rad(8), 0, 0))
 		setTarget(s, "RightHip", CFrame.Angles(-swingL + math.rad(8), 0, 0))
@@ -538,6 +631,7 @@ local function stop()
 	ContextActionService:UnbindAction("PD_Block")
 	ContextActionService:UnbindAction("PD_PadSwing")
 	ContextActionService:UnbindAction("PD_Stick")
+	ContextActionService:UnbindAction("PD_Thrust")
 	for _, c in ipairs(s.connections) do
 		c:Disconnect()
 	end
@@ -601,6 +695,9 @@ local function start()
 		touchLast = nil,
 		stick = Vector2.zero,
 		blocking = false,
+		thrustAt = nil,
+		lunged = false,
+		thrustRequest = false,
 		phase = 0,
 		camCF = nil,
 		connections = {},
@@ -733,6 +830,12 @@ local function start()
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, 3000, Enum.KeyCode.Thumbstick2)
+	ContextActionService:BindActionAtPriority("PD_Thrust", function(_, inputState)
+		if inputState == Enum.UserInputState.Begin then
+			startThrust(s)
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, 3000, Enum.KeyCode.E, Enum.KeyCode.ButtonX)
 
 	RunService:BindToRenderStep("GladiatorDuels", Enum.RenderPriority.Camera.Value + 1, function(dt)
 		if session == s then
@@ -750,7 +853,7 @@ player:GetAttributeChangedSignal("PD_Active"):Connect(function()
 end)
 
 -- ===== Server events (shoves, hit numbers) =====
-local function onEvent(kind: string, a: any, b: any, c: any, d: any)
+local function onEvent(kind: string, a: any, b: any, c: any, d: any, e: any)
 	local s = session
 	if kind == "Shove" and s and typeof(a) == "Vector3" then
 		-- Push every loose body part (each ragdoll limb is its own assembly).
@@ -763,7 +866,7 @@ local function onEvent(kind: string, a: any, b: any, c: any, d: any)
 		local victim = d == true
 		popText(
 			a,
-			tostring(b) .. (c == "Head" and "!" or ""),
+			(e == true and "Stab " or "") .. tostring(b) .. (c == "Head" and "!" or ""),
 			victim and Color3.fromRGB(255, 80, 60) or Color3.fromRGB(255, 255, 255)
 		)
 	elseif kind == "Parry" and typeof(a) == "Vector3" then
