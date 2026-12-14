@@ -173,10 +173,11 @@ Tuning constants at the top of the file: `CHUTE_STEP`, `FADE_TIME`, `GATE_TIME`,
 **Working folder (from 2026-12-14):** Naval Battle work happens in the git worktree
 `C:\Users\jonat\Documents\roblox-game-naval` (branch jon/naval-bots and later jon/naval-*). The main folder
 `C:\Users\jonat\Documents\roblox-game` is shared with other threads (Gladiator Duels); don't switch branches there.
-Only one `rojo serve` can use port 34872 at a time: for a Naval test run start-test.ps1 from roblox-game-naval.
+Only one `rojo serve` can use port 34872 at a time.
 
-Shortcut for steps 1 and 3: `powershell -ExecutionPolicy Bypass -File tools\start-test.ps1` (backs up the old test copy, waits for
-the fresh download, copies the ForceGame line to the clipboard, starts Rojo; `-Game <Name>` for other games).
+Shortcut for steps 1 to 3: `powershell -ExecutionPolicy Bypass -File tools\playtest.ps1 -Mode naval` (stops other Rojo
+servers, builds a clean test.rbxl from the base map and the roblox-game-naval worktree with ForceGame set, starts Rojo,
+opens Studio). See docs/playtest.md. QA list: docs/qa/naval-battle.md.
 
 1. Make and open the local copy (section 2). Run `rojo serve default.project.json` and click Connect in the Rojo plugin.
 2. Check that `ServerStorage.MiniGames.NavalBattle` appears.
