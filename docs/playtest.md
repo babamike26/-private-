@@ -9,7 +9,7 @@ For J-Rose's PC and every Claude session that sets up a Studio test there. Never
 | `tools/playtest.ps1` | repo | One command per mode: lock, stop other Rojo, build a clean test copy, start Rojo, open Studio. |
 | `tools/playtest-modes.json` | repo | Modes: worktree, test copy, ForceGame, QA file, extra attributes. |
 | `tools/lune/build-test-copy.luau` | repo | Builds a test copy from the base map + the worktree's code (run by playtest.ps1). |
-| `tools/studio-plugins/PlaytestGuard.server.lua` | repo; installed to `%LOCALAPPDATA%\Roblox\Plugins` | Clears test attributes when Play stops; warns in the live place. |
+| `tools/studio-plugins/PlaytestGuard.server.lua` | repo; installed to `%LOCALAPPDATA%\Roblox\Plugins` | Warns while test attributes are set in the live place; a Clear button in test copies. |
 | `docs/qa/<mode>.md` | repo | QA checklist per mode. |
 | `<MyDocuments>\snapshots\base-map.rbxl` | PC only | The saved map. Never opened for edits. |
 | `<MyDocuments>\snapshots\playtest-lock.json` | PC only | Local playtest lock (which mode has Studio and Rojo). |
@@ -52,8 +52,8 @@ has the mode's test copy open (close that tab without saving first).
 
 Test attributes (on ServerStorage): `ForceGame`, `Bots`, `BotSkill`, `<Mode>Bots`, `<Mode>BotSkill`, `NavalTestRole`.
 
-1. In a test copy, PlaytestGuard clears them when Play stops. For several Play runs with the same settings, click
-   "Keep settings" in the Playtest Guard toolbar first (lasts until the place is closed). "Clear now" clears at once.
+1. In a test copy, PlaytestGuard never clears them by itself, so every Play run uses the same ForceGame. Click
+   "Clear test settings" in the Playtest Guard toolbar to clear them at once.
 2. In the live place, PlaytestGuard never clears anything. It opens a red "LIVE PLACE" panel while a test attribute is
    set. Studio has no publish event, so the panel cannot block Publish; it stays open until the attributes are clear.
    A live-place ForceGame is only allowed with the ForceGame lock in the Developer guide.
