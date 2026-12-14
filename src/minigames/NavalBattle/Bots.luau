@@ -30,6 +30,8 @@ local SPEAR_RANGE = 80
 local CANNON_RANGE = 260
 local WALL_TURN = 40 -- studs inside the edge where the helmsman turns back toward the middle
 local REMOVE_AFTER = 3 -- seconds a knocked-off bot falls before it is removed
+local HOLD_FIRE = 20 -- bot gunners don't fire for this long after the battle starts
+local FIRE_SLOWDOWN = 2 -- bot gunners wait this many times longer between shots (half the old rate)
 
 local SKIN = Color3.fromRGB(234, 184, 146)
 local LEGS = Color3.fromRGB(60, 50, 40)
@@ -48,8 +50,8 @@ type Skill = {
 local SKILLS: { [string]: Skill } = {
 	Easy = { yaw = 7, pitch = 3, reactMin = 1.6, reactMax = 3, lead = 0, walk = 9, spear = 2, throttle = 0.75 },
 	Medium = {
-		yaw = 3.5,
-		pitch = 1.5,
+		yaw = 6,
+		pitch = 2.5,
 		reactMin = 0.8,
 		reactMax = 1.8,
 		lead = 0.5,
@@ -220,6 +222,7 @@ function Bots.start(opts: Options): Handle
 	local folders: { [number]: Instance } = {}
 	local reserved: { [number]: { [number]: Bot } } = {}
 	local nextTick = 0
+	local holdUntil: number? = nil -- set on the first tick after the start countdown
 
 	-- ===== spawn =====
 	for index, crew in ipairs(opts.crews) do
@@ -419,7 +422,7 @@ function Bots.start(opts: Options): Handle
 			return
 		end
 		bot.selfLoadEnd = nil
-		if now < bot.nextAct then
+		if now < bot.nextAct or now < (holdUntil or math.huge) then
 			return
 		end
 		local barrel = ship.barrels[bot.gunIndex]
@@ -453,7 +456,8 @@ function Bots.start(opts: Options): Handle
 		end
 		if bestDir then
 			if a.fire(bot.crew, bot.gunIndex, wobble(bestDir, rng, skill.yaw, skill.pitch)) then
-				bot.nextAct = now + rng:NextNumber(skill.reactMin, skill.reactMax)
+				bot.nextAct = now
+					+ (Combat.CANNON_COOL + rng:NextNumber(skill.reactMin, skill.reactMax)) * FIRE_SLOWDOWN
 			end
 		end
 	end
@@ -545,6 +549,9 @@ function Bots.start(opts: Options): Handle
 		end
 		nextTick = now + TICK
 		local a = api
+		if a and not holdUntil and not a.isLocked() then
+			holdUntil = now + HOLD_FIRE
+		end
 		for _, bot in ipairs(bots) do
 			if bot.alive then
 				local ship = opts.crews[bot.crew].ship
