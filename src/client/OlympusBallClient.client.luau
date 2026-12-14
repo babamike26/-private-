@@ -11,16 +11,15 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local MAX_SPEED = 55 -- studs per second (the ball is slowed down above this)
-local SPIN = 18 -- target spin (radians per second) when holding a direction
-local TORQUE = 7000 -- how hard the controls can spin the ball
+local SPIN = 18 -- the controls spin the ball up to this (radians per second) in the direction held
+local SPIN_ACCEL = 30 -- how quickly the controls spin it up (radians per second, per second)
+local PUSH = 14 -- plus a small direct push in the direction held (studs per second, per second)
 local HOP = 38 -- upward speed of a hop
 local HOP_COOLDOWN = 0.9
 
 local player = Players.LocalPlayer
 
 local ball: BasePart? = nil
-local spin: AngularVelocity? = nil
-local spinAttachment: Attachment? = nil
 local lastHop = 0
 local hint: ScreenGui? = nil
 local hintLabel: TextLabel? = nil
@@ -83,14 +82,6 @@ local function ordinal(n: number): string
 end
 
 local function stopRolling()
-	if spin then
-		spin:Destroy()
-		spin = nil
-	end
-	if spinAttachment then
-		spinAttachment:Destroy()
-		spinAttachment = nil
-	end
 	ball = nil
 	local camera = workspace.CurrentCamera
 	local humanoid = getHumanoid()
@@ -103,19 +94,6 @@ end
 local function startRolling(newBall: BasePart)
 	stopRolling()
 	ball = newBall
-	-- this computer's own spin control (made here, so only this computer uses it)
-	local attachment = Instance.new("Attachment")
-	attachment.Name = "LocalSpin"
-	attachment.Parent = newBall
-	local av = Instance.new("AngularVelocity")
-	av.Name = "LocalSpin"
-	av.Attachment0 = attachment
-	av.RelativeTo = Enum.ActuatorRelativeTo.World
-	av.MaxTorque = 0
-	av.AngularVelocity = Vector3.zero
-	av.Parent = newBall
-	spin = av
-	spinAttachment = attachment
 	local camera = workspace.CurrentCamera
 	if camera then
 		camera.CameraSubject = newBall
@@ -152,7 +130,7 @@ UserInputService.JumpRequest:Connect(function()
 	b:ApplyImpulse(Vector3.new(0, HOP * b.AssemblyMass, 0))
 end)
 
-RunService.RenderStepped:Connect(function()
+RunService.RenderStepped:Connect(function(dt: number)
 	local value = currentValue()
 	local target = value and value.Value
 	if not (target and target:IsA("BasePart") and target.Parent) then
@@ -165,10 +143,6 @@ RunService.RenderStepped:Connect(function()
 		startRolling(target)
 	end
 	local b = target :: BasePart
-	local av = spin
-	if not av then
-		return
-	end
 
 	-- spin toward the direction the move controls point (camera-relative, from the normal controls)
 	local humanoid = getHumanoid()
@@ -187,12 +161,16 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 	move = Vector3.new(move.X, 0, move.Z)
+	-- (impulses wake the ball up; a ball that has come to rest stops reacting to constraints)
 	if move.Magnitude > 0.1 and not b.Anchored then
 		local dir = move.Unit
-		av.AngularVelocity = Vector3.yAxis:Cross(dir) * SPIN
-		av.MaxTorque = TORQUE * b.AssemblyMass / 90
-	else
-		av.MaxTorque = 0
+		local axis = Vector3.yAxis:Cross(dir) -- spinning about this rolls the ball toward dir
+		local radius = b.Size.X / 2
+		local inertia = 0.4 * b.AssemblyMass * radius * radius
+		if b.AssemblyAngularVelocity:Dot(axis) < SPIN then
+			b:ApplyAngularImpulse(axis * inertia * SPIN_ACCEL * dt)
+		end
+		b:ApplyImpulse(dir * b.AssemblyMass * PUSH * dt)
 	end
 
 	-- speed cap

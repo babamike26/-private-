@@ -562,10 +562,16 @@ local function buildMountain(path: Path): Mountain
 		c.CastShadow = false
 	end
 
-	-- weld everything (except the spinning bars) to one anchored root, so moving the root moves the whole
-	-- mountain and only one position goes over the network each frame; then sink it all under the lava
+	-- sink it all under the lava first, then weld everything (except the spinning bars) to one anchored root,
+	-- so moving the root moves the whole mountain and only one position goes over the network each frame.
+	-- (Everything must be in place before the welds are made, or other computers see the welds offset.)
 	local root = part(model, "MountainRoot", Vector3.one, CFrame.new(), MARBLE, Enum.Material.SmoothPlastic)
 	root.Transparency = 1
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.CFrame = d.CFrame - Vector3.new(0, RISE_DEPTH, 0)
+		end
+	end
 	local isBar: { [BasePart]: boolean } = {}
 	for _, bar in ipairs(bars) do
 		isBar[bar.part] = true
@@ -827,9 +833,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 		-- the mountain is built now, hidden under the lava, while the countdown runs
 		local m = buildMountain(path)
 		mountain = m
-		placeMountain(m, 0)
 		m.model.Parent = folder
-		placeMountain(m, 0)
 		for i = START_DELAY, 1, -1 do
 			ctx.SetStatus("The gods are stirring under the arena... " .. i)
 			task.wait(1)
