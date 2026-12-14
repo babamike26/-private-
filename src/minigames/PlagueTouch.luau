@@ -353,9 +353,12 @@ function PlagueTouch.Run(ctx: any): { Player }
 		setSpeed(zero, INFECTED_SPEED)
 		local t0 = os.clock()
 		local news, newsUntil = "", 0
+		-- a solo round (testing) just runs for a short while so the village and the infected look can be seen
+		local solo = (ctx.StartCount or #players) < 2
+		local limit = if solo then 40 else ROUND_LIMIT
 		while true do
 			local t = os.clock() - t0
-			if t > ROUND_LIMIT then
+			if t > limit then
 				break
 			end
 			-- infected touching healthy players
@@ -383,8 +386,7 @@ function PlagueTouch.Run(ctx: any): { Player }
 				infect(h)
 			end
 			healthy = healthyList()
-			local need = if (ctx.StartCount or #players) >= 2 then 1 else 0
-			if #healthy <= need then
+			if not solo and #healthy <= 1 then
 				break
 			end
 			local sickCount = 0
@@ -396,7 +398,7 @@ function PlagueTouch.Run(ctx: any): { Player }
 			if os.clock() < newsUntil then
 				ctx.SetStatus(news)
 			else
-				ctx.SetStatus(string.format("Plague! %d healthy | %d infected | %ds", #healthy, sickCount, math.max(0, math.ceil(ROUND_LIMIT - t))))
+				ctx.SetStatus(string.format("Plague! %d healthy | %d infected | %ds", #healthy, sickCount, math.max(0, math.ceil(limit - t))))
 			end
 			task.wait(CHECK)
 		end
