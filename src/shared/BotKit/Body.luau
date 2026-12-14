@@ -186,6 +186,7 @@ export type CustomImpl = {
 	destroy: (() -> ())?,
 }
 
+-- selene: allow(unused_variable)
 local function noop(...: any) end
 
 function Body.custom(impl: CustomImpl): Body
