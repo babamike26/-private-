@@ -6,8 +6,9 @@
 -- wins or loses like anyone else.
 --
 -- Studio only: bots never exist on a live Roblox server (RunService:IsStudio() is false there).
--- Turn them on with the ServerStorage attribute TestBots = true (15 bots) or a number (1-20).
--- Leave it empty or false for normal tests.
+-- Turn them on with the ServerStorage attribute TestBots = true (15 bots) or a number (1-20), or during a
+-- playtest with the "Test players" button in the admin panel (AdminServer calls TestBots.setEnabled).
+-- ReplicatedStorage attribute TestBotsOn tells clients whether they are on (for the button text).
 --
 -- Bots are not real Player objects. A bot is a table that answers the parts of the Player API the mini games
 -- use (Name, DisplayName, UserId, Character, Parent, Get/SetAttribute, FindFirstChild("leaderstats"),
@@ -142,6 +143,7 @@ function BotPlayer.Kick() end
 local bots: { any } = {}
 local byModel: { [Model]: any } = {}
 local started = false
+local generation = 0 -- bumps on every start/stop so loops from an earlier start end
 local round: any = nil -- the ctx of the round being played, or nil between rounds
 local dataFolder: Folder? = nil
 
@@ -304,7 +306,7 @@ local function spawnCharacter(bot: any)
 	bot._stuck = 0
 	humanoid.Died:Connect(function()
 		task.delay(RESPAWN_DELAY, function()
-			if bot.Character == character and started then
+			if bot.Character == character and started and bot.Parent then
 				spawnCharacter(bot)
 			end
 		end)
@@ -458,11 +460,18 @@ end
 
 -- ===== lifecycle (called by GameLoop) =====
 
+local function publish()
+	game:GetService("ReplicatedStorage"):SetAttribute("TestBotsOn", started)
+end
+
 function TestBots.start()
 	if started or not TestBots.enabled() then
+		publish()
 		return
 	end
 	started = true
+	generation += 1
+	local myGeneration = generation
 	local folder = Instance.new("Folder")
 	folder.Name = "TestBotData"
 	folder.Parent = ServerStorage
@@ -473,7 +482,7 @@ function TestBots.start()
 		task.spawn(spawnCharacter, bot)
 	end
 	task.spawn(function()
-		while started do
+		while started and generation == myGeneration do
 			local ignore = characterList()
 			for _, bot in ipairs(bots) do
 				local ok, err = pcall(think, bot, ignore)
@@ -486,7 +495,7 @@ function TestBots.start()
 	end)
 	-- watchdog: a bot whose character fell out of the world gets a new one
 	task.spawn(function()
-		while started do
+		while started and generation == myGeneration do
 			task.wait(2)
 			for _, bot in ipairs(bots) do
 				local character = bot.Character
@@ -495,13 +504,62 @@ function TestBots.start()
 					bot._respawning = true
 					task.delay(RESPAWN_DELAY, function()
 						bot._respawning = nil
-						spawnCharacter(bot)
+						if started and bot.Parent then
+							spawnCharacter(bot)
+						end
 					end)
 				end
 			end
 		end
 	end)
+	publish()
 	print(("[TestBots] %d test bots spawned (Studio only)"):format(#bots))
+end
+
+-- remove every bot (knocked out of a running round first, so the round counts them as out)
+function TestBots.stop()
+	if not started then
+		publish()
+		return
+	end
+	started = false
+	generation += 1
+	local list = bots
+	bots = {}
+	for _, bot in ipairs(list) do
+		if round and round.IsAlive(bot) then
+			pcall(round.Eliminate, bot)
+		end
+		local character = bot.Character
+		if character then
+			byModel[character] = nil
+			character:Destroy()
+		end
+		bot.Character = nil
+		bot.Parent = nil -- gone from the server, like a player who left
+	end
+	if dataFolder then
+		dataFolder:Destroy()
+		dataFolder = nil
+	end
+	publish()
+	print("[TestBots] test bots removed")
+end
+
+-- the admin panel's on/off button (Studio only; ignored on live servers)
+function TestBots.setEnabled(on: boolean)
+	if not RunService:IsStudio() then
+		return
+	end
+	if on then
+		local value = ServerStorage:GetAttribute("TestBots")
+		if not (value == true or (type(value) == "number" and value > 0)) then
+			ServerStorage:SetAttribute("TestBots", DEFAULT_COUNT)
+		end
+		TestBots.start()
+	else
+		TestBots.stop()
+	end
 end
 
 function TestBots.list(): { any }
