@@ -9,6 +9,8 @@
 --      PC: hold the left mouse button and move the mouse. Right mouse button or F: block.
 --      Phone: drag on the swing pad (right side of the screen). Block button.
 --      Console: hold RT and point the right stick. LT: block.
+--    Moves: thrust (E / X / Thrust button), shove with the free hand (R / Y / Shove), side-step dodge
+--    (Q / B / Dodge; the side you are walking to, or back). Thrust and shove damage is judged on the server.
 --    Physics limits how fast the weapon can follow, so fast aim changes become heavy swings.
 -- 2. Muscles: sets the active ragdoll's joint targets (walk cycle, guard arm, leaning into swings).
 -- 3. Facing and camera: the body turns to the opponent; the camera sits behind you, looking at them.
@@ -49,6 +51,14 @@ local THRUST_LUNGE = 16 -- forward speed (studs/s) added to the body when the st
 local THRUST_YAW_LIMIT = math.rad(20) -- a thrust goes forward: the aim is pulled into this cone
 local THRUST_PITCH_MIN, THRUST_PITCH_MAX = math.rad(-30), math.rad(15)
 local THRUST_LEAN = math.rad(14)
+-- Shove: R / gamepad Y / the Shove button. The free (left) hand winds back, then pushes straight out. The server
+-- shoves the opponent if the hand reaches their body (no damage, a stagger).
+local SHOVE_WINDUP, SHOVE_PUSH, SHOVE_RECOVER = 0.1, 0.12, 0.3
+local SHOVE_LUNGE = 8
+-- Dodge (side-step): Q / gamepad B / the Dodge button. A quick hop to the side you are moving to (A or D),
+-- or straight back when you are not moving sideways.
+local DODGE_SPEED = 30
+local DODGE_COOLDOWN = 0.9
 local CAM_BACK, CAM_UP, CAM_SIDE = 11, 5, 2.5
 local CAM_SMOOTH = 9
 
@@ -75,7 +85,9 @@ type Session = {
 	blocking: boolean,
 	thrustAt: number?, -- os.clock() when the current thrust started
 	lunged: boolean, -- the current thrust's lunge has been applied
-	thrustRequest: boolean, -- the phone Thrust button was pressed (handled in update)
+	requests: { [string]: boolean }, -- phone move buttons pressed (Thrust, Shove, Dodge), handled in update
+	shoveAt: number?, -- os.clock() when the current shove started
+	nextDodge: number, -- os.clock() when the next dodge is allowed
 	phase: number,
 	camCF: CFrame?,
 	connections: { RBXScriptConnection },
@@ -127,11 +139,11 @@ end
 local function controlsHint(): string
 	local last = UserInputService:GetLastInputType()
 	if last == Enum.UserInputType.Touch then
-		return "Drag on the swing pad to swing. Thrust stabs. Hold Block to block."
+		return "Drag on the swing pad to swing. Thrust stabs, Shove pushes, Dodge side-steps. Hold Block to block."
 	elseif string.find(last.Name, "Gamepad") then
-		return "Hold RT and point the right stick to swing. X thrusts. LT blocks."
+		return "Hold RT and point the right stick to swing. X thrusts, Y shoves, B dodges. LT blocks."
 	end
-	return "Hold left mouse and move the mouse to swing. E thrusts. Right mouse or F blocks."
+	return "Hold left mouse and move the mouse to swing. E thrust, R shove, Q dodge. Right mouse or F blocks."
 end
 
 -- ===== Body diagram (limb health) =====
@@ -306,29 +318,37 @@ local function buildHud(s: Session)
 			end)
 		)
 
-		local thrust = Instance.new("TextButton")
-		thrust.Name = "Thrust"
-		thrust.AnchorPoint = Vector2.new(1, 1)
-		thrust.Position = UDim2.new(1, -250, 1, -40)
-		thrust.Size = UDim2.fromOffset(80, 80)
-		thrust.BackgroundColor3 = Color3.fromRGB(176, 124, 58)
-		thrust.BackgroundTransparency = 0.3
-		thrust.Text = "Thrust"
-		thrust.Font = Enum.Font.GothamBold
-		thrust.TextSize = 16
-		thrust.TextColor3 = Color3.new(1, 1, 1)
-		thrust.Parent = gui
-		local thrustRound = Instance.new("UICorner")
-		thrustRound.CornerRadius = UDim.new(1, 0)
-		thrustRound.Parent = thrust
-		table.insert(
-			s.connections,
-			thrust.InputBegan:Connect(function(input)
-				if input.UserInputType == Enum.UserInputType.Touch then
-					s.thrustRequest = true
-				end
-			end)
-		)
+		-- Move buttons in a row left of Block. A press is queued in s.requests and started in update.
+		local moves = {
+			{ name = "Thrust", x = -245, color = Color3.fromRGB(176, 124, 58) },
+			{ name = "Shove", x = -320, color = Color3.fromRGB(90, 110, 150) },
+			{ name = "Dodge", x = -395, color = Color3.fromRGB(70, 130, 90) },
+		}
+		for _, move in ipairs(moves) do
+			local button = Instance.new("TextButton")
+			button.Name = move.name
+			button.AnchorPoint = Vector2.new(1, 1)
+			button.Position = UDim2.new(1, move.x, 1, -40)
+			button.Size = UDim2.fromOffset(70, 70)
+			button.BackgroundColor3 = move.color
+			button.BackgroundTransparency = 0.3
+			button.Text = move.name
+			button.Font = Enum.Font.GothamBold
+			button.TextSize = 14
+			button.TextColor3 = Color3.new(1, 1, 1)
+			button.Parent = gui
+			local buttonRound = Instance.new("UICorner")
+			buttonRound.CornerRadius = UDim.new(1, 0)
+			buttonRound.Parent = button
+			table.insert(
+				s.connections,
+				button.InputBegan:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.Touch then
+						s.requests[move.name] = true
+					end
+				end)
+			)
+		end
 	end
 end
 
@@ -413,6 +433,57 @@ local function startThrust(s: Session)
 	s.lunged = false
 end
 
+-- Adds a velocity to every loose body part (each ragdoll limb is its own assembly), like a server Shove.
+local function pushBody(s: Session, velocity: Vector3)
+	for _, part in ipairs(s.character:GetDescendants()) do
+		if part:IsA("BasePart") and part.AssemblyRootPart == part and not part.Anchored then
+			part.AssemblyLinearVelocity += velocity
+		end
+	end
+end
+
+local function startShove(s: Session)
+	if s.shoveAt or s.humanoid.PlatformStand then
+		return
+	end
+	s.shoveAt = os.clock()
+end
+
+-- The free arm's pose during a shove: shoulder lift and elbow bend (radians).
+-- Returns nil when not shoving.
+local function shovePose(s: Session): (number?, number)
+	local at = s.shoveAt
+	if not at then
+		return nil, 0
+	end
+	local t = os.clock() - at
+	if t < SHOVE_WINDUP then
+		return math.rad(55), math.rad(120)
+	end
+	t -= SHOVE_WINDUP
+	if t < SHOVE_PUSH then
+		return math.rad(90), math.rad(5)
+	end
+	t -= SHOVE_PUSH
+	if t < SHOVE_RECOVER then
+		return math.rad(80), math.rad(30)
+	end
+	s.shoveAt = nil
+	return nil, 0
+end
+
+-- Side-step: a hop to the side the player is walking towards (relative to facing), or back if not sideways.
+local function dodge(s: Session, basis: CFrame)
+	local now = os.clock()
+	if now < s.nextDodge or s.humanoid.PlatformStand or s.humanoid.FloorMaterial == Enum.Material.Air then
+		return
+	end
+	s.nextDodge = now + DODGE_COOLDOWN
+	local move = basis:VectorToObjectSpace(s.humanoid.MoveDirection)
+	local dir = if math.abs(move.X) > 0.3 then Vector3.new(math.sign(move.X), 0, 0) else Vector3.new(0, 0, 1)
+	pushBody(s, basis:VectorToWorldSpace(dir) * DODGE_SPEED + Vector3.new(0, 6, 0))
+end
+
 local function opponentFocus(): Vector3?
 	local id = player:GetAttribute("PD_OppId")
 	if typeof(id) == "number" and id > 0 then
@@ -489,10 +560,20 @@ local function update(s: Session, dt: number)
 		s.thrustAt = nil -- blocking cancels a thrust
 		goalYaw, goalPitch = BLOCK_YAW, BLOCK_PITCH
 	end
-	if s.thrustRequest then
-		s.thrustRequest = false
+	-- Moves pressed since the last frame (keys, gamepad buttons and phone buttons all queue here).
+	if s.requests.Thrust then
 		startThrust(s)
 	end
+	if s.requests.Shove and not s.shoveAt then
+		startShove(s)
+		if s.shoveAt then
+			pushBody(s, look * SHOVE_LUNGE)
+		end
+	end
+	if s.requests.Dodge then
+		dodge(s, basis)
+	end
+	table.clear(s.requests)
 	local reach = thrustReach(s)
 	if reach then
 		goalYaw = math.clamp(goalYaw, -THRUST_YAW_LIMIT, THRUST_YAW_LIMIT)
@@ -500,7 +581,7 @@ local function update(s: Session, dt: number)
 		if not s.lunged and os.clock() - (s.thrustAt :: number) >= THRUST_WINDUP then
 			s.lunged = true
 			if not s.humanoid.PlatformStand then
-				root.AssemblyLinearVelocity += look * THRUST_LUNGE
+				pushBody(s, look * THRUST_LUNGE)
 			end
 		end
 	end
@@ -554,6 +635,7 @@ local function update(s: Session, dt: number)
 	local swingL = math.sin(s.phase) * stride
 	local kneeL = math.max(0, math.cos(s.phase)) * stride * 1.3
 	local kneeR = math.max(0, -math.cos(s.phase)) * stride * 1.3
+	local shoveLift, shoveElbow = shovePose(s)
 	if s.isR15 then
 		local lean = if reach then THRUST_LEAN * math.max(0, reach) / THRUST_REACH else 0
 		setTarget(s, "Root", CFrame.Angles(-math.rad(8) * moving - lean, 0, 0))
@@ -564,14 +646,21 @@ local function update(s: Session, dt: number)
 		setTarget(s, "RightKnee", CFrame.Angles(-kneeR - math.rad(12), 0, 0))
 		setTarget(s, "RightElbow", CFrame.Angles(math.rad(25), 0, 0))
 		-- Free left arm: fist up in a guard, swinging against the weapon arm for balance; higher when blocking.
-		local guardLift = s.blocking and math.rad(70) or math.rad(40)
-		setTarget(s, "LeftShoulder", CFrame.Angles(0, yaw * 0.25, 0) * CFrame.Angles(guardLift, 0, 0))
-		setTarget(s, "LeftElbow", CFrame.Angles(math.rad(85), 0, 0))
+		-- A shove drives it straight out instead.
+		if shoveLift then
+			setTarget(s, "LeftShoulder", CFrame.Angles(shoveLift, 0, 0))
+			setTarget(s, "LeftElbow", CFrame.Angles(shoveElbow, 0, 0))
+		else
+			local guardLift = s.blocking and math.rad(70) or math.rad(40)
+			setTarget(s, "LeftShoulder", CFrame.Angles(0, yaw * 0.25, 0) * CFrame.Angles(guardLift, 0, 0))
+			setTarget(s, "LeftElbow", CFrame.Angles(math.rad(85), 0, 0))
+		end
 	else
 		-- R6: legs only swing (the classic rig has no knees or elbows)
 		setTarget(s, "LeftHip", CFrame.Angles(0, 0, -swingL))
 		setTarget(s, "RightHip", CFrame.Angles(0, 0, -swingL))
-		setTarget(s, "LeftShoulder", CFrame.Angles(0, 0, s.blocking and -math.rad(70) or -math.rad(30)))
+		local r6Lift = if shoveLift then -shoveLift elseif s.blocking then -math.rad(70) else -math.rad(30)
+		setTarget(s, "LeftShoulder", CFrame.Angles(0, 0, r6Lift))
 	end
 
 	-- Camera: behind you, looking past you at the opponent
@@ -632,6 +721,8 @@ local function stop()
 	ContextActionService:UnbindAction("PD_PadSwing")
 	ContextActionService:UnbindAction("PD_Stick")
 	ContextActionService:UnbindAction("PD_Thrust")
+	ContextActionService:UnbindAction("PD_Shove")
+	ContextActionService:UnbindAction("PD_Dodge")
 	for _, c in ipairs(s.connections) do
 		c:Disconnect()
 	end
@@ -697,7 +788,9 @@ local function start()
 		blocking = false,
 		thrustAt = nil,
 		lunged = false,
-		thrustRequest = false,
+		requests = {},
+		shoveAt = nil,
+		nextDodge = 0,
 		phase = 0,
 		camCF = nil,
 		connections = {},
@@ -830,12 +923,21 @@ local function start()
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, 3000, Enum.KeyCode.Thumbstick2)
-	ContextActionService:BindActionAtPriority("PD_Thrust", function(_, inputState)
-		if inputState == Enum.UserInputState.Begin then
-			startThrust(s)
-		end
-		return Enum.ContextActionResult.Sink
-	end, false, 3000, Enum.KeyCode.E, Enum.KeyCode.ButtonX)
+	-- Moves: queued here, started in update (see s.requests).
+	for move, keys in
+		{
+			Thrust = { Enum.KeyCode.E, Enum.KeyCode.ButtonX },
+			Shove = { Enum.KeyCode.R, Enum.KeyCode.ButtonY },
+			Dodge = { Enum.KeyCode.Q, Enum.KeyCode.ButtonB },
+		}
+	do
+		ContextActionService:BindActionAtPriority("PD_" .. move, function(_, inputState)
+			if inputState == Enum.UserInputState.Begin then
+				s.requests[move] = true
+			end
+			return Enum.ContextActionResult.Sink
+		end, false, 3000, table.unpack(keys))
+	end
 
 	RunService:BindToRenderStep("GladiatorDuels", Enum.RenderPriority.Camera.Value + 1, function(dt)
 		if session == s then
@@ -871,6 +973,8 @@ local function onEvent(kind: string, a: any, b: any, c: any, d: any, e: any)
 		)
 	elseif kind == "Parry" and typeof(a) == "Vector3" then
 		popText(a, "Parried", Color3.fromRGB(255, 210, 90))
+	elseif kind == "Shoved" and typeof(a) == "Vector3" then
+		popText(a, "Shove", b == true and Color3.fromRGB(255, 140, 40) or Color3.fromRGB(200, 220, 255))
 	elseif kind == "Injury" and typeof(a) == "Vector3" and type(b) == "string" then
 		-- A joint got worse ("Left knee broken!"). Shown a little above the hit so it does not cover the number.
 		popText(

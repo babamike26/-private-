@@ -27,6 +27,8 @@
 -- Thrust (stab, client key E / X button / Thrust button): an edge moving tip first along the blade counts as a
 -- thrust (isThrust). It hits at lower speed than a swing, with its own damage (THRUST_*) and cooldown; the
 -- gladius stabs hard (Sharp Thrust x1.3), the mace only jabs (Blunt Thrust x0.7).
+-- Shove (R / Y / Shove button): the free left hand pushed fast into the opponent knocks them back and staggers
+-- them, no damage (checkShove). Dodge (Q / B / Dodge button) is a client-only side-step hop.
 -- Every limb joint also has its own health (injure): a hurt joint's muscle weakens, a broken one hangs limp.
 -- Hurt or broken legs slow the fighter; an injured weapon arm swings weaker. The gladius is Sharp (wears joints
 -- down fast, less knockback); the mace is Blunt (more knockback, a heavy hit breaks a joint outright).
@@ -84,6 +86,13 @@ local THRUST_MAX_SPEED = 30 -- thrust speed above this adds no more thrust damag
 local THRUST_ALIGN = 0.75 -- share of the edge's speed that must be along the blade (cosine of the angle)
 local THRUST_BASE = 12
 local THRUST_COOLDOWN = 0.9
+-- Shove (client key R / gamepad Y / Shove button): the free hand pushed into the opponent's body at speed knocks them
+-- back and staggers them. No damage. The server sees it only as a fast-moving left hand touching the opponent.
+local SHOVE_MIN_SPEED = 7 -- left hand speed (studs/s)
+local SHOVE_RADIUS = 1.3 -- how close to the hand a body part must be
+local SHOVE_SPEED = 26 -- knockback speed given to the opponent
+local SHOVE_STAGGER = 0.8
+local SHOVE_COOLDOWN = 1.6
 local STAGGER_DAMAGE = 15
 local STAGGER_TIME = 0.6
 local KNOCKDOWN_DAMAGE = 30
@@ -170,6 +179,8 @@ type Fighter = {
 	Samples: { Sample },
 	NextHit: number,
 	NextThrust: number,
+	HandSamples: { Sample }, -- free (left) hand positions, for shoves
+	NextShove: number,
 	StaggerUntil: number,
 	KnockUntil: number,
 	SlowUntil: number,
@@ -312,6 +323,8 @@ local function newFighter(player: Player?, name: string, character: Model, root:
 		Samples = {},
 		NextHit = 0,
 		NextThrust = 0,
+		HandSamples = {},
+		NextShove = 0,
 		StaggerUntil = 0,
 		KnockUntil = 0,
 		SlowUntil = 0,
@@ -853,6 +866,66 @@ local function updateFighter(f: Fighter, now: number, fighting: boolean)
 	end
 end
 
+-- Shove: the attacker's free (left) hand, moving fast relative to their own body and towards the opponent,
+-- touches the opponent's body. Knocks them back and staggers them; no damage.
+local function checkShove(attacker: Fighter, now: number, remote: RemoteEvent)
+	local victim = attacker.Opponent
+	if not victim or attacker.IsDummy or attacker.KO or victim.KO then
+		return
+	end
+	local hand = attacker.Character:FindFirstChild("LeftHand") or attacker.Character:FindFirstChild("Left Arm")
+	if not hand or not hand:IsA("BasePart") or hand:GetAttribute("PD_Severed") then
+		return
+	end
+	-- Hand position relative to the root, so walking into someone is not a shove.
+	local rel = hand.Position - attacker.Root.Position
+	local samples = attacker.HandSamples
+	table.insert(samples, { t = now, p = rel })
+	while #samples > 2 and now - samples[2].t >= SPEED_WINDOW do
+		table.remove(samples, 1)
+	end
+	if now < attacker.NextShove or now < attacker.KnockUntil or now < attacker.StaggerUntil then
+		return
+	end
+	local dt = now - samples[1].t
+	if dt < 1 / 90 then
+		return
+	end
+	local velocity = (rel - samples[1].p) / dt
+	local speed = math.min(velocity.Magnitude, MAX_SPEED)
+	if speed < SHOVE_MIN_SPEED then
+		return
+	end
+	local toVictim = victim.Root.Position - hand.Position
+	if toVictim.Magnitude < 0.1 or velocity.Unit:Dot(toVictim.Unit) < 0.5 then
+		return
+	end
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Include
+	overlap.FilterDescendantsInstances = { victim.Character }
+	local touched = false
+	for _, part in ipairs(workspace:GetPartBoundsInRadius(hand.Position, SHOVE_RADIUS, overlap)) do
+		local zone = zoneOf(part)
+		if zone and zone ~= "Guard" and not part:GetAttribute("PD_Severed") then
+			touched = true
+			break
+		end
+	end
+	if not touched then
+		return
+	end
+	attacker.NextShove = now + SHOVE_COOLDOWN
+	local away = Vector3.new(toVictim.X, 0, toVictim.Z)
+	away = away.Magnitude > 0.1 and away.Unit or attacker.Root.CFrame.LookVector
+	shove(victim, away * SHOVE_SPEED + Vector3.new(0, 4, 0), remote)
+	victim.StaggerUntil = math.max(victim.StaggerUntil, now + SHOVE_STAGGER)
+	for _, f in ipairs({ attacker, victim }) do
+		if f.Player then
+			remote:FireClient(f.Player, "Shoved", hand.Position, f == victim)
+		end
+	end
+end
+
 local function stepDuel(duel: Duel, now: number, fighting: boolean, remote: RemoteEvent, fx: Instance)
 	if duel.Winner then
 		updateFighter(duel.A, now, false)
@@ -881,6 +954,8 @@ local function stepDuel(duel: Duel, now: number, fighting: boolean, remote: Remo
 		if not duel.Winner then
 			checkHits(duel, duel.B, now, remote, fx)
 		end
+		checkShove(duel.A, now, remote)
+		checkShove(duel.B, now, remote)
 	end
 	updateFighter(duel.A, now, fighting)
 	updateFighter(duel.B, now, fighting)
