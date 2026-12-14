@@ -21,13 +21,14 @@ local LAVA_START = -40     -- lava surface in the pit
 local LAVA_FLOOR = -1      -- lava reaches the arena floor at the end of phase 1
 local LAVA_SLOW_AT = 56    -- just under the 3rd floor (deck at 58.2): from here the lava slows down
 local LAVA_MAX = 110       -- tower top deck is at about 118
-local PHASE1 = 10          -- seconds for the lava to fill the pit (the bottom deck goes under at the end)
-local PHASE_FAST = 18      -- seconds for the lava to rise from the arena floor to LAVA_SLOW_AT
-local PHASE_SLOW = 45      -- seconds for the last climb from LAVA_SLOW_AT to LAVA_MAX
+local PHASE1 = 3.5         -- seconds for the lava to fill the pit (the bottom deck goes under at the end)
+local PHASE_FAST = 6       -- seconds for the lava to rise from the arena floor to LAVA_SLOW_AT
+local PHASE_SLOW = 15      -- seconds for the last climb from LAVA_SLOW_AT to LAVA_MAX
 local HOLD = 5             -- seconds at the top before the round ends
 local FIRE_MIN_Y = 77      -- parts at or above this height (4th floor deck at 78.2 and up) can burn
-local COLLAPSE_AFTER = 30  -- seconds after the fire starts before the burnt top of the tower collapses
-local BURN_MIN, BURN_MAX = 9, 16 -- a burning part breaks off after this many seconds
+local COLLAPSE_AFTER = 11  -- seconds after the fire starts before the burnt top of the tower collapses
+local BURN_MIN, BURN_MAX = 4, 8 -- a burning part breaks off after this many seconds
+local SPREAD_UP, SPREAD_SIDE = 0.35, 0.15 -- chance per half second that fire jumps to a part above / beside
 local MAX_FIRES = 70       -- at most this many Fire effects at once (performance)
 local CHAR = Color3.fromRGB(28, 20, 16)
 local TOWER_DROP = 175     -- the tower waits this far below its raised position
@@ -260,11 +261,11 @@ local function makeBurner(tower)
 			if e.litAt and not e.fallen then
 				local age = now - e.litAt
 				e.part.Color = e.color:Lerp(CHAR, math.min(1, age / 10) * 0.85)
-				if age > 2 then
+				if age > 1 then
 					for _, n in ipairs(e.near) do
 						if not n.litAt then
 							-- fire climbs faster than it spreads sideways
-							local chance = if n.pos.Y > e.pos.Y + 1 then 0.16 else 0.07
+							local chance = if n.pos.Y > e.pos.Y + 1 then SPREAD_UP else SPREAD_SIDE
 							if rng:NextNumber() < chance then
 								ignite(n, now)
 							end
@@ -521,16 +522,18 @@ function LavaRising.Run(ctx)
 		if pos.Y > topDeckY - 2 then
 			return nil -- made it to the top deck: just stay up there
 		end
+		-- the nearest ladder that starts at or below this floor and goes higher
 		local best, bestDist = nil, math.huge
 		for _, l in ipairs(ladders) do
-			if l.Parent and l.Anchored and l.Position.Y + l.Size.Y / 2 > pos.Y then
+			local bottom, top = l.Position.Y - l.Size.Y / 2, l.Position.Y + l.Size.Y / 2
+			if l.Parent and l.Anchored and top > pos.Y + 1 and bottom < pos.Y + 4 then
 				local d = Vector2.new(l.Position.X - pos.X, l.Position.Z - pos.Z).Magnitude
 				if d < bestDist then
 					best, bestDist = l, d
 				end
 			end
 		end
-		return if best then best.Position else Vector3.new(0, pos.Y, 0)
+		return if best then Vector3.new(best.Position.X, pos.Y, best.Position.Z) else Vector3.new(0, pos.Y, 0)
 	end)
 
 	-- then the floor slides all the way open around the tower

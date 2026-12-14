@@ -423,16 +423,29 @@ local function think(bot: any, ignore: { Instance })
 	if target then
 		bot._pushing = true
 		local away = Vector3.new(target.X - pos.X, 0, target.Z - pos.Z)
+		local climbing = humanoid:GetState() == Enum.HumanoidStateType.Climbing
+		if climbing then
+			bot._stuck = 0
+			bot._detours = 0
+		end
 		if (bot._detourUntil or 0) > os.clock() then
 			humanoid:Move(bot._detour)
-		elseif bot._stuck >= 4 and humanoid:GetState() ~= Enum.HumanoidStateType.Climbing then
-			-- blocked by a wall or a crowd: sidestep for a moment, then try again
+		elseif bot._stuck >= 3 and not climbing then
+			-- blocked by a wall or a crowd: sidestep (alternating sides, longer each time), then try again
+			bot._detours = (bot._detours or 0) + 1
 			local side = Vector3.new(-away.Z, 0, away.X)
-			bot._detour = (if side.Magnitude > 0.1 then side.Unit else Vector3.xAxis) * (if math.random() < 0.5 then 1 else -1)
-			bot._detourUntil = os.clock() + 1
+			side = if side.Magnitude > 0.1 then side.Unit else Vector3.xAxis
+			local dir = if bot._detours % 2 == 0 then 1 else -1
+			bot._detour = (side * dir - (if away.Magnitude > 0.1 then away.Unit else Vector3.zero) * 0.3).Unit
+			bot._detourUntil = os.clock() + math.min(3, 0.8 + bot._detours * 0.4)
+			bot._stuck = 0
 			humanoid:Move(bot._detour)
+			humanoid.Jump = true
 		elseif away.Magnitude > 0.05 then
 			humanoid:Move(away.Unit)
+			if away.Magnitude < 5 and not climbing then
+				humanoid.Jump = true -- hop onto the ladder
+			end
 		end
 		return
 	end
