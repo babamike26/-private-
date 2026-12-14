@@ -30,6 +30,12 @@ local SPEAR_RANGE = 80
 local CANNON_RANGE = 260
 local WALL_TURN = 40 -- studs inside the edge where the helmsman turns back toward the middle
 local REMOVE_AFTER = 3 -- seconds a knocked-off bot falls before it is removed
+local HOLD_FIRE = 20 -- bot gunners don't fire for this long after the battle starts
+local FIRE_SLOWDOWN = 2 -- bot gunners wait this many times longer between shots (half the old rate)
+local STANDOFF = 110 -- bot helmsmen stop closing in at this distance and sail alongside (broadside) instead of ramming
+local AVOID = 60 -- an enemy this close and ahead: bot helmsmen turn away hard
+local PREFERRED_WEIGHT = 0.25 -- a gunner's own target ship counts as 4x closer than it is
+local STANDOFF_THROTTLE = 0.55 -- share of full speed while sailing alongside an enemy
 
 local SKIN = Color3.fromRGB(234, 184, 146)
 local LEGS = Color3.fromRGB(60, 50, 40)
@@ -48,8 +54,8 @@ type Skill = {
 local SKILLS: { [string]: Skill } = {
 	Easy = { yaw = 7, pitch = 3, reactMin = 1.6, reactMax = 3, lead = 0, walk = 9, spear = 2, throttle = 0.75 },
 	Medium = {
-		yaw = 3.5,
-		pitch = 1.5,
+		yaw = 6,
+		pitch = 2.5,
 		reactMin = 0.8,
 		reactMax = 1.8,
 		lead = 0.5,
@@ -220,6 +226,7 @@ function Bots.start(opts: Options): Handle
 	local folders: { [number]: Instance } = {}
 	local reserved: { [number]: { [number]: Bot } } = {}
 	local nextTick = 0
+	local holdUntil: number? = nil -- set on the first tick after the start countdown
 
 	-- ===== spawn =====
 	for index, crew in ipairs(opts.crews) do
@@ -339,25 +346,33 @@ function Bots.start(opts: Options): Handle
 	end
 
 	-- enemies a bot of crew `index` can aim at: ships, players and other bots
-	local function enemies(index: number): { { pos: Vector3, vel: Vector3, isShip: boolean } }
+	local function enemies(index: number): { { pos: Vector3, vel: Vector3, isShip: boolean, crew: number } }
 		local list = {}
 		for other, crew in ipairs(opts.crews) do
 			local ship = crew.ship
 			if other ~= index and not ship.sinking and not ship.sunk and ship.root.Parent then
 				table.insert(
 					list,
-					{ pos = ship.root.Position + Vector3.new(0, 1, 0), vel = Ship.velocity(ship), isShip = true }
+					{
+						pos = ship.root.Position + Vector3.new(0, 1, 0),
+						vel = Ship.velocity(ship),
+						isShip = true,
+						crew = other,
+					}
 				)
 			end
 		end
 		for _, t in ipairs(opts.playerTargets()) do
 			if t.crew ~= index and t.root.Parent then
-				table.insert(list, { pos = t.root.Position, vel = Vector3.zero, isShip = false })
+				table.insert(list, { pos = t.root.Position, vel = Vector3.zero, isShip = false, crew = t.crew })
 			end
 		end
 		for _, other in ipairs(bots) do
 			if other.alive and other.crew ~= index then
-				table.insert(list, { pos = other.torso.Position, vel = Vector3.zero, isShip = false })
+				table.insert(
+					list,
+					{ pos = other.torso.Position, vel = Vector3.zero, isShip = false, crew = other.crew }
+				)
 			end
 		end
 		return list
@@ -385,6 +400,18 @@ function Bots.start(opts: Options): Handle
 		local desired = flat((best or opts.center) - pos)
 		local offset = flat(pos - opts.center)
 		local forward = flat(ship.root.CFrame.LookVector)
+		local throttle = skill.throttle
+		if best and bestDist < STANDOFF and desired.Magnitude > 0.1 then
+			-- close enough: turn side-on so the cannons bear, and ease off (two bots ramming head-on sink both ships)
+			local side = Vector3.new(-desired.Z, 0, desired.X)
+			desired = if side:Dot(forward) >= 0 then side else -side
+			throttle = skill.throttle * STANDOFF_THROTTLE
+			local toward = flat((best :: Vector3) - pos)
+			if bestDist < AVOID and forward.Magnitude > 0.1 and forward.Unit:Dot(toward.Unit) > 0.2 then
+				desired = -toward
+				throttle = skill.throttle * 0.4
+			end
+		end
 		if offset.Magnitude > opts.limit - WALL_TURN and forward:Dot(offset) > 0 then
 			desired = -offset -- heading for the wall: turn back toward the middle
 		end
@@ -397,7 +424,7 @@ function Bots.start(opts: Options): Handle
 		forward = forward.Unit
 		local angle = math.atan2(-forward:Cross(desired).Y, forward:Dot(desired)) -- + = target to starboard
 		ship.botSteer = math.clamp(angle / math.rad(25), -1, 1)
-		ship.botThrottle = skill.throttle
+		ship.botThrottle = throttle
 	end
 
 	local function gunnerThink(bot: Bot, a: Combat.BotApi, now: number)
@@ -419,7 +446,7 @@ function Bots.start(opts: Options): Handle
 			return
 		end
 		bot.selfLoadEnd = nil
-		if now < bot.nextAct then
+		if now < bot.nextAct or now < (holdUntil or math.huge) then
 			return
 		end
 		local barrel = ship.barrels[bot.gunIndex]
@@ -431,6 +458,15 @@ function Bots.start(opts: Options): Handle
 		outward = outward.Unit
 		local bestDir: Vector3? = nil
 		local bestScore = math.huge
+		-- spread fire: each gunner prefers its own enemy ship (by crew and gun number), so the 8 bot gunners
+		-- don't all pound the nearest ship. Out of arc or range, it takes whatever else it can hit.
+		local living: { number } = {}
+		for other, crew in ipairs(opts.crews) do
+			if other ~= bot.crew and not crew.ship.sinking and not crew.ship.sunk then
+				table.insert(living, other)
+			end
+		end
+		local preferred = if #living > 0 then living[(bot.crew + bot.gunIndex) % #living + 1] else 0
 		for _, e in ipairs(enemies(bot.crew)) do
 			local dist = (e.pos - from).Magnitude
 			if dist < CANNON_RANGE then
@@ -444,6 +480,9 @@ function Bots.start(opts: Options): Handle
 					if math.abs(yaw) <= Combat.ARC_YAW - math.rad(4) then
 						local dir = solve(from, aimAt, Combat.CANNON_SPEED, Combat.CANNON_GRAVITY)
 						local score = if e.isShip then dist * 0.7 else dist
+						if e.isShip and e.crew == preferred then
+							score *= PREFERRED_WEIGHT
+						end
 						if dir and score < bestScore then
 							bestDir, bestScore = dir, score
 						end
@@ -453,7 +492,8 @@ function Bots.start(opts: Options): Handle
 		end
 		if bestDir then
 			if a.fire(bot.crew, bot.gunIndex, wobble(bestDir, rng, skill.yaw, skill.pitch)) then
-				bot.nextAct = now + rng:NextNumber(skill.reactMin, skill.reactMax)
+				bot.nextAct = now
+					+ (Combat.CANNON_COOL + rng:NextNumber(skill.reactMin, skill.reactMax)) * FIRE_SLOWDOWN
 			end
 		end
 	end
@@ -545,6 +585,9 @@ function Bots.start(opts: Options): Handle
 		end
 		nextTick = now + TICK
 		local a = api
+		if a and not holdUntil and not a.isLocked() then
+			holdUntil = now + HOLD_FIRE
+		end
 		for _, bot in ipairs(bots) do
 			if bot.alive then
 				local ship = opts.crews[bot.crew].ship

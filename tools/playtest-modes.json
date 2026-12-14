@@ -1,0 +1,21 @@
+{
+	"_comment": "Modes for tools/playtest.ps1. %VAR% is expanded from the environment. testCopy, baseMap and the lock file live in the snapshots folder (default: <MyDocuments>\\snapshots). attributes are set on ServerStorage in the test copy, after the test attributes are cleared.",
+	"rojoPort": 34872,
+	"baseMap": "base-map.rbxl",
+	"modes": {
+		"naval": {
+			"worktree": "%USERPROFILE%\\Documents\\roblox-game-naval",
+			"testCopy": "test.rbxl",
+			"forceGame": "NavalBattle",
+			"qa": "docs/qa/naval-battle.md",
+			"attributes": {}
+		},
+		"duels": {
+			"worktree": "%USERPROFILE%\\Documents\\roblox-game-duels",
+			"testCopy": "test-duels.rbxl",
+			"forceGame": "GladiatorDuels",
+			"qa": "docs/qa/gladiator-duels.md",
+			"attributes": {}
+		}
+	}
+}
