@@ -34,9 +34,20 @@ local MOUSE_SENS = math.rad(0.25) -- aim radians per pixel of mouse movement
 local TOUCH_SENS = math.rad(0.35) -- aim radians per pixel of finger movement
 local STICK_RATE = 14 -- how fast the aim follows the right stick (per second)
 local RETURN_RATE = 2.5 -- how fast the aim settles back to guard when you are not swinging
-local YAW_LIMIT = math.rad(60) -- side to side: swings stay in front of the body
+local YAW_LIMIT = math.rad(100) -- side to side: far enough round for a full cut from either shoulder
 local AIM_SLEW = math.rad(500) -- fastest the weapon's aim can turn, per second
-local PITCH_MIN, PITCH_MAX = math.rad(-40), math.rad(35) -- up and down: no swinging over the head
+local PITCH_MIN, PITCH_MAX = math.rad(-55), math.rad(95) -- up and down: from a low guard to over the head
+-- Strokes: while the swing button is held, a quick drag is read as a cut in that direction. The weapon first
+-- winds up on the opposite side (drag down and right: up over the left shoulder), then follows the drag through.
+-- A slow drag just moves the tip, as before. Rest the mouse for a moment and drag again for the next cut.
+local STROKE_START = 350 -- pixels per second: a drag at least this fast starts a stroke
+local STROKE_IDLE = 60 -- pixels per second: slower than this counts as resting
+local STROKE_REST = 0.1 -- seconds of rest before the next drag is a new stroke
+local STROKE_WINDUP = 0.22 -- seconds the weapon gets to reach the wind-up before it follows the drag
+local STROKE_GAIN = 2 -- during a stroke the aim moves this many times further per pixel
+local WIND_YAW = math.rad(85) -- wind-up for a sideways drag
+local WIND_HIGH = math.rad(90) -- wind-up for a downward drag: over the head
+local WIND_LOW = math.rad(50) -- wind-up for an upward drag: low, by the hip
 local GUARD_YAW, GUARD_PITCH = math.rad(8), math.rad(12) -- at rest the point is up, towards the opponent's face
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- block: blade held across the body
 local HAND_DISTANCE = DuelPose.HAND_REACH -- the tip rides a sphere this much bigger than the blade is long
@@ -82,6 +93,11 @@ type Session = {
 	swingMouse: boolean,
 	swingPad: boolean,
 	swingTouch: InputObject?,
+	touchDelta: Vector2, -- finger movement since the last frame
+	swingHeld: boolean, -- the swing button was held last frame
+	idle: number, -- seconds the swing drag has been resting
+	windUntil: number, -- os.clock() until which the current stroke is winding up
+	windBuffer: Vector2, -- drag made during the wind-up, applied after it
 	touchLast: Vector3?,
 	stick: Vector2,
 	blocking: boolean,
@@ -150,7 +166,7 @@ local function controlsHint(): string
 	elseif string.find(last.Name, "Gamepad") then
 		return "Hold RT and point the right stick to swing. X thrusts, B dodges, L3 sprints. LT blocks."
 	end
-	return "Hold left mouse and move the mouse to swing. Double click: thrust. Ctrl: dodge. Shift: sprint. Right mouse or F blocks."
+	return "Hold left mouse and drag to cut that way. Double click: thrust. Ctrl: dodge. Shift: sprint. Right mouse or F blocks."
 end
 
 -- ===== Body diagram (limb health) =====
@@ -397,6 +413,42 @@ local function aimDir(yaw: number, pitch: number): Vector3
 	return (CFrame.Angles(0, -yaw, 0) * CFrame.Angles(pitch, 0, 0)).LookVector
 end
 
+-- One frame of swing drag (`d` in pixels, X right, Y down). A quick drag after a rest starts a stroke: the aim
+-- jumps to the wind-up on the opposite side, and the drag made meanwhile is applied once the weapon is there.
+local function drag(s: Session, d: Vector2, sens: number, dt: number)
+	local now = os.clock()
+	if not s.swingHeld then
+		s.swingHeld = true
+		s.idle = STROKE_REST
+		s.windUntil = 0
+	end
+	local speed = d.Magnitude / math.max(dt, 1e-3)
+	if speed < STROKE_IDLE then
+		s.idle += dt
+	elseif s.idle >= STROKE_REST and speed >= STROKE_START then
+		local dir = d.Unit
+		s.idle = 0
+		s.yaw = -dir.X * WIND_YAW
+		s.pitch = GUARD_PITCH * (1 - math.abs(dir.Y)) + dir.Y * (if dir.Y > 0 then WIND_HIGH else WIND_LOW)
+		s.windUntil = now + STROKE_WINDUP
+		s.windBuffer = Vector2.zero
+	elseif speed >= STROKE_START then
+		s.idle = 0
+	end
+	if now < s.windUntil then
+		s.windBuffer += d
+		return
+	end
+	local gain = if s.windUntil > 0 then STROKE_GAIN else 1
+	d = (d + s.windBuffer) * gain
+	s.windBuffer = Vector2.zero
+	if s.idle >= STROKE_REST * 3 then
+		s.windUntil = 0 -- a long rest ends the stroke: back to fine aim
+	end
+	s.yaw += d.X * sens
+	s.pitch -= d.Y * sens
+end
+
 local function setTarget(s: Session, joint: string, rot: CFrame)
 	local t = s.targets[joint]
 	if t then
@@ -506,12 +558,20 @@ local function update(s: Session, dt: number)
 		s.swingMouse = false
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
+	-- Studio-only test hook: the workspace attribute PD_DebugStroke (Vector2, screen direction: X right, Y down)
+	-- makes a fast drag that way for half a second, every 1.6 seconds.
+	local debugStroke = if RunService:IsStudio() then workspace:GetAttribute("PD_DebugStroke") else nil
 	if s.swingMouse then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
-		local d = UserInputService:GetMouseDelta()
-		s.yaw += d.X * MOUSE_SENS
-		s.pitch -= d.Y * MOUSE_SENS
+		drag(s, UserInputService:GetMouseDelta(), MOUSE_SENS, dt)
+	elseif s.swingTouch then
+		drag(s, s.touchDelta, TOUCH_SENS, dt)
+	elseif typeof(debugStroke) == "Vector2" and debugStroke.Magnitude > 0 and os.clock() % 1.6 < 0.5 then
+		drag(s, debugStroke.Unit * 1500 * dt, MOUSE_SENS, dt)
+	else
+		s.swingHeld = false
 	end
+	s.touchDelta = Vector2.zero
 	if s.swingPad then
 		local a = 1 - math.exp(-STICK_RATE * dt)
 		s.yaw += (s.stick.X * YAW_LIMIT - s.yaw) * a
@@ -535,7 +595,7 @@ local function update(s: Session, dt: number)
 		local there = os.clock() % 2.4 < 1.2
 		s.humanoid:Move(basis:VectorToWorldSpace(if there then debugWalk else -debugWalk))
 	end
-	local swinging = s.swingMouse or s.swingPad or s.swingTouch ~= nil or debugAim ~= nil
+	local swinging = s.swingMouse or s.swingPad or s.swingTouch ~= nil or debugAim ~= nil or s.swingHeld
 	if not swinging and not s.blocking then
 		local a = 1 - math.exp(-RETURN_RATE * dt)
 		s.yaw += (GUARD_YAW - s.yaw) * a
@@ -607,7 +667,7 @@ local function update(s: Session, dt: number)
 		)
 		local aimWorld = basis:VectorToWorldSpace(aimDir(yaw, pitch))
 		local tipPos = centre + aimWorld * (HAND_DISTANCE + s.bladeLength)
-		local handPos = DuelPose.handPoint(basis, s.shoulderRest, tipPos, s.bladeLength)
+		local handPos = DuelPose.handPoint(basis, s.shoulderRest, tipPos, s.bladeLength, pitch)
 		if reach then
 			-- Thrust: hand and tip move together along the aim, so the blade drives in point first.
 			tipPos += aimWorld * reach
@@ -806,6 +866,11 @@ local function start()
 		swingMouse = false,
 		swingPad = false,
 		swingTouch = nil,
+		touchDelta = Vector2.zero,
+		swingHeld = false,
+		idle = 1,
+		windUntil = 0,
+		windBuffer = Vector2.zero,
 		touchLast = nil,
 		stick = Vector2.zero,
 		blocking = false,
@@ -925,8 +990,7 @@ local function start()
 			if touch == s.swingTouch and s.touchLast then
 				local d = touch.Position - s.touchLast
 				s.touchLast = touch.Position
-				s.yaw += d.X * TOUCH_SENS
-				s.pitch -= d.Y * TOUCH_SENS
+				s.touchDelta += Vector2.new(d.X, d.Y)
 			end
 		end)
 	)

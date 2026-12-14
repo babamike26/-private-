@@ -365,10 +365,21 @@ local function poseLeg(p: Pose, foot: Foot, basis: CFrame)
 end
 
 -- ===== Hands =====
+local HAND_LIFT = 2.3 -- studs the hands rise for an overhead aim
+local HAND_LIFT_FROM, HAND_LIFT_FULL = math.rad(30), math.rad(90) -- aim pitch where the rise starts and is complete
 -- Where the weapon hand goes for a tip at `tipPos` (world). `shoulderRest` is the weapon shoulder in root space,
--- `bladeLength` the distance from the grip to the tip.
-function DuelPose.handPoint(basis: CFrame, shoulderRest: Vector3, tipPos: Vector3, bladeLength: number): Vector3
-	local centre = basis:PointToWorldSpace(Vector3.new(HANDS_CENTRE.X, shoulderRest.Y + HANDS_CENTRE.Y, HANDS_CENTRE.Z))
+-- `bladeLength` the distance from the grip to the tip. `pitch` (optional, the aim's pitch) raises the hands for a
+-- high aim: at a full overhead wind-up they are above the head.
+function DuelPose.handPoint(
+	basis: CFrame,
+	shoulderRest: Vector3,
+	tipPos: Vector3,
+	bladeLength: number,
+	pitch: number?
+): Vector3
+	local lift = HAND_LIFT * math.clamp(((pitch or 0) - HAND_LIFT_FROM) / (HAND_LIFT_FULL - HAND_LIFT_FROM), 0, 1)
+	local centre =
+		basis:PointToWorldSpace(Vector3.new(HANDS_CENTRE.X, shoulderRest.Y + HANDS_CENTRE.Y + lift, HANDS_CENTRE.Z))
 	return tipPos - unit(tipPos - centre, basis.LookVector) * bladeLength
 end
 
