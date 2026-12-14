@@ -318,6 +318,28 @@ function Ragdoll.SetJointMult(character: Model, key: string, mult: number)
 	end
 end
 
+-- Severs a joint: its socket and muscle are removed, so the limb below it falls off under physics. The joint's
+-- Motor6D / AnimationConstraint stays disabled until Teardown, which puts the limb back.
+function Ragdoll.Sever(character: Model, key: string)
+	local s = saved[character]
+	if not s then
+		return
+	end
+	for align in pairs(table.clone(s.aligns)) do
+		if s.alignKey[align] == key then
+			local part1 = align.Parent
+			local name = string.sub(align.Name, #"PD_Align_" + 1)
+			local socket = part1 and part1:FindFirstChild("PD_Socket_" .. name)
+			if socket then
+				socket:Destroy()
+			end
+			s.aligns[align] = nil
+			s.alignKey[align] = nil
+			align:Destroy()
+		end
+	end
+end
+
 -- Limp: the body falls over as a full ragdoll (knockdown and knockout). The client sets PlatformStand
 -- (it owns its character's Humanoid); the server also sets it so the state survives a slow client.
 function Ragdoll.SetLimp(character: Model, limp: boolean)

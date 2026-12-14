@@ -27,6 +27,8 @@
 -- Every limb joint also has its own health (injure): a hurt joint's muscle weakens, a broken one hangs limp.
 -- Hurt or broken legs slow the fighter; an injured weapon arm swings weaker. The gladius is Sharp (wears joints
 -- down fast, less knockback); the mace is Blunt (more knockback, a heavy hit breaks a joint outright).
+-- A Sharp hit on an already broken joint severs the limb there (it falls off; no blood). A severed weapon arm
+-- drops the weapon for the rest of the duel. Teardown puts limbs back after the duel.
 -- Big hits stagger (weak muscles) or knock down (limp ragdoll). A blade that touches the other weapon first
 -- is parried. The edge speed is measured from the server's own view of the edge's position, capped at
 -- MAX_SPEED, and the edge must be within the weapon's reach of its owner, so a client cannot fake a hit.
@@ -87,14 +89,33 @@ local PARRY_HARD_SPEED = 55
 -- it lands on (upper arm = shoulder, lower arm = elbow, hand = wrist; the same for hip, knee and ankle).
 local JOINT_HP = 100
 local HURT_AT = 60 -- joint health at or below this: "hurt"
-local STAGE_MUSCLE = { [0] = 1, [1] = 0.45, [2] = 0.04 } -- muscle multiplier: healthy, hurt, broken
-local STAGE_ARM = { [0] = 1, [1] = 0.75, [2] = 0.4 } -- weapon arm: grip strength per stage
-local STAGE_LEG = { [0] = 1, [1] = 0.75, [2] = 0.45 } -- each leg: walk speed per stage
+-- Stages: 0 healthy, 1 hurt, 2 broken, 3 severed (only Sharp weapons sever, see DAMAGE_TYPES.Sever).
+local STAGE_MUSCLE = { [0] = 1, [1] = 0.45, [2] = 0.04, [3] = 0 } -- muscle multiplier
+local STAGE_ARM = { [0] = 1, [1] = 0.75, [2] = 0.4, [3] = 0 } -- weapon arm: grip strength per stage
+local STAGE_LEG = { [0] = 1, [1] = 0.75, [2] = 0.45, [3] = 0.25 } -- each leg: walk speed per stage
+-- The joints below each joint: severing one takes these off with it (and the parts listed in SEVER_PARTS).
+local BELOW: { [string]: { string } } = {
+	Shoulder = { "Elbow", "Wrist" },
+	Elbow = { "Wrist" },
+	Wrist = {},
+	Hip = { "Knee", "Ankle" },
+	Knee = { "Ankle" },
+	Ankle = {},
+}
+local SEVER_PARTS: { [string]: { string } } = {
+	Shoulder = { "UpperArm", "LowerArm", "Hand", " Arm" },
+	Elbow = { "LowerArm", "Hand" },
+	Wrist = { "Hand" },
+	Hip = { "UpperLeg", "LowerLeg", "Foot", " Leg" },
+	Knee = { "LowerLeg", "Foot" },
+	Ankle = { "Foot" },
+}
 -- Damage types. Joint = share of the hit (before the body-zone multiplier) that goes into the joint.
 -- Knockback scales the shove. A single Blunt hit of Fracture or more (before zones) breaks the joint outright.
-local DAMAGE_TYPES: { [string]: { Joint: number, Knockback: number, Fracture: number? } } = {
-	Sharp = { Joint = 0.9, Knockback = 0.7, Fracture = nil },
-	Blunt = { Joint = 0.6, Knockback = 1.3, Fracture = 40 },
+-- Sever: a hit of this much or more (before zones) on an already broken joint cuts the limb off there.
+local DAMAGE_TYPES: { [string]: { Joint: number, Knockback: number, Fracture: number?, Sever: number? } } = {
+	Sharp = { Joint = 0.9, Knockback = 0.7, Fracture = nil, Sever = 22 },
+	Blunt = { Joint = 0.6, Knockback = 1.3, Fracture = 40, Sever = nil },
 }
 local LIMB_JOINTS = {
 	"LeftShoulder",
@@ -374,7 +395,12 @@ local function release(f: Fighter)
 	end
 	pcall(Weapons.Unequip, f.Character, f.Rig)
 	f.Rig = nil
-	pcall(Ragdoll.Teardown, f.Character)
+	pcall(Ragdoll.Teardown, f.Character) -- re-enables the joints, which also puts severed limbs back
+	for _, d in ipairs(f.Character:GetChildren()) do
+		if d:IsA("BasePart") and d:GetAttribute("PD_Severed") then
+			d:SetAttribute("PD_Severed", nil)
+		end
+	end
 	if f.Player then
 		clearAttributes(f.Player)
 	end
@@ -450,29 +476,82 @@ local function worstStage(f: Fighter, keys: { string }): number
 	return worst
 end
 
+local function isWeaponArm(key: string): boolean
+	return string.find(key, "^Right") ~= nil
+		and (
+			string.find(key, "Shoulder") ~= nil
+			or string.find(key, "Elbow") ~= nil
+			or string.find(key, "Wrist") ~= nil
+		)
+end
+
+-- Cuts a limb off at a joint: the joint and every joint below it become severed (stage 3), the limb parts are
+-- marked PD_Severed (hits on them no longer count), and a severed weapon arm drops the weapon for the duel.
+local function sever(victim: Fighter, key: string)
+	local side, joint = string.match(key, "^(%u%l+)(%u%l+)$")
+	if not side or not joint then
+		return
+	end
+	Ragdoll.Sever(victim.Character, key)
+	victim.JointStage[key] = 3
+	victim.JointHp[key] = 0
+	for _, below in ipairs(BELOW[joint] or {}) do
+		victim.JointStage[side .. below] = 3
+		victim.JointHp[side .. below] = 0
+	end
+	for _, d in ipairs(victim.Character:GetChildren()) do
+		if d:IsA("BasePart") and string.find(d.Name, side, 1, true) then
+			for _, suffix in ipairs(SEVER_PARTS[joint] or {}) do
+				if string.sub(d.Name, -#suffix) == suffix then
+					d:SetAttribute("PD_Severed", true)
+				end
+			end
+		end
+	end
+	local rig = victim.Rig
+	if rig and isWeaponArm(key) then
+		Weapons.Drop(rig)
+		victim.WeaponBackAt = math.huge -- never regripped this duel
+	end
+end
+
 -- Damages one joint. Returns a message ("Left knee broken!") when the joint gets worse, else nil.
-local function injure(victim: Fighter, key: string, amount: number, fracture: boolean): string?
-	local hp = math.max(0, (victim.JointHp[key] or JOINT_HP) - amount)
-	if fracture then
+-- kind decides fractures (Blunt) and severing (Sharp hits on a joint that is already broken).
+local function injure(
+	victim: Fighter,
+	key: string,
+	base: number,
+	kind: { Joint: number, Knockback: number, Fracture: number?, Sever: number? }
+): string?
+	local old = victim.JointStage[key] or 0
+	if old >= 3 then
+		return nil
+	end
+	if old == 2 and kind.Sever and base >= kind.Sever then
+		sever(victim, key)
+		local _, joint = string.match(key, "^(%u%l+)(%u%l+)$")
+		local limb = if joint == "Wrist" then "hand" elseif joint == "Ankle" then "foot" else nil
+		if limb then
+			return string.gsub(jointLabel(key), "%l+$", limb) .. " severed!"
+		end
+		local part = if joint == "Shoulder" or joint == "Elbow" then "arm" else "leg"
+		return (string.match(key, "^%u%l+") or "") .. " " .. part .. " severed!"
+	end
+	local hp = math.max(0, (victim.JointHp[key] or JOINT_HP) - base * kind.Joint)
+	if kind.Fracture and base >= kind.Fracture then
 		hp = 0
 	end
 	victim.JointHp[key] = hp
 	local stage = if hp <= 0 then 2 elseif hp <= HURT_AT then 1 else 0
-	local old = victim.JointStage[key] or 0
 	if stage <= old then
 		return nil
 	end
 	victim.JointStage[key] = stage
 	Ragdoll.SetJointMult(victim.Character, key, STAGE_MUSCLE[stage])
-	if
-		string.find(key, "^Right")
-		and (string.find(key, "Shoulder") or string.find(key, "Elbow") or string.find(key, "Wrist"))
-	then
-		local rig = victim.Rig
-		if rig then
-			local arm = worstStage(victim, { "RightShoulder", "RightElbow", "RightWrist" })
-			Weapons.SetArmStrength(rig, STAGE_ARM[arm])
-		end
+	local rig = victim.Rig
+	if rig and isWeaponArm(key) then
+		local arm = worstStage(victim, { "RightShoulder", "RightElbow", "RightWrist" })
+		Weapons.SetArmStrength(rig, STAGE_ARM[arm])
 	end
 	return jointLabel(key) .. (if stage == 2 then " broken!" else " hurt")
 end
@@ -561,8 +640,7 @@ local function applyHit(
 	-- Joint injury (players and bots; the training post has no joints)
 	local key = if victim.IsDummy then nil else jointOf(part)
 	if key then
-		local fracture = kind.Fracture ~= nil and base >= kind.Fracture
-		local message = injure(victim, key, base * kind.Joint, fracture)
+		local message = injure(victim, key, base, kind)
 		if message then
 			for _, f in ipairs({ attacker, victim }) do
 				if f.Player then
@@ -627,7 +705,7 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 	local best: string? = nil
 	local bestPart: BasePart? = nil
 	for _, part in ipairs(touched) do
-		local zone = zoneOf(part)
+		local zone = if part:GetAttribute("PD_Severed") then nil else zoneOf(part)
 		if zone == "Guard" then
 			best = "Guard"
 			break
