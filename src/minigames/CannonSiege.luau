@@ -1,13 +1,15 @@
 --!strict
 -- CannonSiege (ModuleScript in ServerStorage > MiniGames)
--- The arena floods and a big square stone tower stands in the middle (three decks, ladders between them,
--- room for 20). Eight cannons on pedestals around the arena fire at will at the tower, each on its own timer,
+-- The arena floods and a big square stone tower stands in the middle (60 x 60 studs, four decks, ladders
+-- between them, room for 20+). Eight cannons on pedestals around the arena fire at will at the tower, each on its own timer,
 -- faster and faster as the round goes on. A cannonball hit blasts the stones around it loose (real physics
--- pieces, pushed by the blast) and whatever stood on top of them collapses too. Fall into the water and you're
--- out. Last player standing wins; at the time limit everyone still on the tower wins.
--- The tower is built anchored; stones are unanchored only when they're hit (or lose their support), so the
--- physics load stays small until the tower actually breaks. Everything is built by this script and removed
--- after the round. The water is this script's own part (the map's flood system is not touched).
+-- pieces, pushed by the blast). Fall into the water and you're out. Last player standing wins; at the time
+-- limit everyone still on the tower wins.
+-- How it breaks: every stone is a physics part welded to the stones it touches, and the whole tower stands on
+-- an anchored footing. A hit cuts every weld of the stones in the blast, so chunks get blasted out; any part
+-- of the tower that is no longer joined to the footing through some chain of welds falls under its own
+-- weight, so walls, decks and whole corners can cave in. Everything is built by this script and removed after
+-- the round. The water is this script's own part (the map's flood system is not touched).
 
 local Debris = game:GetService("Debris")
 local RunService = game:GetService("RunService")
@@ -33,12 +35,12 @@ local WATER_R = 218
 
 -- tower (square, centred on the arena)
 local CELL = 6 -- floor tile size; walls are built in CELL-wide blocks
-local CELLS = 8 -- tiles per side (48 x 48 studs)
+local CELLS = 10 -- tiles per side (60 x 60 studs)
 local HALF = CELL * CELLS / 2
-local DECKS = { 30, 42, 54 } -- deck tops
+local DECKS = { 30, 44, 58, 72 } -- deck tops
 local DECK_T = 2
 local WALL_T = 1.5
-local WALL_ROW = 5 -- wall block height
+local WALL_ROW = 6 -- wall block height
 local WINDOW_ROW = 2 -- on decks 1 and 2, the second wall row has windows (every other block left out)
 
 -- cannons
@@ -48,9 +50,9 @@ local PEDESTAL_TOP = 34
 local BALL_SPEED = 150
 local BALL_GRAVITY = 40
 local BALL_SIZE = 2.5
-local BLAST_R = 9 -- stones within this of a hit break loose
+local BLAST_R = 9 -- stones within this of a hit are blasted loose (all their welds are cut)
 local BLAST_PRESSURE = 120000
-local COLLAPSE_DELAY = 0.35 -- stones above a broken spot let go this long after
+local JOIN_GAP = 0.3 -- stones this close are welded together when the tower is built
 
 local STONE = Color3.fromRGB(176, 160, 132)
 local STONE_DARK = Color3.fromRGB(140, 124, 98)
@@ -75,14 +77,7 @@ local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, c
 	return p
 end
 
-type Stone = { part: BasePart, key: string, loose: boolean }
-
--- the tower's stones, by column (stones above a broken one in the same column fall too)
-local function columnKey(pos: Vector3): string
-	local i = math.clamp(math.floor((pos.X + HALF) / CELL), 0, CELLS - 1)
-	local j = math.clamp(math.floor((pos.Z + HALF) / CELL), 0, CELLS - 1)
-	return i .. "," .. j
-end
+type Stone = { part: BasePart, welds: { WeldConstraint }, loose: boolean }
 
 local function buildTower(parent: Instance): ({ Stone }, { Vector3 })
 	local model = Instance.new("Model")
@@ -92,7 +87,7 @@ local function buildTower(parent: Instance): ({ Stone }, { Vector3 })
 	local spots: { Vector3 } = {} -- where players start
 	local function stone(name: string, size: Vector3, pos: Vector3, color: Color3, mat: Enum.Material): Part
 		local p = part(model, name, size, CFrame.new(pos), color, mat)
-		table.insert(stones, { part = p, key = columnKey(pos), loose = false })
+		table.insert(stones, { part = p, welds = {}, loose = false })
 		return p
 	end
 	local function wallRing(y0: number, rows: number, windows: boolean, rowH: number?)
@@ -151,7 +146,7 @@ local function buildTower(parent: Instance): ({ Stone }, { Vector3 })
 			ladder.Color = WOOD
 			ladder.Material = Enum.Material.Wood
 			ladder.Parent = model
-			table.insert(stones, { part = ladder, key = columnKey(ladder.Position), loose = false })
+			table.insert(stones, { part = ladder, welds = {}, loose = false })
 		else
 			-- battlements: every other block on the top edge
 			for k = 0, CELLS - 1, 2 do
@@ -181,6 +176,39 @@ local function buildTower(parent: Instance): ({ Stone }, { Vector3 })
 				table.remove(spots, i)
 			end
 		end
+	end
+	-- the footing: an anchored slab under the tower that holds it all up
+	part(model, "Footing", Vector3.new(HALF * 2, 1, HALF * 2), CFrame.new(0, SAND_TOP - 0.5, 0), STONE_DARK, Enum.Material.Cobblestone)
+	-- weld every stone to every stone (or the footing) it touches, then let the stones go: the tower now stands
+	-- only because it is joined to the footing
+	local byPart: { [BasePart]: Stone } = {}
+	for _, st in ipairs(stones) do
+		byPart[st.part] = st
+	end
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { model }
+	local joined: { [BasePart]: { [BasePart]: boolean } } = {}
+	for _, st in ipairs(stones) do
+		local p = st.part
+		for _, q in ipairs(workspace:GetPartBoundsInBox(p.CFrame, p.Size + Vector3.one * JOIN_GAP, params)) do
+			if q ~= p and not (joined[q] and joined[q][p]) and not (joined[p] and joined[p][q]) then
+				local w = Instance.new("WeldConstraint")
+				w.Part0 = p
+				w.Part1 = q
+				w.Parent = p
+				joined[p] = joined[p] or {}
+				joined[p][q] = true
+				table.insert(st.welds, w)
+				local other = byPart[q]
+				if other then
+					table.insert(other.welds, w)
+				end
+			end
+		end
+	end
+	for _, st in ipairs(stones) do
+		st.part.Anchored = false
 	end
 	return stones, spots
 end
@@ -226,7 +254,6 @@ function CannonSiege.Run(ctx: any): { Player }
 
 	local stones, spots = buildTower(folder)
 	local cannons = buildCannons(folder)
-	local roundOver = false
 
 	-- the water
 	local water = part(folder, "FloodWater", Vector3.new(0.2, WATER_R * 2, WATER_R * 2), CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(40, 110, 150), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
@@ -259,35 +286,20 @@ function CannonSiege.Run(ctx: any): { Player }
 			return
 		end
 		st.loose = true
-		st.part.Anchored = false
-	end
-
-	local function collapseAbove(key: string, y: number)
-		task.delay(COLLAPSE_DELAY, function()
-			if roundOver then
-				return
-			end
-			for _, st in ipairs(stones) do
-				if not st.loose and st.key == key and st.part.Parent and st.part.Position.Y > y then
-					loosen(st)
-				end
-			end
-		end)
+		for _, w in ipairs(st.welds) do
+			w:Destroy()
+		end
+		table.clear(st.welds)
 	end
 
 	local function blast(at: Vector3)
-		local broken: { [string]: number } = {}
+		-- cut the stones in the blast free; anything no longer joined to the footing falls by itself
 		for _, st in ipairs(stones) do
 			if not st.loose and st.part.Parent and (st.part.Position - at).Magnitude < BLAST_R then
 				loosen(st)
-				local y = broken[st.key]
-				broken[st.key] = if y then math.min(y, st.part.Position.Y) else st.part.Position.Y
 			end
 		end
-		for key, y in pairs(broken) do
-			collapseAbove(key, y)
-		end
-		-- a real explosion pushes the loose stones (and anyone standing there) outwards; it hurts nobody
+		-- a real explosion throws the loose stones (and anyone standing there) outwards; it hurts nobody
 		local e = Instance.new("Explosion")
 		e.Position = at
 		e.BlastRadius = BLAST_R
@@ -421,7 +433,6 @@ function CannonSiege.Run(ctx: any): { Player }
 	if not ok then
 		warn("Cannon Siege error: " .. tostring(err))
 	end
-	roundOver = true
 
 	-- after everyone has been moved out: drain the water, clear the tower, cannons and rubble
 	task.delay(0.5, function()
