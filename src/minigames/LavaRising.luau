@@ -9,8 +9,8 @@
 -- Touch the lava and you burn. Last one standing wins (if the collapse takes everyone, the last to fall win).
 -- The tower stands on a stone pedestal built at the start of the round, so it doesn't look like it floats.
 -- The climbing ladders only go up to the 3rd floor; above that it's the stairs or the outside ramp.
--- Lightning: press E (or the on-screen button) to call a bolt down on the nearest player in front of you and
--- knock them back (6 s cooldown). Client: LavaBoltClient. Remote: ReplicatedStorage.LavaBolt (this round only).
+-- Lightning: press E (or the on-screen button) to shoot a bolt from your hand at the nearest player in front of
+-- you and knock them back (6 s cooldown). Client: LavaBoltClient. Remote: ReplicatedStorage.LavaBolt (this round only).
 -- Uses ServerStorage.MiniGameAssets.SiegeTower and .LavaBarrier (built in their final, raised positions).
 
 local Debris = game:GetService("Debris")
@@ -211,16 +211,29 @@ local function trimLadders(tower)
 	end
 end
 
--- a jagged lightning bolt from the sky down to `to`, with a flash and a crack
-local function drawBolt(to: Vector3)
+-- where a bolt leaves the caster: the right hand (R15), the right arm (R6), or chest height
+local function handPosition(character: Model?, root: BasePart): Vector3
+	local hand = character and (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm"))
+	if hand and hand:IsA("BasePart") then
+		return if hand.Name == "Right Arm" then (hand.CFrame * CFrame.new(0, -0.9, 0)).Position else hand.Position
+	end
+	return root.Position + root.CFrame.RightVector * 1.5 + Vector3.new(0, 0.5, 0)
+end
+
+-- a jagged lightning bolt from `from` (the caster's hand) to `to`, with a flash and a crack where it lands
+local function drawBolt(from: Vector3, to: Vector3)
 	local folder = Instance.new("Model")
 	folder.Name = "LightningBolt"
-	local from = to + Vector3.new(math.random(-6, 6), 70, math.random(-6, 6))
+	local dir = to - from
+	local length = dir.Magnitude
+	local frame = CFrame.lookAt(from, to)
 	local points = { from }
-	local steps = 9
+	local steps = math.clamp(math.floor(length / 4), 4, 12)
+	local jag = math.clamp(length * 0.06, 0.6, 2.5) -- how far the zigzag wanders off the straight line
 	for i = 1, steps - 1 do
 		local p = from:Lerp(to, i / steps)
-		table.insert(points, p + Vector3.new(math.random(-30, 30) / 10, 0, math.random(-30, 30) / 10))
+		local side = frame.RightVector * (math.random() * 2 - 1) * jag + frame.UpVector * (math.random() * 2 - 1) * jag
+		table.insert(points, p + side)
 	end
 	table.insert(points, to)
 	for i = 1, #points - 1 do
@@ -708,11 +721,12 @@ function LavaRising.Run(ctx)
 				end
 			end
 		end
+		local hand = handPosition(player.Character, root)
 		if not target or not targetRoot then
-			drawBolt(root.Position + aim * 20) -- a miss still strikes the ground in front of you
+			drawBolt(hand, root.Position + aim * 20) -- a miss still shoots 20 studs ahead
 			return
 		end
-		drawBolt(targetRoot.Position)
+		drawBolt(hand, targetRoot.Position)
 		local away = Vector3.new(targetRoot.Position.X - root.Position.X, 0, targetRoot.Position.Z - root.Position.Z)
 		away = if away.Magnitude > 0.1 then away.Unit else aim
 		local push = away * BOLT_PUSH + Vector3.new(0, BOLT_LIFT, 0)
