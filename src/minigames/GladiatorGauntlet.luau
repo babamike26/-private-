@@ -1,7 +1,9 @@
 --!strict
 -- GladiatorGauntlet (ModuleScript in ServerStorage > MiniGames)
 -- A walled running track in a ring on the arena floor (open on top, so everyone in the stands can watch).
--- The track is 48 studs wide (room for 20 runners). Run three laps through four trap zones:
+-- The track is 48 studs wide (room for 20 runners). It climbs steadily all the way round (14 studs per lap) and
+-- drops off a ledge at the finish line, so nobody can run the course backwards: going back over the line means
+-- climbing a 14-stud cliff. Run three laps through four trap zones:
 --   Spike traps: floor pads glow red, then spikes shoot up.
 --   Swinging blades: pendulum blades swing across the track.
 --   Lava jumps: a strip of lava with stepping stones; touch the lava and you're sent back to the start of it.
@@ -33,6 +35,7 @@ local R_MID = (R_IN + R_OUT) / 2
 local WALL_H = 12 -- too high to jump onto, even from a stepping stone
 local WALL_T = 1.5
 local WALL_SEGMENTS = 96
+local RISE = 14 -- the track climbs this much over one lap, then drops back down at the finish line
 
 -- zones
 local SPIKE_FROM, SPIKE_TO = 28, 58
@@ -123,6 +126,11 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	if old then
 		old:Destroy()
 	end
+	-- the height of the track surface at an angle: it climbs all the way round
+	local function H(deg: number): number
+		return floorY + RISE * ((deg % 360) / 360)
+	end
+
 	local folder = Instance.new("Folder")
 	folder.Name = "GladiatorGauntlet"
 	folder.Parent = arenas
@@ -139,27 +147,33 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	remote:SetAttribute("Lives", LIVES)
 	remote.Parent = ReplicatedStorage
 
-	-- ===== the track: walls on both sides, open on top =====
+	-- ===== the track: a climbing floor, walls on both sides, open on top =====
 	for i = 0, WALL_SEGMENTS - 1 do
 		local deg = (i + 0.5) * 360 / WALL_SEGMENTS
+		local top = H(deg)
+		-- the floor: a solid block from the arena floor up to the track surface (small steps, too low to notice)
+		local slabH = math.max(0.2, top - floorY)
+		local slabLen = 2 * R_OUT * math.sin(math.rad(180 / WALL_SEGMENTS)) + 0.6
+		part(folder, "Floor", Vector3.new(slabLen, slabH, R_OUT - R_IN + 0.4), trackCF(deg, R_MID, top - slabH / 2) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(205, 180, 140), Enum.Material.Sand)
+		local wallH = top - floorY + WALL_H
 		for _, r in ipairs({ R_IN - WALL_T / 2, R_OUT + WALL_T / 2 }) do
 			local len = 2 * r * math.sin(math.rad(180 / WALL_SEGMENTS)) + 0.6
-			part(folder, "Wall", Vector3.new(len, WALL_H, WALL_T), trackCF(deg, r, floorY + WALL_H / 2) * CFrame.Angles(0, math.rad(90), 0), if i % 2 == 0 then STONE else STONE_DARK, Enum.Material.Cobblestone)
+			part(folder, "Wall", Vector3.new(len, wallH, WALL_T), trackCF(deg, r, floorY + wallH / 2) * CFrame.Angles(0, math.rad(90), 0), if i % 2 == 0 then STONE else STONE_DARK, Enum.Material.Cobblestone)
 		end
 		-- a cap stone on top of every other segment of the outer wall, for looks
 		if i % 2 == 0 then
-			local cap = part(folder, "Cap", Vector3.new(2.5, 1, 2.5), CFrame.new(at(deg, R_OUT + WALL_T / 2, floorY + WALL_H + 0.5)), STONE_DARK, Enum.Material.Cobblestone)
+			local cap = part(folder, "Cap", Vector3.new(2.5, 1, 2.5), CFrame.new(at(deg, R_OUT + WALL_T / 2, top + WALL_H + 0.5)), STONE_DARK, Enum.Material.Cobblestone)
 			cap.CanCollide = false
 		end
 	end
 	-- start / finish line and an arch over it
-	local line = part(folder, "FinishLine", Vector3.new(R_OUT - R_IN, 0.2, 2), trackCF(0, R_MID, floorY + 0.1), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
+	local line = part(folder, "FinishLine", Vector3.new(R_OUT - R_IN, 0.2, 2), trackCF(0, R_MID, H(0) + 0.1), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
 	line.CanCollide = false
 	line.CanQuery = false
 	for _, r in ipairs({ R_IN + 1, R_OUT - 1 }) do
-		part(folder, "ArchPost", Vector3.new(2, 16, 2), CFrame.new(at(0, r, floorY + 8)), STONE, Enum.Material.Marble)
+		part(folder, "ArchPost", Vector3.new(2, 22, 2), CFrame.new(at(0, r, floorY + 11)), STONE, Enum.Material.Marble)
 	end
-	local banner = part(folder, "Banner", Vector3.new(R_OUT - R_IN, 3, 0.6), trackCF(0, R_MID, floorY + 15), Color3.fromRGB(170, 30, 30), Enum.Material.Fabric)
+	local banner = part(folder, "Banner", Vector3.new(R_OUT - R_IN, 3, 0.6), trackCF(0, R_MID, floorY + 21), Color3.fromRGB(170, 30, 30), Enum.Material.Fabric)
 	banner.CanCollide = false
 
 	-- ===== spike traps =====
@@ -173,7 +187,7 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 			for col = 0, SPIKE_COLS - 1 do
 				local r = R_IN + (col + 0.5) * width
 				local size = Vector3.new(width - 0.6, 0.4, arcLen - 0.6)
-				local cf = trackCF(deg, r, floorY + 0.2)
+				local cf = trackCF(deg, r, H(deg) + 0.2)
 				local pad = part(folder, "SpikePad", size, cf, IRON, Enum.Material.DiamondPlate)
 				pad.CanCollide = false
 				local spikes: { BasePart } = {}
@@ -196,9 +210,10 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	local blades: { Blade } = {}
 	for i, deg in ipairs(BLADE_ANGLES) do
 		-- a beam across the track holds the pivot
-		part(folder, "BladeBeam", Vector3.new(R_OUT - R_IN + 4, 1.5, 1.5), trackCF(deg, R_MID, floorY + BLADE_PIVOT_H + 0.75), WOOD, Enum.Material.Wood)
+		part(folder, "BladeBeam", Vector3.new(R_OUT - R_IN + 4, 1.5, 1.5), trackCF(deg, R_MID, H(deg) + BLADE_PIVOT_H + 0.75), WOOD, Enum.Material.Wood)
+		local postH = H(deg) - floorY + BLADE_PIVOT_H + 1.5
 		for _, r in ipairs({ R_IN - 1, R_OUT + 1 }) do
-			part(folder, "BladePost", Vector3.new(1.5, BLADE_PIVOT_H + 1.5, 1.5), CFrame.new(at(deg, r, floorY + (BLADE_PIVOT_H + 1.5) / 2)), WOOD, Enum.Material.Wood)
+			part(folder, "BladePost", Vector3.new(1.5, postH, 1.5), CFrame.new(at(deg, r, floorY + postH / 2)), WOOD, Enum.Material.Wood)
 		end
 		local arm = part(folder, "BladeArm", Vector3.new(0.6, BLADE_ARM, 0.6), CFrame.new(), IRON, Enum.Material.Metal)
 		arm.CanCollide = false
@@ -216,7 +231,7 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		for k = 0, steps - 1 do
 			local deg = LAVA_FROM + (k + 0.5) * (LAVA_TO - LAVA_FROM) / steps
 			local arcLen = math.rad((LAVA_TO - LAVA_FROM) / steps) * (R_OUT + 1) + 0.4
-			local lava = part(folder, "Lava", Vector3.new(R_OUT - R_IN, 0.6, arcLen), trackCF(deg, R_MID, floorY + 0.3), LAVA, Enum.Material.Neon)
+			local lava = part(folder, "Lava", Vector3.new(R_OUT - R_IN, 0.6, arcLen), trackCF(deg, R_MID, H(deg) + 0.3), LAVA, Enum.Material.Neon)
 			lava.CanQuery = false
 			table.insert(lavaParts, lava)
 		end
@@ -231,7 +246,7 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 			local deg = LAVA_FROM + (k + 0.5) * (LAVA_TO - LAVA_FROM) / n
 			local wob = if k % 2 == 0 then -3 else 3
 			for _, r in ipairs({ 68 + wob, 84 - wob, 100 + wob }) do
-				part(folder, "SteppingStone", Vector3.new(3, 6, 6), CFrame.new(at(deg, r, floorY + 1.5)) * CFrame.Angles(0, 0, math.rad(90)), STONE_DARK, Enum.Material.Basalt, Enum.PartType.Cylinder)
+				part(folder, "SteppingStone", Vector3.new(3, 6, 6), CFrame.new(at(deg, r, H(deg) + 1.5)) * CFrame.Angles(0, 0, math.rad(90)), STONE_DARK, Enum.Material.Basalt, Enum.PartType.Cylinder)
 			end
 		end
 	end
@@ -242,7 +257,7 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	local function spawnBoulder()
 		local lanes = { R_IN + 6, R_IN + 18, R_MID, R_OUT - 18, R_OUT - 6 }
 		local r = lanes[math.random(1, #lanes)]
-		local b = part(fx, "Boulder", Vector3.one * BOULDER_SIZE, CFrame.new(at(BOULDER_FROM, r, floorY + BOULDER_SIZE / 2)), Color3.fromRGB(120, 108, 96), Enum.Material.Slate, Enum.PartType.Ball)
+		local b = part(fx, "Boulder", Vector3.one * BOULDER_SIZE, CFrame.new(at(BOULDER_FROM, r, H(BOULDER_FROM) + BOULDER_SIZE / 2)), Color3.fromRGB(120, 108, 96), Enum.Material.Slate, Enum.PartType.Ball)
 		b.CanCollide = false
 		b.CanQuery = false
 		table.insert(boulders, { part = b, deg = BOULDER_FROM, r = r, spin = 0 })
@@ -261,7 +276,7 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		local col = (i - 1) % 5
 		local deg = 2 + row * 2.2
 		local r = R_IN + 6 + col * (R_OUT - R_IN - 12) / 4
-		ctx.Teleport(player, trackCF(deg, r, floorY + 3.5))
+		ctx.Teleport(player, trackCF(deg, r, H(deg) + 3.5))
 		progress[player] = deg
 		lastDeg[player] = deg
 		hits[player] = 0
@@ -370,7 +385,7 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		-- blades
 		for _, b in ipairs(blades) do
 			local theta = math.sin(clock * 2 * math.pi / BLADE_PERIOD + b.phase) * BLADE_SWING
-			local pivot = at(b.deg, R_MID, floorY + BLADE_PIVOT_H)
+			local pivot = at(b.deg, R_MID, H(b.deg) + BLADE_PIVOT_H)
 			local out = radial(b.deg)
 			local down = (out * math.sin(theta) - Vector3.yAxis * math.cos(theta)).Unit
 			local tan = tangent(b.deg)
@@ -411,7 +426,7 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 				bo.part:Destroy()
 				table.remove(boulders, i)
 			else
-				local pos = at(bo.deg, bo.r, floorY + BOULDER_SIZE / 2)
+				local pos = at(bo.deg, bo.r, H(bo.deg) + BOULDER_SIZE / 2)
 				bo.part.CFrame = CFrame.lookAt(pos, pos - tangent(bo.deg)) * CFrame.Angles(-bo.spin, 0, 0)
 				if running then
 					for _, player in ipairs(alive) do
@@ -430,9 +445,9 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 				if root then
 					local p = root.Position
 					local r = Vector3.new(p.X, 0, p.Z).Magnitude
-					if r > R_IN and r < R_OUT and inArc(angleOf(p), LAVA_FROM, LAVA_TO) and p.Y < floorY + 4.4 then
+					if r > R_IN and r < R_OUT and inArc(angleOf(p), LAVA_FROM, LAVA_TO) and p.Y < H(angleOf(p)) + 4.4 then
 						flash(p, LAVA)
-						hit(player, Vector3.zero, "lava", trackCF(LAVA_FROM - 4, math.clamp(r, R_IN + 3, R_OUT - 3), floorY + 3.5))
+						hit(player, Vector3.zero, "lava", trackCF(LAVA_FROM - 4, math.clamp(r, R_IN + 3, R_OUT - 3), H(LAVA_FROM - 4) + 3.5))
 					end
 				end
 			end
