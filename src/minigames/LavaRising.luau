@@ -10,7 +10,7 @@
 -- The tower stands on a stone pedestal built at the start of the round, so it doesn't look like it floats.
 -- The climbing ladders only go up to the 3rd floor; above that it's the stairs or the outside ramp.
 -- Lightning: press E (or the on-screen button) to shoot a bolt from your hand at the nearest player in front of
--- you and knock them back (6 s cooldown). Client: LavaBoltClient. Remote: ReplicatedStorage.LavaBolt (this round only).
+-- you and knock them back (1 s cooldown). Client: LavaBoltClient. Remote: ReplicatedStorage.LavaBolt (this round only).
 -- Uses ServerStorage.MiniGameAssets.SiegeTower and .LavaBarrier (built in their final, raised positions).
 
 local Debris = game:GetService("Debris")
@@ -36,7 +36,7 @@ local SPREAD_UP, SPREAD_SIDE = 0.35, 0.15 -- chance per half second that fire ju
 local MAX_FIRES = 70       -- at most this many Fire effects at once (performance)
 local CHAR = Color3.fromRGB(28, 20, 16)
 local FLOOR3_ABOVE_BOTTOM = 60 -- the 3rd floor deck is 60 studs above the bottom deck (58.2 vs -1.8)
-local BOLT_COOLDOWN = 6    -- seconds between a player's lightning bolts
+local BOLT_COOLDOWN = 1    -- seconds between a player's lightning bolts
 local BOLT_RANGE = 45      -- studs: how far away a bolt can strike
 local BOLT_CONE = 0.35     -- how far off to the side of where you look a target can be (dot product)
 local BOLT_PUSH = 70       -- knockback speed away from the caster
