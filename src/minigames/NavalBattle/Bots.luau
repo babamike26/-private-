@@ -34,6 +34,7 @@ local HOLD_FIRE = 20 -- bot gunners don't fire for this long after the battle st
 local FIRE_SLOWDOWN = 2 -- bot gunners wait this many times longer between shots (half the old rate)
 local STANDOFF = 110 -- bot helmsmen stop closing in at this distance and sail alongside (broadside) instead of ramming
 local AVOID = 60 -- an enemy this close and ahead: bot helmsmen turn away hard
+local PREFERRED_WEIGHT = 0.25 -- a gunner's own target ship counts as 4x closer than it is
 local STANDOFF_THROTTLE = 0.55 -- share of full speed while sailing alongside an enemy
 
 local SKIN = Color3.fromRGB(234, 184, 146)
@@ -345,25 +346,33 @@ function Bots.start(opts: Options): Handle
 	end
 
 	-- enemies a bot of crew `index` can aim at: ships, players and other bots
-	local function enemies(index: number): { { pos: Vector3, vel: Vector3, isShip: boolean } }
+	local function enemies(index: number): { { pos: Vector3, vel: Vector3, isShip: boolean, crew: number } }
 		local list = {}
 		for other, crew in ipairs(opts.crews) do
 			local ship = crew.ship
 			if other ~= index and not ship.sinking and not ship.sunk and ship.root.Parent then
 				table.insert(
 					list,
-					{ pos = ship.root.Position + Vector3.new(0, 1, 0), vel = Ship.velocity(ship), isShip = true }
+					{
+						pos = ship.root.Position + Vector3.new(0, 1, 0),
+						vel = Ship.velocity(ship),
+						isShip = true,
+						crew = other,
+					}
 				)
 			end
 		end
 		for _, t in ipairs(opts.playerTargets()) do
 			if t.crew ~= index and t.root.Parent then
-				table.insert(list, { pos = t.root.Position, vel = Vector3.zero, isShip = false })
+				table.insert(list, { pos = t.root.Position, vel = Vector3.zero, isShip = false, crew = t.crew })
 			end
 		end
 		for _, other in ipairs(bots) do
 			if other.alive and other.crew ~= index then
-				table.insert(list, { pos = other.torso.Position, vel = Vector3.zero, isShip = false })
+				table.insert(
+					list,
+					{ pos = other.torso.Position, vel = Vector3.zero, isShip = false, crew = other.crew }
+				)
 			end
 		end
 		return list
@@ -449,6 +458,15 @@ function Bots.start(opts: Options): Handle
 		outward = outward.Unit
 		local bestDir: Vector3? = nil
 		local bestScore = math.huge
+		-- spread fire: each gunner prefers its own enemy ship (by crew and gun number), so the 8 bot gunners
+		-- don't all pound the nearest ship. Out of arc or range, it takes whatever else it can hit.
+		local living: { number } = {}
+		for other, crew in ipairs(opts.crews) do
+			if other ~= bot.crew and not crew.ship.sinking and not crew.ship.sunk then
+				table.insert(living, other)
+			end
+		end
+		local preferred = if #living > 0 then living[(bot.crew + bot.gunIndex) % #living + 1] else 0
 		for _, e in ipairs(enemies(bot.crew)) do
 			local dist = (e.pos - from).Magnitude
 			if dist < CANNON_RANGE then
@@ -462,6 +480,9 @@ function Bots.start(opts: Options): Handle
 					if math.abs(yaw) <= Combat.ARC_YAW - math.rad(4) then
 						local dir = solve(from, aimAt, Combat.CANNON_SPEED, Combat.CANNON_GRAVITY)
 						local score = if e.isShip then dist * 0.7 else dist
+						if e.isShip and e.crew == preferred then
+							score *= PREFERRED_WEIGHT
+						end
 						if dir and score < bestScore then
 							bestDir, bestScore = dir, score
 						end
