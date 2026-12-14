@@ -4,7 +4,8 @@
 --
 -- Two-handed weapons (Jon, 2026-12-14, from a longsword reference sheet): a long hilt, the right hand under the
 -- guard and the left hand lower down by the pommel. The right hand is welded to the hilt; the left hand is
--- pulled to it ("PD_OffHandPull"). Pole weapons (spear, trident) and the flail were added later that day.
+-- pulled to it ("PD_OffHandPull"). Pole weapons (spear, trident), the flail, three Roman arms (gladius, sica, dolabra) and three silly ones
+-- (whip, tuna, frying pan) were added later that day.
 --
 -- Every weapon is built with its grip at the origin and the blade pointing along +Y.
 -- One part per weapon is the "Edge": the only part that deals damage. It carries the weapon's mass, so a heavy
@@ -28,7 +29,7 @@ export type Def = {
 	Weight: number, -- damage multiplier
 	Mass: number, -- physical mass of the Edge part
 	Reach: number, -- grip to tip, studs (used to validate hits)
-	DamageType: string, -- "Sharp" (cuts: wears joints down fast), "Blunt" (heavy knockback, can break a joint in one hit) or "Pierce" (weak cuts, strong thrusts)
+	DamageType: string, -- "Sharp" (cuts: wears joints down fast), "Blunt" (heavy knockback, can break a joint in one hit) "Pierce" (weak cuts, strong thrusts), "Lash" (the whip: stings) or "Slap" (little damage, big knockback)
 	OffGrip: number?, -- studs between the hands on the shaft (default OFF_GRIP); pole weapons hold wider
 }
 
@@ -55,6 +56,15 @@ Weapons.Pool = {
 	-- Flail: the spiked ball hangs from the handle on a chain (a rope constraint), so it whips round faster than
 	-- the hand moves, hits hard when timed, and is hard to parry with.
 	{ Id = "Flail", Name = "Flail", Weight = 1.2, Mass = 4, Reach = 4.8, DamageType = "Blunt" },
+	-- Roman arms: the legionary's short sword, the Thracian gladiator's curved blade, the legionary's pick-axe.
+	{ Id = "Gladius", Name = "Gladius", Weight = 0.9, Mass = 2.5, Reach = 3.4, DamageType = "Sharp", OffGrip = 0.5 },
+	{ Id = "Sica", Name = "Sica", Weight = 0.95, Mass = 2.5, Reach = 3.7, DamageType = "Sharp", OffGrip = 0.5 },
+	{ Id = "Dolabra", Name = "Dolabra", Weight = 1.25, Mass = 4.5, Reach = 4.0, DamageType = "Sharp" },
+	-- Silly ones. The whip is a chain of loose links with a stinging tip; the tuna and the pan slap: little
+	-- damage, a lot of knockback.
+	{ Id = "Whip", Name = "Whip", Weight = 0.6, Mass = 0.6, Reach = 5.4, DamageType = "Lash" },
+	{ Id = "Tuna", Name = "Big tuna", Weight = 0.7, Mass = 3, Reach = 4.6, DamageType = "Slap" },
+	{ Id = "Pan", Name = "Frying pan", Weight = 0.75, Mass = 3, Reach = 3.6, DamageType = "Slap", OffGrip = 0.6 },
 } :: { Def }
 
 -- Arm strength. Tune these first if swings feel too floaty (raise) or too twitchy (lower).
@@ -69,6 +79,7 @@ local OFF_GRIP = 0.85 -- the left hand holds the hilt this far below the right h
 local OFF_HAND_FORCE = 2600 -- how hard the left hand is held to the hilt
 local PROBE_MARGIN = 0.3 -- studs round the edge that count as touching it
 local FLAIL_CHAIN = 1.5 -- studs of chain between the flail's handle and its ball
+local WHIP_LINKS, WHIP_LINK = 5, 0.75 -- the whip's loose links, and the length of each in studs
 
 local STEEL = Color3.fromRGB(196, 200, 206)
 local BRONZE = Color3.fromRGB(176, 124, 58)
@@ -148,12 +159,12 @@ local function weldTo(part0: BasePart, part1: BasePart, c0: CFrame, c1: CFrame, 
 end
 
 -- Welds every other part of a model to its main part, keeping their current offsets. Parts marked PD_OnEdge
--- are welded to the edge instead, and an edge marked PD_Loose is not welded at all (the flail's ball: it hangs
--- from the handle on a chain).
+-- are welded to the edge instead. An edge marked PD_Loose and parts marked PD_Free are not welded at all (the
+-- flail's ball and the whip's links: they hang from the handle).
 local function weldModel(model: Model, main: BasePart, edge: BasePart)
 	for _, d in ipairs(model:GetChildren()) do
 		if d:IsA("BasePart") and d ~= main then
-			if d == edge and edge:GetAttribute("PD_Loose") then
+			if (d == edge and edge:GetAttribute("PD_Loose")) or d:GetAttribute("PD_Free") then
 				continue
 			end
 			local to = if d ~= edge and d:GetAttribute("PD_OnEdge") then edge else main
@@ -308,6 +319,166 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame, BasePa
 		off.Part1 = handle
 		off.Parent = edge
 		addTrail(edge, Vector3.new(0, -0.5, 0), Vector3.new(0, 0.5, 0))
+	elseif def.Id == "Gladius" then
+		handle =
+			makePart(model, "Handle", Vector3.new(0.28, 1.3, 0.28), CFrame.new(0, -0.3, 0), WOOD, Enum.Material.Wood)
+		makePart(model, "Guard", Vector3.new(0.8, 0.25, 0.45), CFrame.new(0, 0.45, 0), BRONZE, Enum.Material.Metal)
+		makePart(
+			model,
+			"Pommel",
+			Vector3.new(0.5, 0.5, 0.5),
+			CFrame.new(0, -1.1, 0),
+			BRONZE,
+			Enum.Material.Metal,
+			Enum.PartType.Ball
+		)
+		edge = makePart(model, "Edge", Vector3.new(0.55, 2.4, 0.14), CFrame.new(0, 1.75, 0), STEEL, Enum.Material.Metal)
+		makePart(model, "Point", Vector3.new(0.3, 0.4, 0.1), CFrame.new(0, 3.1, 0), STEEL, Enum.Material.Metal)
+		addTrail(edge, Vector3.new(0, -1.1, 0), Vector3.new(0, 1.3, 0))
+	elseif def.Id == "Sica" then
+		-- A straight lower blade and a tip that bends forward.
+		handle = makePart(
+			model,
+			"Handle",
+			Vector3.new(0.28, 1.3, 0.28),
+			CFrame.new(0, -0.3, 0),
+			LEATHER,
+			Enum.Material.Fabric
+		)
+		makePart(model, "Guard", Vector3.new(0.6, 0.2, 0.4), CFrame.new(0, 0.42, 0), BRONZE, Enum.Material.Metal)
+		edge = makePart(model, "Edge", Vector3.new(0.42, 2.0, 0.12), CFrame.new(0, 1.5, 0), STEEL, Enum.Material.Metal)
+		makePart(
+			model,
+			"Curve",
+			Vector3.new(0.36, 1.3, 0.11),
+			CFrame.new(0, 2.5, 0) * CFrame.Angles(0, 0, math.rad(-28)) * CFrame.new(0, 0.6, 0),
+			STEEL,
+			Enum.Material.Metal
+		)
+		addTrail(edge, Vector3.new(0, -0.9, 0), Vector3.new(0, 1.9, 0))
+	elseif def.Id == "Dolabra" then
+		-- Pick-axe: an axe blade on one side of the head, a pick on the other.
+		handle =
+			makePart(model, "Handle", Vector3.new(0.28, 4.0, 0.28), CFrame.new(0, 0.8, 0), WOOD, Enum.Material.Wood)
+		makePart(model, "Head", Vector3.new(0.5, 0.5, 0.4), CFrame.new(0, 2.9, 0), STEEL, Enum.Material.Metal)
+		edge = makePart(model, "Edge", Vector3.new(1.0, 1.1, 0.14), CFrame.new(0.7, 2.9, 0), STEEL, Enum.Material.Metal)
+		makePart(model, "Pick", Vector3.new(0.9, 0.22, 0.2), CFrame.new(-0.65, 2.9, 0), STEEL, Enum.Material.Metal)
+		addTrail(edge, Vector3.new(0.4, -0.5, 0), Vector3.new(0.4, 0.5, 0))
+	elseif def.Id == "Whip" then
+		-- A handle and a chain of loose links joined end to end; the weighted tip is the Edge. The links do not
+		-- collide with anything: only the tip stings.
+		handle = makePart(
+			model,
+			"Handle",
+			Vector3.new(0.26, 1.8, 0.26),
+			CFrame.new(0, -0.1, 0),
+			LEATHER,
+			Enum.Material.Fabric
+		)
+		local function joint(a: BasePart, aAt: Vector3, b: BasePart, bAt: Vector3)
+			local a0 = Instance.new("Attachment")
+			a0.Position = aAt
+			a0.Parent = a
+			local a1 = Instance.new("Attachment")
+			a1.Position = bAt
+			a1.Parent = b
+			local socket = Instance.new("BallSocketConstraint")
+			socket.Name = "PD_WhipJoint"
+			socket.Attachment0 = a0
+			socket.Attachment1 = a1
+			socket.Parent = b
+		end
+		local last: BasePart, lastTop = handle, Vector3.new(0, 0.9, 0)
+		local y = 0.8
+		for _ = 1, WHIP_LINKS do
+			local link = makePart(
+				model,
+				"Link",
+				Vector3.new(0.13, WHIP_LINK, 0.13),
+				CFrame.new(0, y + WHIP_LINK / 2, 0),
+				LEATHER,
+				Enum.Material.Fabric
+			)
+			link.CanCollide = false
+			link.CanQuery = false
+			link:SetAttribute("PD_Free", true)
+			joint(last, lastTop, link, Vector3.new(0, -WHIP_LINK / 2, 0))
+			last, lastTop = link, Vector3.new(0, WHIP_LINK / 2, 0)
+			y += WHIP_LINK
+		end
+		edge = makePart(
+			model,
+			"Edge",
+			Vector3.new(0.4, 0.4, 0.4),
+			CFrame.new(0, y + 0.2, 0),
+			BRONZE,
+			Enum.Material.Metal,
+			Enum.PartType.Ball
+		)
+		edge:SetAttribute("PD_Loose", true)
+		joint(last, lastTop, edge, Vector3.new(0, -0.2, 0))
+		local off = Instance.new("NoCollisionConstraint")
+		off.Name = "PD_OwnHandle"
+		off.Part0 = edge
+		off.Part1 = handle
+		off.Parent = edge
+		addTrail(edge, Vector3.new(0, -0.2, 0), Vector3.new(0, 0.2, 0))
+	elseif def.Id == "Tuna" then
+		-- Held by the tail.
+		local FISH = Color3.fromRGB(110, 140, 170)
+		handle = makePart(
+			model,
+			"Handle",
+			Vector3.new(0.35, 1.6, 0.25),
+			CFrame.new(0, -0.2, 0),
+			FISH,
+			Enum.Material.SmoothPlastic
+		)
+		makePart(model, "Tail", Vector3.new(1.3, 0.5, 0.12), CFrame.new(0, -1.1, 0), FISH, Enum.Material.SmoothPlastic)
+		edge = makePart(
+			model,
+			"Edge",
+			Vector3.new(1.0, 2.8, 0.6),
+			CFrame.new(0, 2.0, 0),
+			FISH,
+			Enum.Material.SmoothPlastic
+		)
+		makePart(
+			model,
+			"Head",
+			Vector3.new(0.95, 0.95, 0.95),
+			CFrame.new(0, 3.5, 0),
+			Color3.fromRGB(150, 175, 200),
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Ball
+		)
+		makePart(model, "Fin", Vector3.new(0.12, 0.9, 0.7), CFrame.new(0, 2.2, 0.55), FISH, Enum.Material.SmoothPlastic)
+		for _, z in ipairs({ -0.4, 0.4 }) do
+			makePart(
+				model,
+				"Eye",
+				Vector3.new(0.2, 0.2, 0.2),
+				CFrame.new(0.2, 3.6, z),
+				Color3.new(0, 0, 0),
+				Enum.Material.SmoothPlastic,
+				Enum.PartType.Ball
+			)
+		end
+		addTrail(edge, Vector3.new(0, -1.2, 0), Vector3.new(0, 1.4, 0))
+	elseif def.Id == "Pan" then
+		local IRON = Color3.fromRGB(45, 45, 50)
+		handle = makePart(model, "Handle", Vector3.new(0.24, 2.2, 0.24), CFrame.new(0, 0, 0), WOOD, Enum.Material.Wood)
+		-- A cylinder's axis is its X: the pan lies flat across the handle's end, face towards the front.
+		edge = makePart(
+			model,
+			"Edge",
+			Vector3.new(0.3, 1.9, 1.9),
+			CFrame.new(0, 2.0, 0) * CFrame.Angles(0, math.rad(90), 0),
+			IRON,
+			Enum.Material.Metal,
+			Enum.PartType.Cylinder
+		)
+		addTrail(edge, Vector3.new(0, -0.9, 0), Vector3.new(0, 0.9, 0))
 	else -- Longsword: hilt long enough for two hands, a wide cross guard, a tapered point
 		handle = makePart(
 			model,

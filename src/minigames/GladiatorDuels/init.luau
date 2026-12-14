@@ -161,6 +161,8 @@ local DAMAGE_TYPES: { [string]: DamageType } = {
 	Sharp = { Joint = 0.9, Knockback = 0.7, Fracture = nil, Sever = 22, Thrust = 1.3 },
 	Blunt = { Joint = 0.6, Knockback = 1.3, Fracture = 40, Sever = nil, Thrust = 0.7 },
 	Pierce = { Joint = 0.5, Knockback = 0.6, Fracture = nil, Sever = nil, Thrust = 1.9 },
+	Lash = { Joint = 0.2, Knockback = 0.3, Fracture = nil, Sever = nil, Thrust = 0.3 },
+	Slap = { Joint = 0.2, Knockback = 2.2, Fracture = nil, Sever = nil, Thrust = 0.5 },
 }
 local LIMB_JOINTS = {
 	"LeftShoulder",
