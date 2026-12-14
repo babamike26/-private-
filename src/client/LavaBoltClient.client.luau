@@ -2,14 +2,16 @@
 -- LavaBoltClient (LocalScript in StarterPlayerScripts)
 -- Lightning bolt for the Lava Rising mini game. Does nothing unless the server is running it
 -- (it creates ReplicatedStorage.LavaBolt for the round and removes it afterwards).
---   Press E, or tap the lightning button, to call a bolt down on the nearest player in front of you:
---   it knocks them back. The server picks the target, checks the cooldown and draws the bolt.
+--   Click (or press E) to shoot a bolt from your hand towards the mouse; on touch screens the lightning button
+--   shoots where the camera looks. The first player near the bolt's path is knocked back. The server picks
+--   the target, checks the cooldown and draws the bolt.
 --   Also applies the knockback when this player is the one struck (the player's own computer moves
 --   their character).
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local REMOTE_NAME = "LavaBolt"
@@ -17,6 +19,7 @@ local ACTION = "LavaBoltStrike"
 local KNOCK_TIME = 0.45 -- seconds without control after a hit, so the knockback carries
 
 local player = Players.LocalPlayer
+local mouse = player:GetMouse()
 local gui: ScreenGui? = nil
 local button: TextButton? = nil
 local remote: RemoteEvent? = nil
@@ -53,14 +56,22 @@ local function refreshButton()
 	end
 end
 
-local function strike()
+-- where the bolt should go: the 3D point under the mouse, or (touch / no mouse) 40 studs ahead of the camera
+local function aimPoint(useMouse: boolean): Vector3
+	local camera = Workspace.CurrentCamera
+	if useMouse and UserInputService.MouseEnabled then
+		return mouse.Hit.Position
+	end
+	local cf = if camera then camera.CFrame else CFrame.new()
+	return cf.Position + cf.LookVector * 40
+end
+
+local function strike(useMouse: boolean)
 	local r = remote
 	if not r or not r.Parent then
 		return
 	end
-	local camera = Workspace.CurrentCamera
-	local look = if camera then camera.CFrame.LookVector else Vector3.new(0, 0, -1)
-	r:FireServer("Strike", look)
+	r:FireServer("Strike", aimPoint(useMouse))
 end
 
 local function stop()
@@ -95,14 +106,16 @@ local function start(r: RemoteEvent)
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.Parent = b
 	b.Parent = g
-	b.Activated:Connect(strike)
+	b.Activated:Connect(function()
+		strike(false)
+	end)
 	g.Parent = player:WaitForChild("PlayerGui")
 	gui = g
 	button = b
 	refreshButton()
-	ContextActionService:BindAction(ACTION, function(_name, state)
+	ContextActionService:BindAction(ACTION, function(_name, state, input)
 		if state == Enum.UserInputState.Begin then
-			strike()
+			strike(input.KeyCode == Enum.KeyCode.E)
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.E, Enum.KeyCode.ButtonY)
@@ -112,6 +125,16 @@ local function start(r: RemoteEvent)
 		end
 	end)
 end
+
+-- left click shoots towards the mouse (clicks on buttons and other UI don't count)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed or not remote then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		strike(true)
+	end
+end)
 
 ReplicatedStorage.ChildAdded:Connect(function(child)
 	if child.Name == REMOTE_NAME and child:IsA("RemoteEvent") then

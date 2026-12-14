@@ -9,8 +9,8 @@
 -- Touch the lava and you burn. Last one standing wins (if the collapse takes everyone, the last to fall win).
 -- The tower stands on a stone pedestal built at the start of the round, so it doesn't look like it floats.
 -- The climbing ladders only go up to the 3rd floor; above that it's the stairs or the outside ramp.
--- Lightning: press E (or the on-screen button) to shoot a bolt from your hand at the nearest player in front of
--- you and knock them back (1 s cooldown). Client: LavaBoltClient. Remote: ReplicatedStorage.LavaBolt (this round only).
+-- Lightning: click (or press E / the on-screen button) to shoot a bolt from your hand towards where you clicked;
+-- the first player near its path gets knocked back (1 s cooldown). Client: LavaBoltClient. Remote: ReplicatedStorage.LavaBolt (this round only).
 -- Uses ServerStorage.MiniGameAssets.SiegeTower and .LavaBarrier (built in their final, raised positions).
 
 local Debris = game:GetService("Debris")
@@ -38,9 +38,9 @@ local CHAR = Color3.fromRGB(28, 20, 16)
 local FLOOR3_ABOVE_BOTTOM = 60 -- the 3rd floor deck is 60 studs above the bottom deck (58.2 vs -1.8)
 local BOLT_COOLDOWN = 1    -- seconds between a player's lightning bolts
 local BOLT_RANGE = 45      -- studs: how far away a bolt can strike
-local BOLT_CONE = 0.35     -- how far off to the side of where you look a target can be (dot product)
-local BOLT_PUSH = 70       -- knockback speed away from the caster
-local BOLT_LIFT = 38       -- and upward
+local BOLT_WIDTH = 5       -- studs: a player this close to the bolt's path gets hit (so you don't need a perfect click)
+local BOLT_PUSH = 90       -- knockback speed away from the caster
+local BOLT_LIFT = 46       -- and upward
 local BOLT_SOUND = "rbxasset://sounds/electronicpingshort.wav"
 local TOWER_DROP = 175     -- the tower waits this far below its raised position
 local GLASS_DROP = 127     -- the glass waits this far down (hidden under the arena floor)
@@ -727,8 +727,8 @@ function LavaRising.Run(ctx)
 	boltRemote.Parent = ReplicatedStorage
 	local nextBolt: { [any]: number } = {}
 	local boltBurning: { [any]: boolean } = {} -- filled in below (players already in the lava can't strike)
-	boltRemote.OnServerEvent:Connect(function(player, kind, look)
-		if kind ~= "Strike" or typeof(look) ~= "Vector3" or look.Magnitude < 0.5 or look.Magnitude > 1.5 then
+	boltRemote.OnServerEvent:Connect(function(player, kind, aimPoint)
+		if kind ~= "Strike" or typeof(aimPoint) ~= "Vector3" or aimPoint ~= aimPoint then
 			return
 		end
 		if not ctx.IsAlive(player) or boltBurning[player] then
@@ -744,26 +744,31 @@ function LavaRising.Run(ctx)
 		end
 		nextBolt[player] = now + BOLT_COOLDOWN
 		player:SetAttribute("LavaBoltReadyAt", workspace:GetServerTimeNow() + BOLT_COOLDOWN)
-		local aim = Vector3.new(look.X, 0, look.Z)
-		aim = if aim.Magnitude > 0.05 then aim.Unit else Vector3.new(0, 0, -1)
-		-- nearest living player (or test bot) in front, within range
+		-- the bolt flies from the hand towards the clicked point, up to BOLT_RANGE
+		local hand = handPosition(player.Character, root)
+		local toAim = aimPoint - hand
+		local dir = if toAim.Magnitude > 0.1 then toAim.Unit else root.CFrame.LookVector
+		local reach = math.min(BOLT_RANGE, math.max(toAim.Magnitude, 8))
+		local aim = Vector3.new(dir.X, 0, dir.Z)
+		aim = if aim.Magnitude > 0.05 then aim.Unit else root.CFrame.LookVector
+		-- the first living player (or test bot) close to that path gets hit
 		local target, targetRoot, best = nil, nil, math.huge
 		for _, other in ipairs(ctx.GetAlive()) do
 			if other ~= player and not boltBurning[other] then
 				local r = ctx.GetRoot(other)
 				if r then
-					local offset = r.Position - root.Position
-					local flat = Vector3.new(offset.X, 0, offset.Z)
-					local d = offset.Magnitude
-					if d <= BOLT_RANGE and flat.Magnitude > 0.1 and flat.Unit:Dot(aim) >= BOLT_CONE and d < best then
-						target, targetRoot, best = other, r, d
+					local along = (r.Position - hand):Dot(dir)
+					if along > 0 and along <= reach + BOLT_WIDTH then
+						local off = ((hand + dir * along) - r.Position).Magnitude
+						if off <= BOLT_WIDTH and along < best then
+							target, targetRoot, best = other, r, along
+						end
 					end
 				end
 			end
 		end
-		local hand = handPosition(player.Character, root)
 		if not target or not targetRoot then
-			drawBolt(hand, root.Position + aim * 20) -- a miss still shoots 20 studs ahead
+			drawBolt(hand, hand + dir * reach) -- a miss still shoots to where you clicked
 			return
 		end
 		drawBolt(hand, targetRoot.Position)
