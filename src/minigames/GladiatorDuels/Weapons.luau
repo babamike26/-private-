@@ -53,9 +53,6 @@ Weapons.Pool = {
 	-- Pole weapons: long reach, strong thrusts, weak cuts. Held with the hands wide apart.
 	{ Id = "Spear", Name = "Spear", Weight = 0.8, Mass = 2.5, Reach = 6.9, DamageType = "Pierce", OffGrip = 1.5 },
 	{ Id = "Trident", Name = "Trident", Weight = 0.95, Mass = 3.5, Reach = 6.3, DamageType = "Pierce", OffGrip = 1.5 },
-	-- Flail: the spiked ball hangs from the handle on a chain (a rope constraint), so it whips round faster than
-	-- the hand moves, hits hard when timed, and is hard to parry with.
-	{ Id = "Flail", Name = "Flail", Weight = 1.2, Mass = 4, Reach = 4.8, DamageType = "Blunt" },
 	-- Roman arms: the legionary's short sword, the Thracian gladiator's curved blade, the legionary's pick-axe.
 	{ Id = "Gladius", Name = "Gladius", Weight = 0.9, Mass = 2.5, Reach = 3.4, DamageType = "Sharp", OffGrip = 0.5 },
 	{ Id = "Sica", Name = "Sica", Weight = 0.95, Mass = 2.5, Reach = 3.7, DamageType = "Sharp", OffGrip = 0.5 },
@@ -65,6 +62,13 @@ Weapons.Pool = {
 	{ Id = "Whip", Name = "Whip", Weight = 0.6, Mass = 0.6, Reach = 5.4, DamageType = "Lash" },
 	{ Id = "Tuna", Name = "Big tuna", Weight = 0.7, Mass = 3, Reach = 4.6, DamageType = "Slap" },
 	{ Id = "Pan", Name = "Frying pan", Weight = 0.75, Mass = 3, Reach = 3.6, DamageType = "Slap", OffGrip = 0.6 },
+} :: { Def }
+
+-- Shelved: built and equippable, but never picked at random. Only the test attribute DuelsWeapon gives one.
+-- Flail (shelved 2026-12-14, Jon: the chain physics felt janky in the BabaAI playtest; to return to later): the
+-- spiked ball hangs from the handle on a chain (a rope constraint), so it whips round faster than the hand.
+Weapons.Shelved = {
+	{ Id = "Flail", Name = "Flail", Weight = 1.2, Mass = 4, Reach = 4.8, DamageType = "Blunt" },
 } :: { Def }
 
 -- Arm strength. Tune these first if swings feel too floaty (raise) or too twitchy (lower).

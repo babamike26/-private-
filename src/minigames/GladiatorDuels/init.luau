@@ -1137,9 +1137,11 @@ local function runRound(
 		local def = Weapons.Pool[math.random(1, #Weapons.Pool)]
 		-- ServerStorage attribute DuelsWeapon (a weapon Id, e.g. "Flail") gives every duel that weapon: for testing.
 		local forced = game:GetService("ServerStorage"):GetAttribute("DuelsWeapon")
-		for _, d in ipairs(Weapons.Pool) do
-			if d.Id == forced then
-				def = d
+		for _, list in ipairs({ Weapons.Pool, Weapons.Shelved }) do
+			for _, d in ipairs(list) do
+				if d.Id == forced then
+					def = d
+				end
 			end
 		end
 		local ea, eb = pairsOf[i][1], pairsOf[i][2]
