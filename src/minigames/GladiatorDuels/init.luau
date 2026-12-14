@@ -28,8 +28,8 @@
 -- thrust (isThrust). It hits at lower speed than a swing, with its own damage (THRUST_*) and cooldown; the
 -- longsword stabs hard (Sharp Thrust x1.3), the mace only jabs (Blunt Thrust x0.7).
 -- Dodge (Ctrl / B / Dodge button) is a client-only side-step hop, and sprint (Shift / L3) a client-only speed-up.
--- A weapon rebounds off what it hits: a player's client throws its own weapon back when it is told of the hit,
--- the server does it for a bot (rebound).
+-- Weapons collide with the opponent's body and weapon (not their owner's body) and deflect off them; a hit is
+-- a fast edge touching the opponent (found with the weapon's probe, a little bigger than the edge).
 -- Every limb joint also has its own health (injure): a hurt joint's muscle weakens, a broken one hangs limp.
 -- Hurt or broken legs slow the fighter; an injured weapon arm swings weaker. The longsword is Sharp (wears joints
 -- down fast, less knockback); the mace is Blunt (more knockback, a heavy hit breaks a joint outright).
@@ -59,13 +59,13 @@ GladiatorDuels.Description =
 	"1v1 physics sword fights! Hold the mouse button and move to swing (swipe on phone, RT + right stick on console)."
 
 -- ===== Tuning =====
-local MAX_HP = 100
+local MAX_HP = 300 -- raised from 100 (Jon, 2026-12-14) so playtest duels last longer
 local ROUND_TIME = 50 -- seconds per bracket round
 local SOLO_TIME = 60 -- seconds to knock out the training post
 local COUNTDOWN = 3
 local RESULT_TIME = 3 -- seconds the result shows (and knocked-out fighters lie on the sand) after a round
 local BETWEEN_ROUNDS = 3
-local RING_RADIUS = 14
+local RING_RADIUS = 20 -- opened up from 14 (Jon, 2026-12-14)
 local RING_HEIGHT = 1.5
 local RING_SPREAD = 95 -- ring centres sit on a circle this far from the arena centre
 local BYE_SPOT = Vector3.new(0, 0, 45) -- where a player with a bye waits (Y is measured)
@@ -97,12 +97,12 @@ local SLOW_TIME = 4
 local SLOW_WALKSPEED = 7
 local KNOCKBACK = 0.9 -- shove speed (studs/s) per point of damage
 local PARRY_SHOVE = 10 -- shove speed for the defender when a hard swing is parried
-local REBOUND = 0.5 -- share of its speed a bot's weapon is thrown back with off a hit or a parry
 local PARRY_HARD_SPEED = 55
 
 -- Joint injuries (see injure). Every limb joint has its own health. A hit damages the joint nearest the part
 -- it lands on (upper arm = shoulder, lower arm = elbow, hand = wrist; the same for hip, knee and ankle).
 local JOINT_HP = 100
+local JOINT_WEAR = 0.4 -- share of a hit's damage a joint takes (lowered with MAX_HP x3, so limbs last longer too)
 local HURT_AT = 60 -- joint health at or below this: "hurt"
 -- Stages: 0 healthy, 1 hurt, 2 broken, 3 severed (only Sharp weapons sever, see DAMAGE_TYPES.Sever).
 local STAGE_MUSCLE = { [0] = 1, [1] = 0.45, [2] = 0.04, [3] = 0 } -- muscle multiplier
@@ -359,6 +359,7 @@ end
 local PLAYER_ATTRIBUTES = {
 	"PD_Active",
 	"PD_HP",
+	"PD_MaxHP",
 	"PD_OppHP",
 	"PD_OppName",
 	"PD_OppId",
@@ -558,7 +559,7 @@ local function injure(victim: Fighter, key: string, base: number, kind: DamageTy
 		local part = if joint == "Shoulder" or joint == "Elbow" then "arm" else "leg"
 		return (string.match(key, "^%u%l+") or "") .. " " .. part .. " severed!"
 	end
-	local hp = math.max(0, (victim.JointHp[key] or JOINT_HP) - base * kind.Joint)
+	local hp = math.max(0, (victim.JointHp[key] or JOINT_HP) - base * kind.Joint * JOINT_WEAR)
 	if kind.Fracture and base >= kind.Fracture then
 		hp = 0
 	end
@@ -719,16 +720,6 @@ local function applyHit(
 	end
 end
 
--- A bot's weapon is thrown back off what it hit (a player's own client does this for theirs: it owns the
--- weapon's physics).
-local function rebound(attacker: Fighter, rig: Weapons.Rig)
-	if attacker.Player then
-		return
-	end
-	rig.Handle.AssemblyLinearVelocity *= -REBOUND
-	rig.Handle.AssemblyAngularVelocity *= -REBOUND
-end
-
 local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: RemoteEvent, fx: Instance)
 	local victim = attacker.Opponent
 	local rig = attacker.Rig
@@ -753,7 +744,8 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 		overlap.FilterDescendantsInstances = { victim.Character }
 		attacker.Overlap = overlap
 	end
-	local touched = workspace:GetPartsInPart(rig.Edge, overlap)
+	-- The edge collides with the opponent, so it rarely gets inside them: the probe is a little bigger.
+	local touched = workspace:GetPartsInPart(rig.Probe, overlap)
 	if #touched == 0 then
 		return
 	end
@@ -776,7 +768,6 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 	if best == "Guard" then
 		attacker.NextHit = now + HIT_COOLDOWN
 		playSound(at, CLANG_SOUND, 0.8, fx)
-		rebound(attacker, rig)
 		if speed >= PARRY_HARD_SPEED then
 			local away = victim.Root.Position - attacker.Root.Position
 			away = Vector3.new(away.X, 0, away.Z)
@@ -793,7 +784,6 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 	end
 	if bestPart then
 		applyHit(duel, attacker, victim, best, bestPart, speed, thrust, at, now, remote, fx)
-		rebound(attacker, rig)
 	end
 end
 
@@ -988,6 +978,7 @@ local function setupDuel(ctx: any, duel: Duel, fightAt: number): boolean
 		f.Rig = Weapons.Equip(f.Character, duel.Def)
 		giveOwnership(f)
 		local opp = f.Opponent :: Fighter
+		player:SetAttribute("PD_MaxHP", MAX_HP)
 		player:SetAttribute("PD_HP", f.Hp)
 		player:SetAttribute("PD_OppHP", opp.Hp)
 		player:SetAttribute("PD_OppName", opp.Name)

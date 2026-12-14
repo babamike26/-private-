@@ -36,6 +36,7 @@ export type Rig = {
 	Model: Model,
 	Handle: BasePart,
 	Edge: BasePart,
+	Probe: BasePart, -- unseen copy of the Edge, a little bigger: what it overlaps counts as touched by the edge
 	Grip: Attachment,
 	OffHand: AlignPosition?, -- pulls the left hand to the hilt (nil if the rig has no left hand)
 	Weld: Weld,
@@ -59,6 +60,7 @@ local WRIST_RESPONSIVENESS = 80
 local GRIP_TILT = math.rad(45) -- blade tilt from the line of the arm towards the front of the fist
 local OFF_GRIP = 0.85 -- the left hand holds the hilt this far below the right hand (towards the pommel)
 local OFF_HAND_FORCE = 2600 -- how hard the left hand is held to the hilt
+local PROBE_MARGIN = 0.3 -- studs round the edge that count as touching it
 
 local STEEL = Color3.fromRGB(196, 200, 206)
 local BRONZE = Color3.fromRGB(176, 124, 58)
@@ -66,10 +68,12 @@ local WOOD = Color3.fromRGB(105, 70, 40)
 local LEATHER = Color3.fromRGB(70, 45, 30)
 
 -- Collision groups (registered once per server):
--- PD_Body: a fighter's limbs. PD_Root: HumanoidRootParts. PD_Weapon: weapons.
--- Weapons pass through bodies (hits are found by overlap queries) but clash with other weapons.
+-- PD_Body: a fighter's limbs. PD_Root: HumanoidRootParts. PD_Edge: a weapon's Edge and Handle (the blade and
+-- hilt, the mace's head and shaft). PD_Weapon: the rest of a weapon (guard, pommel, flanges).
+-- A weapon's Edge and Handle collide with bodies and deflect off them; they are kept off their owner's own body
+-- with NoCollisionConstraints (Equip). The small parts only clash with other weapons.
 function Weapons.SetupCollisionGroups()
-	for _, name in ipairs({ "PD_Body", "PD_Root", "PD_Weapon" }) do
+	for _, name in ipairs({ "PD_Body", "PD_Root", "PD_Weapon", "PD_Edge" }) do
 		if not PhysicsService:IsCollisionGroupRegistered(name) then
 			PhysicsService:RegisterCollisionGroup(name)
 		end
@@ -80,6 +84,10 @@ function Weapons.SetupCollisionGroups()
 	PhysicsService:CollisionGroupSetCollidable("PD_Root", "PD_Weapon", false)
 	PhysicsService:CollisionGroupSetCollidable("PD_Root", "PD_Root", true)
 	PhysicsService:CollisionGroupSetCollidable("PD_Weapon", "PD_Weapon", true)
+	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Body", true)
+	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Root", false)
+	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Weapon", true)
+	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Edge", true)
 end
 
 -- Makes one weapon part. cf is the part's CFrame relative to the grip (blade along +Y).
@@ -116,7 +124,7 @@ local function setMass(part: BasePart, mass: number)
 		volume = math.pi / 6 * part.Size.X ^ 3
 	end
 	local density = math.clamp(mass / volume, 0.01, 100)
-	part.CustomPhysicalProperties = PhysicalProperties.new(density, 0.3, 0.7, 1, 10) -- springy: a weapon bounces off the ground and walls
+	part.CustomPhysicalProperties = PhysicalProperties.new(density, 0.2, 0.5, 1, 10) -- slippery and springy: a weapon glances off what it hits
 	part.Massless = false
 end
 
@@ -168,8 +176,8 @@ local function addTrail(edge: BasePart, from: Vector3, to: Vector3)
 end
 
 -- Builds the weapon model at the origin. Returns the model, the handle, the edge, and the grip as a CFrame in
--- the handle's space.
-local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame)
+-- the handle's space, and the hit probe.
+local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame, BasePart)
 	local model = Instance.new("Model")
 	model.Name = "PD_Weapon"
 	model:SetAttribute("WeaponId", def.Id)
@@ -226,16 +234,31 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame)
 
 	setMass(edge, def.Mass)
 	setMass(handle, 0.5)
+	edge.CollisionGroup = "PD_Edge"
+	handle.CollisionGroup = "PD_Edge"
 	edge:SetAttribute("PD_Edge", true)
 	for _, p in ipairs(model:GetChildren()) do
 		if p:IsA("BasePart") then
 			p:SetAttribute("PD_Guard", true)
 		end
 	end
+	-- The edge collides with what it hits, so it rarely gets inside it. Hits are found with this probe instead.
+	local probe = makePart(
+		model,
+		"Probe",
+		edge.Size + Vector3.one * (PROBE_MARGIN * 2),
+		edge.CFrame,
+		STEEL,
+		Enum.Material.SmoothPlastic,
+		(edge :: Part).Shape
+	)
+	probe.Transparency = 1
+	probe.CanCollide = false
+	probe.CanQuery = false
 	model.PrimaryPart = handle
 	weldModel(model, handle)
 	local grip = handle.CFrame:Inverse() -- the grip (origin) in the handle's space
-	return model, handle, edge, grip
+	return model, handle, edge, grip, probe
 end
 
 local function findPart(character: Model, names: { string }): BasePart?
@@ -255,7 +278,7 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 		return nil
 	end
 	local isR15 = rightHand.Name == "RightHand"
-	local model, handle, edge, grip = buildWeapon(def)
+	local model, handle, edge, grip, probe = buildWeapon(def)
 
 	-- Hand space: weapon +Y (the blade) runs on along the arm (hand -Y), tilted GRIP_TILT towards the front of
 	-- the fist (hand -Z). With the blade roughly in line with the arm, the hand target and the blade direction
@@ -263,6 +286,18 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	local handGrip = (isR15 and CFrame.new(0, -0.15, 0) or CFrame.new(0, -1, 0))
 		* CFrame.Angles(math.pi + GRIP_TILT, 0, 0)
 	model:PivotTo(rightHand.CFrame * handGrip * grip:Inverse())
+	-- The blade and hilt collide with bodies, but never with their owner's.
+	for _, d in ipairs(character:GetDescendants()) do
+		if d:IsA("BasePart") then
+			for _, mine in ipairs({ edge, handle }) do
+				local off = Instance.new("NoCollisionConstraint")
+				off.Name = "PD_OwnBody"
+				off.Part0 = mine
+				off.Part1 = d
+				off.Parent = mine
+			end
+		end
+	end
 	model.Parent = character
 	local weld = weldTo(rightHand, handle, handGrip, grip, "PD_GripWeld")
 
@@ -336,6 +371,7 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 		Model = model,
 		Handle = handle,
 		Edge = edge,
+		Probe = probe,
 		Grip = att,
 		Weld = weld,
 		AlignPos = alignPos,

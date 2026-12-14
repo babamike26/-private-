@@ -11,7 +11,7 @@
 --      Console: hold RT and point the right stick. LT: block.
 --    Moves: thrust (double click / X / Thrust button), side-step dodge (Ctrl / B / Dodge; the side you are
 --    walking to, or back), sprint (hold Shift / L3). Thrust damage is judged on the server.
---    The weapon rebounds off what it hits: the opponent (told by the server), their weapon, the ground, walls.
+--    The weapon collides with the opponent, their weapon, the ground and walls, and deflects off them.
 --    Physics limits how fast the weapon can follow, so fast aim changes become heavy swings.
 -- 2. Muscles: sets the active ragdoll's joint targets (walk cycle, guard arm, leaning into swings).
 -- 3. Facing and camera: the body turns to the opponent; the camera sits behind you, looking at them.
@@ -57,13 +57,6 @@ local THRUST_LEAN = math.rad(14)
 local DOUBLE_CLICK = 0.3 -- seconds between two left clicks that count as a double click
 -- Sprint: hold Shift / gamepad L3. Walk speed times this (the server still sets the base speed: injuries, slows).
 local SPRINT_MULT = 1.5
--- Rebound: when the weapon hits something, the aim is thrown back the way it came for a moment and the weapon
--- itself is thrown back, so a blow bounces off instead of pushing through.
-local BOUNCE_TIME = 0.16 -- seconds the aim is thrown back for
-local BOUNCE_KICK = 0.6 -- share of the aim's turning speed it is thrown back with
-local BOUNCE_WEAPON = 0.5 -- share of the weapon's own speed it is thrown back with
-local BOUNCE_COOLDOWN = 0.3
-local BOUNCE_MIN_SPEED = 10 -- edge speed (studs/s) for a bounce off the ground, a wall or the other weapon
 -- Dodge (side-step): Ctrl / gamepad B / the Dodge button. A quick hop to the side you are moving to (A or D),
 -- or straight back when you are not moving sideways.
 local DODGE_SPEED = 30
@@ -99,13 +92,6 @@ type Session = {
 	sprinting: boolean,
 	baseSpeed: number, -- the walk speed the server last set
 	setSpeed: number?, -- the walk speed this script last set
-	edge: BasePart?, -- the weapon's Edge and Handle, for rebounds
-	handle: BasePart?,
-	edgeAt: Vector3?, -- where the edge was last frame
-	aimVel: Vector2, -- how fast the aim is turning (yaw, pitch; rad/s)
-	bounceVel: Vector2, -- the aim's thrown-back speed while bouncing
-	bounceUntil: number,
-	nextBounce: number,
 	nextDodge: number, -- os.clock() when the next dodge is allowed
 	phase: number,
 	camCF: CFrame?,
@@ -462,56 +448,6 @@ local function pushBody(s: Session, velocity: Vector3)
 	end
 end
 
--- Throws the weapon back off something it hit: the aim runs back the way it came for BOUNCE_TIME and the weapon
--- loses its speed and some more. A thrust is cut short (it goes straight to its recovery).
-local function bounce(s: Session)
-	local now = os.clock()
-	if now < s.nextBounce then
-		return
-	end
-	s.nextBounce = now + BOUNCE_COOLDOWN
-	s.bounceUntil = now + BOUNCE_TIME
-	s.bounceVel = -s.aimVel * BOUNCE_KICK
-	local handle = s.handle
-	if handle and handle.Parent then
-		handle.AssemblyLinearVelocity *= -BOUNCE_WEAPON
-		handle.AssemblyAngularVelocity *= -BOUNCE_WEAPON
-	end
-	local thrustAt = s.thrustAt
-	if thrustAt and now - thrustAt < THRUST_WINDUP + THRUST_STAB + THRUST_HOLD then
-		s.thrustAt = now - (THRUST_WINDUP + THRUST_STAB + THRUST_HOLD)
-		s.lunged = true
-	end
-end
-
--- Has the weapon's edge run into the ground, a wall or the other weapon since the last frame? (Bodies are not
--- in the weapon's collision group: the server judges those hits.)
-local function edgeBlocked(s: Session, dt: number): boolean
-	local edge = s.edge
-	if not edge or not edge.Parent then
-		return false
-	end
-	local from = s.edgeAt
-	local at = edge.Position
-	s.edgeAt = at
-	if not from or dt <= 0 then
-		return false
-	end
-	local move = at - from
-	if move.Magnitude / dt < BOUNCE_MIN_SPEED or move.Magnitude > 20 then
-		return false
-	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { s.character }
-	params.CollisionGroup = edge.CollisionGroup
-	params.RespectCanCollide = true
-	local hit = if edge:IsA("Part") and edge.Shape == Enum.PartType.Ball
-		then workspace:Spherecast(from, edge.Size.X / 2, move, params)
-		else workspace:Blockcast(edge.CFrame.Rotation + from, edge.Size, move, params)
-	return hit ~= nil
-end
-
 -- Side-step: a hop to the side the player is walking towards (relative to facing), or back if not sideways.
 local function dodge(s: Session, basis: CFrame)
 	local now = os.clock()
@@ -570,19 +506,11 @@ local function update(s: Session, dt: number)
 		s.swingMouse = false
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
-	local bouncing = os.clock() < s.bounceUntil
 	if s.swingMouse then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
 		local d = UserInputService:GetMouseDelta()
-		if not bouncing then
-			s.yaw += d.X * MOUSE_SENS
-			s.pitch -= d.Y * MOUSE_SENS
-		end
-	end
-	if bouncing then
-		-- Thrown back off a hit: the aim runs back the way it came, whatever the hand is doing.
-		s.yaw += s.bounceVel.X * dt
-		s.pitch += s.bounceVel.Y * dt
+		s.yaw += d.X * MOUSE_SENS
+		s.pitch -= d.Y * MOUSE_SENS
 	end
 	if s.swingPad then
 		local a = 1 - math.exp(-STICK_RATE * dt)
@@ -650,16 +578,8 @@ local function update(s: Session, dt: number)
 	-- The aim the weapon follows turns at most AIM_SLEW rad/s, so a flick becomes a fast swing the weapon can
 	-- keep up with, instead of a jump that lets the blade's momentum carry it round the head.
 	local step = AIM_SLEW * dt
-	local lastYaw, lastPitch = s.aimYaw, s.aimPitch
 	s.aimYaw += math.clamp(goalYaw - s.aimYaw, -step, step)
 	s.aimPitch += math.clamp(goalPitch - s.aimPitch, -step, step)
-	if dt > 0 then
-		local turn = Vector2.new(s.aimYaw - lastYaw, s.aimPitch - lastPitch) / dt
-		s.aimVel = s.aimVel:Lerp(turn, math.min(1, dt * 20))
-	end
-	if edgeBlocked(s, dt) then
-		bounce(s)
-	end
 
 	-- Sprint: the server sets the base walk speed (injuries, slows); a change this script did not make is the
 	-- server's, and becomes the new base.
@@ -779,16 +699,18 @@ local function update(s: Session, dt: number)
 	-- HUD
 	local hp = player:GetAttribute("PD_HP")
 	local oppHp = player:GetAttribute("PD_OppHP")
+	local maxHpAttr = player:GetAttribute("PD_MaxHP")
+	local maxHp = if typeof(maxHpAttr) == "number" and maxHpAttr > 0 then maxHpAttr else 100
 	if typeof(hp) == "number" then
-		s.bars.Me.Size = UDim2.fromScale(math.clamp(hp / 100, 0, 1), 1)
+		s.bars.Me.Size = UDim2.fromScale(math.clamp(hp / maxHp, 0, 1), 1)
 	end
 	if typeof(oppHp) == "number" then
-		s.bars.Opp.Size = UDim2.fromScale(math.clamp(oppHp / 100, 0, 1), 1)
+		s.bars.Opp.Size = UDim2.fromScale(math.clamp(oppHp / maxHp, 0, 1), 1)
 	end
 	s.labels.OppName.Text = tostring(player:GetAttribute("PD_OppName") or "")
 	if s.body.Me then
-		updateBody(s.body.Me, "PD_J_", hp)
-		updateBody(s.body.Opp, "PD_OJ_", oppHp)
+		updateBody(s.body.Me, "PD_J_", if typeof(hp) == "number" then hp / maxHp * 100 else hp)
+		updateBody(s.body.Opp, "PD_OJ_", if typeof(oppHp) == "number" then oppHp / maxHp * 100 else oppHp)
 	end
 	s.labels.Weapon.Text = tostring(player:GetAttribute("PD_Weapon") or "")
 	local result = player:GetAttribute("PD_Result")
@@ -894,13 +816,6 @@ local function start()
 		sprinting = false,
 		baseSpeed = humanoid.WalkSpeed,
 		setSpeed = nil,
-		edge = nil,
-		handle = nil,
-		edgeAt = nil,
-		aimVel = Vector2.zero,
-		bounceVel = Vector2.zero,
-		bounceUntil = 0,
-		nextBounce = 0,
 		nextDodge = 0,
 		phase = 0,
 		camCF = nil,
@@ -954,8 +869,6 @@ local function start()
 			then edge.Position + (edge.Position - grip.WorldPosition).Unit * edge.Size.X / 2
 			else (edge.CFrame * CFrame.new(0, edge.Size.Y / 2, 0)).Position
 		s.bladeLength = (tip - grip.WorldPosition).Magnitude
-		s.edge = edge
-		s.handle = if handle and handle:IsA("BasePart") then handle else nil
 	end
 	if TIP_MARKER then
 		local marker = Instance.new("Part")
@@ -1093,18 +1006,12 @@ local function onEvent(kind: string, a: any, b: any, c: any, d: any, e: any)
 		end
 	elseif kind == "Hit" and typeof(a) == "Vector3" then
 		local victim = d == true
-		if s and not victim then
-			bounce(s) -- my blow landed: the weapon comes back off them
-		end
 		popText(
 			a,
 			(e == true and "Stab " or "") .. tostring(b) .. (c == "Head" and "!" or ""),
 			victim and Color3.fromRGB(255, 80, 60) or Color3.fromRGB(255, 255, 255)
 		)
 	elseif kind == "Parry" and typeof(a) == "Vector3" then
-		if s then
-			bounce(s)
-		end
 		popText(a, "Parried", Color3.fromRGB(255, 210, 90))
 	elseif kind == "Injury" and typeof(a) == "Vector3" and type(b) == "string" then
 		-- A joint got worse ("Left knee broken!"). Shown a little above the hit so it does not cover the number.
