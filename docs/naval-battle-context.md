@@ -202,11 +202,13 @@ the fresh download, copies the ForceGame line to the clipboard, starts Rojo; `-G
   - The last ship afloat, or the last team standing, wins.
 - **Ships:** build them as a template in `ServerStorage.MiniGameAssets`, cloned into `workspace.Arenas` each round, and
   moved by the server.
-- **QUEUED (after phase 2): crew bots for low player counts.** Requested by Jon 2026-12-13. Fill empty
-  crew slots so every ship sails with 5 roles (helmsman, 2 gunners, 2 loaders). Plan: server-side NPC rigs
-  (R15 dummies, team-coloured, "Bot" name tag), seated in empty role seats; bot helmsman steers toward the nearest
-  enemy / rams, bot gunners fire when a target is in arc, bot loaders reload. Bots never win or count as alive
-  players; a crew of only bots is not a team. Decide: minimum ships (always 4 with bots?) and bot difficulty.
+- **Crew bots (branch jon/naval-bots, 2026-12-13).** Jon's picks: always 4 ships; bots fill every empty role
+  (helmsman, 2 gunners, 2 loaders); Medium skill; ships crewed only by bots still sail but can't win. Bots never
+  count as players. `Bots.luau`: 3-part massless rigs welded to the deck (no Humanoid, no pathfinding), AI at 5 Hz,
+  loaders walk by tweening the weld, all actions go through the Combat bot API (same rules as players). A bot hit
+  by a cannonball or spear is knocked off and removed. ServerStorage attributes: `NavalBots = false` turns bots off,
+  `NavalBotSkill` = Easy / Medium / Hard (default Medium). In Studio the server prints
+  "Naval Battle perf: ..." every 10 s (ships + combat + bots time per frame).
 - **TODO (later): smoother flood fill.** Terrain water rises in visible steps (2 terrain writes per second,
   `TERRAIN_RATE`; measured 49 writes, max 1.2 ms each, so there is headroom to raise the rate or animate the
   FloodWater part surface on top while terrain fills underneath). Requested by Jon 2026-12-13.

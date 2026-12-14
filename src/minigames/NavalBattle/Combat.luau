@@ -72,12 +72,35 @@ export type Options = {
 	isAlive: (Player) -> boolean,
 	unseat: (Player) -> (),
 	onSunk: (target: number, by: number) -> (),
+	-- crew bots (Bots.luau); all optional
+	botLoaders: ((index: number) -> number)?, -- bot loaders still aboard ship `index`
+	extraExclude: { [number]: Instance }?, -- per crew: things its own projectiles pass through (its bots)
+	onBotHit: ((model: Model, dir: Vector3, push: number, lift: number) -> ())?,
+}
+
+-- what bots can do; mirrors the checks a player goes through
+export type BotApi = {
+	gun: (index: number, gunIndex: number) -> (boolean, boolean), -- loaded, ready for a new ball
+	fire: (index: number, gunIndex: number, aim: Vector3) -> boolean,
+	load: (index: number, gunIndex: number) -> boolean,
+	spear: (index: number, from: Vector3, aim: Vector3) -> (),
+	isLocked: () -> boolean,
+	loadersLeft: (index: number) -> number, -- player and bot loaders still in the crew
 }
 
 export type Handle = {
 	step: (dt: number, now: number, locked: boolean) -> (),
 	stop: () -> (),
+	bot: BotApi,
 }
+
+Combat.CANNON_SPEED = CANNON_SPEED
+Combat.CANNON_GRAVITY = CANNON_GRAVITY
+Combat.SPEAR_SPEED = SPEAR_SPEED
+Combat.SPEAR_GRAVITY = SPEAR_GRAVITY
+Combat.ARC_YAW = ARC_YAW
+Combat.SELF_LOAD_TIME = SELF_LOAD_TIME
+Combat.SPEAR_COOLDOWN = SPEAR_COOLDOWN
 
 type Cannon = {
 	crewIndex: number,
@@ -206,6 +229,7 @@ function Combat.start(opts: Options): Handle
 	local roleOf: { [Player]: string } = {}
 	local cannons: { Cannon } = {}
 	local cannonBySeat: { [BasePart]: Cannon } = {}
+	local cannonsByCrew: { [number]: { Cannon } } = {}
 	local carried: { [Player]: BasePart } = {}
 	local spears: { [Player]: Tool } = {}
 	local lastSpear: { [Player]: number } = {}
@@ -288,6 +312,10 @@ function Combat.start(opts: Options): Handle
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		local skip = table.clone(exclude)
 		table.insert(skip, projectileFolder)
+		local extra = opts.extraExclude and opts.extraExclude[crewIndex]
+		if extra then
+			table.insert(skip, extra)
+		end
 		params.FilterDescendantsInstances = skip
 		params.IgnoreWater = true
 
@@ -340,6 +368,18 @@ function Combat.start(opts: Options): Handle
 					knockback(player, p.vel, CANNON_KNOCK, CANNON_LIFT)
 				else
 					knockback(player, p.vel, SPEAR_KNOCK, SPEAR_LIFT)
+				end
+				fx("Hit", result.Position)
+			end
+			return
+		end
+		local botCrew = model and model:GetAttribute("NavalBotCrew")
+		if model and type(botCrew) == "number" then
+			if botCrew ~= p.crewIndex and opts.onBotHit then
+				if p.kind == "ball" then
+					opts.onBotHit(model, p.vel, CANNON_KNOCK, CANNON_LIFT)
+				else
+					opts.onBotHit(model, p.vel, SPEAR_KNOCK, SPEAR_LIFT)
 				end
 				fx("Hit", result.Position)
 			end
@@ -418,6 +458,9 @@ function Combat.start(opts: Options): Handle
 			if roleOf[player] == "Loader" and opts.isAlive(player) then
 				count += 1
 			end
+		end
+		if opts.botLoaders then
+			count += opts.botLoaders(index)
 		end
 		return count
 	end
@@ -536,6 +579,8 @@ function Combat.start(opts: Options): Handle
 			}
 			table.insert(cannons, cannon)
 			cannonBySeat[seat] = cannon
+			cannonsByCrew[index] = cannonsByCrew[index] or {}
+			table.insert(cannonsByCrew[index], cannon)
 
 			local prompt = Instance.new("ProximityPrompt")
 			prompt.Name = "LoadPrompt"
@@ -697,7 +742,64 @@ function Combat.start(opts: Options): Handle
 		end
 	end
 
-	return { step = step, stop = stop }
+	-- ===== bots (Bots.luau calls these on the server; same rules as players) =====
+	local function botCannon(index: number, gunIndex: number): Cannon?
+		local list = cannonsByCrew[index]
+		return list and list[gunIndex]
+	end
+
+	local bot: BotApi = {
+		gun = function(index: number, gunIndex: number): (boolean, boolean)
+			local cannon = botCannon(index, gunIndex)
+			if not cannon or cannon.ship.sinking then
+				return false, false
+			end
+			return cannon.loaded, not cannon.loaded and os.clock() - cannon.firedAt >= CANNON_COOL
+		end,
+		fire = function(index: number, gunIndex: number, aim: Vector3): boolean
+			local cannon = botCannon(index, gunIndex)
+			local dir = validAim(aim)
+			-- a player sitting at this cannon has it, not the bot
+			if locked or not cannon or not dir or not cannon.loaded or cannon.ship.sinking or cannon.seat.Occupant then
+				return false
+			end
+			local shot = clampAim(cannon, dir)
+			cannon.loaded = false
+			cannon.firedAt = os.clock()
+			local from = cannon.barrel.Position + Vector3.new(shot.X, 0, shot.Z).Unit * 2.2
+			launch("ball", from, shot, index, { cannon.ship.model })
+			fx("Boom", from)
+			return true
+		end,
+		load = function(index: number, gunIndex: number): boolean
+			local cannon = botCannon(index, gunIndex)
+			if
+				locked
+				or not cannon
+				or cannon.loaded
+				or cannon.ship.sinking
+				or os.clock() - cannon.firedAt < CANNON_COOL
+			then
+				return false
+			end
+			cannon.loaded = true
+			return true
+		end,
+		spear = function(index: number, from: Vector3, aim: Vector3)
+			local dir = validAim(aim)
+			local crew = opts.crews[index]
+			if locked or not dir or not crew or crew.ship.sinking then
+				return
+			end
+			launch("spear", from, dir, index, { crew.ship.model })
+		end,
+		isLocked = function(): boolean
+			return locked
+		end,
+		loadersLeft = loadersLeft,
+	}
+
+	return { step = step, stop = stop, bot = bot }
 end
 
 return Combat

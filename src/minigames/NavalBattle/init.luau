@@ -48,6 +48,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local TweenService = game:GetService("TweenService")
 
 local Combat = require(script.Combat)
+local Bots = require(script.Bots)
 local Ship = require(script.Ship)
 
 local NavalBattle = {}
@@ -485,7 +486,9 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 		players[i], players[j] = players[j], players[i]
 	end
 
-	local shipCount = math.clamp(math.ceil(#players / CREW_SIZE), MIN_SHIPS, MAX_SHIPS)
+	-- with crew bots on, all 4 ships always sail (bots fill the empty roles)
+	local useBots = Bots.enabled()
+	local shipCount = if useBots then MAX_SHIPS else math.clamp(math.ceil(#players / CREW_SIZE), MIN_SHIPS, MAX_SHIPS)
 	local limit = radius - EDGE_MARGIN
 	local ring = math.min(SPAWN_RING, limit - 20)
 	local crews: { Crew } = {}
@@ -493,6 +496,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 	local connections: { RBXScriptConnection } = {}
 	local winners: { Player } = {}
 	local combat: Combat.Handle? = nil
+	local bots: Bots.Handle? = nil
 
 	local ok, err = pcall(function()
 		-- ships on a ring, bows toward the centre
@@ -555,6 +559,37 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			end
 			infos[index] = { ship = crew.ship, players = crew.players, roles = roles }
 		end
+
+		-- crew bots in every role no player took
+		if useBots then
+			local slots: { Bots.CrewSlots } = {}
+			for index, crew in ipairs(crews) do
+				local occupied: { [number]: boolean } = {}
+				for rawSlot in ipairs(crew.players) do
+					occupied[roleSlot(rawSlot)] = true
+				end
+				slots[index] = { ship = crew.ship, team = crew.team, occupied = occupied }
+			end
+			bots = Bots.start({
+				crews = slots,
+				center = center,
+				limit = limit,
+				folder = folder,
+				playerTargets = function(): { Bots.Target }
+					local list: { Bots.Target } = {}
+					for index, crew in ipairs(crews) do
+						for _, player in ipairs(crew.players) do
+							local root = ctx.IsAlive(player) and ctx.GetRoot(player)
+							if root then
+								table.insert(list, { root = root, crew = index })
+							end
+						end
+					end
+					return list
+				end,
+			})
+		end
+		local botHandle = bots
 		combat = Combat.start({
 			crews = infos,
 			waterY = waterY,
@@ -567,7 +602,13 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 				ctx.SetStatus(crews[by].team.name .. " sank " .. crews[target].team.name .. " with cannon fire!")
 				nextStatus = os.clock() + 3
 			end,
+			botLoaders = if botHandle then botHandle.loaders else nil,
+			extraExclude = if botHandle then botHandle.folders else nil,
+			onBotHit = if botHandle then botHandle.onHit else nil,
 		})
+		if botHandle and combat then
+			botHandle.attach(combat.bot)
+		end
 
 		-- ramming: the ship that drives into another deals damage by its own speed toward it
 		local lastHit: { [string]: number } = {}
@@ -631,9 +672,14 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 		local startTime = boardTime + START_DELAY
 		ctx.SetStatus("Man your ships! Helmsman steers, gunners fire, loaders carry cannonballs and throw spears!")
 
+		-- Studio only: how long ships, combat and bots take per frame (printed every 10 s)
+		local measure = RunService:IsStudio()
+		local perfSum, perfMax, perfFrames, perfNext = 0, 0, 0, os.clock() + 10
+
 		while true do
 			local dt = RunService.Heartbeat:Wait()
 			local now = os.clock()
+			local workStart = os.clock()
 
 			for _, crew in ipairs(crews) do
 				if crew.ship.root.Parent then
@@ -643,6 +689,26 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			end
 			if combat then
 				combat.step(dt, now, now < startTime)
+			end
+			if botHandle then
+				botHandle.step(now)
+			end
+			if measure then
+				local took = os.clock() - workStart
+				perfSum += took
+				perfMax = math.max(perfMax, took)
+				perfFrames += 1
+				if now >= perfNext then
+					print(
+						string.format(
+							"Naval Battle perf: %d bots, ships+combat+bots %.2f ms avg, %.2f ms max per frame",
+							if botHandle then botHandle.count() else 0,
+							perfSum / math.max(perfFrames, 1) * 1000,
+							perfMax * 1000
+						)
+					)
+					perfSum, perfMax, perfFrames, perfNext = 0, 0, 0, now + 10
+				end
 			end
 
 			-- players in the water have swimLimit seconds to get back aboard (the timer resets once they do)
@@ -684,9 +750,12 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			if now >= nextStatus and now >= startTime then
 				nextStatus = now + 0.5
 				local parts = {}
-				for _, crew in ipairs(crews) do
+				for index, crew in ipairs(crews) do
 					local hp = if crew.ship.sinking then "sinking" else tostring(math.ceil(crew.ship.hp))
-					table.insert(parts, string.format("%s %s (%d)", crew.team.name, hp, #aliveIn(ctx, crew)))
+					local botCount = if botHandle then botHandle.aliveCount(index) else 0
+					local crewText = tostring(#aliveIn(ctx, crew))
+						.. (if botCount > 0 then "+" .. botCount .. " bots" else "")
+					table.insert(parts, string.format("%s %s (%s)", crew.team.name, hp, crewText))
 				end
 				local left = math.max(0, BATTLE_TIME - (now - startTime))
 				table.insert(parts, string.format("%d:%02d", math.floor(left / 60), math.floor(left % 60)))
@@ -726,6 +795,12 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 		local stopped, stopErr = pcall(combat.stop)
 		if not stopped then
 			warn("Naval Battle combat cleanup error: " .. tostring(stopErr))
+		end
+	end
+	if bots then
+		local stopped, stopErr = pcall(bots.stop)
+		if not stopped then
+			warn("Naval Battle bot cleanup error: " .. tostring(stopErr))
 		end
 	end
 	for _, player in ipairs(players) do
