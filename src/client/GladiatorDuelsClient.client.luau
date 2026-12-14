@@ -1,0 +1,843 @@
+--!strict
+-- GladiatorDuelsClient (LocalScript in StarterPlayerScripts)
+-- The local half of the Gladiator Duels mini game (ServerStorage.MiniGames.GladiatorDuels).
+-- Does nothing until the server sets the player attribute PD_Active = true.
+--
+-- This client owns the physics of its own character, so it drives the body here:
+-- 1. Weapon: moves the weapon's AlignPosition / AlignOrientation targets from the player's aim.
+--    The aim is a direction (yaw, pitch) around the right shoulder:
+--      PC: hold the left mouse button and move the mouse. Right mouse button or F: block.
+--      Phone: drag on the swing pad (right side of the screen). Block button.
+--      Console: hold RT and point the right stick. LT: block.
+--    Physics limits how fast the weapon can follow, so fast aim changes become heavy swings.
+-- 2. Muscles: sets the active ragdoll's joint targets (walk cycle, guard arm, leaning into swings).
+-- 3. Facing and camera: the body turns to the opponent; the camera sits behind you, looking at them.
+-- 4. HUD: health bars, countdown, results, hit numbers.
+-- 5. Swing effects: a trail and a swing sound on every duelling weapon that moves fast (all players).
+-- The client sends nothing to the server; hits are judged on the server.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ContextActionService = game:GetService("ContextActionService")
+local Debris = game:GetService("Debris")
+
+local player = Players.LocalPlayer
+
+local MOUSE_SENS = math.rad(0.25) -- aim radians per pixel of mouse movement
+local TOUCH_SENS = math.rad(0.35) -- aim radians per pixel of finger movement
+local STICK_RATE = 14 -- how fast the aim follows the right stick (per second)
+local RETURN_RATE = 2.5 -- how fast the aim settles back to guard when you are not swinging
+local YAW_LIMIT = math.rad(60) -- side to side: swings stay in front of the body
+local AIM_SLEW = math.rad(500) -- fastest the weapon's aim can turn, per second
+local PITCH_MIN, PITCH_MAX = math.rad(-40), math.rad(35) -- up and down: no swinging over the head
+local GUARD_YAW, GUARD_PITCH = math.rad(15), math.rad(-5)
+local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- block: blade held across the body
+local HAND_DISTANCE = 2.1 -- hand distance from the shoulder along the aim (an R15 arm reaches about 2.4)
+-- The aim is the weapon tip's point on a sphere round the chest: a mouse swipe from left to right moves the
+-- tip along the same arc.
+local TIP_MARKER = true -- show a small dot where the tip is being pulled while swinging
+-- Centre of the swing arc, from the right shoulder: X is the share of the shoulder's sideways offset kept
+-- (0 = the middle of the chest), Y is studs below the shoulder (negative), Z is studs in front (negative).
+local ARC_CENTRE = Vector3.new(0.25, -0.2, -0.8)
+local CAM_BACK, CAM_UP, CAM_SIDE = 11, 5, 2.5
+local CAM_SMOOTH = 9
+
+type Session = {
+	character: Model,
+	humanoid: Humanoid,
+	root: BasePart,
+	isR15: boolean,
+	targets: { [string]: { att: Attachment, c0: CFrame } },
+	shoulderRest: Vector3, -- right shoulder position in root space, measured at the start
+	facing: AlignOrientation?,
+	weaponTarget: Attachment?, -- on the root: where the weapon grip is pulled to (root space)
+	bladeLength: number, -- grip to weapon tip, studs
+	marker: Part?, -- the tip marker (local only)
+	yaw: number,
+	aimYaw: number, -- the aim the weapon actually follows (yaw/pitch, rate-limited)
+	aimPitch: number,
+	pitch: number,
+	swingMouse: boolean,
+	swingPad: boolean,
+	swingTouch: InputObject?,
+	touchLast: Vector3?,
+	stick: Vector2,
+	blocking: boolean,
+	phase: number,
+	camCF: CFrame?,
+	connections: { RBXScriptConnection },
+	gui: ScreenGui?,
+	labels: { [string]: TextLabel },
+	bars: { [string]: Frame },
+	body: { [string]: { [string]: Frame } }, -- body diagrams: Me / Opp -> segment name -> frame
+}
+
+local session: Session? = nil
+
+-- ===== HUD =====
+local function makeLabel(parent: Instance, name: string, pos: UDim2, size: UDim2, textSize: number): TextLabel
+	local l = Instance.new("TextLabel")
+	l.Name = name
+	l.BackgroundTransparency = 1
+	l.Position = pos
+	l.Size = size
+	l.AnchorPoint = Vector2.new(0.5, 0.5)
+	l.Font = Enum.Font.GothamBold
+	l.TextSize = textSize
+	l.TextColor3 = Color3.new(1, 1, 1)
+	l.TextStrokeTransparency = 0.4
+	l.Text = ""
+	l.Parent = parent
+	return l
+end
+
+local function makeBar(parent: Instance, name: string, pos: UDim2, color: Color3, rightToLeft: boolean): Frame
+	local back = Instance.new("Frame")
+	back.Name = name .. "Back"
+	back.AnchorPoint = Vector2.new(0.5, 0.5)
+	back.Position = pos
+	back.Size = UDim2.new(0.22, 0, 0, 14)
+	back.BackgroundColor3 = Color3.fromRGB(30, 20, 20)
+	back.BorderSizePixel = 0
+	back.Parent = parent
+	local fill = Instance.new("Frame")
+	fill.Name = name
+	fill.AnchorPoint = rightToLeft and Vector2.new(1, 0) or Vector2.new(0, 0)
+	fill.Position = rightToLeft and UDim2.fromScale(1, 0) or UDim2.fromScale(0, 0)
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = color
+	fill.BorderSizePixel = 0
+	fill.Parent = back
+	return fill
+end
+
+local function controlsHint(): string
+	local last = UserInputService:GetLastInputType()
+	if last == Enum.UserInputType.Touch then
+		return "Drag on the swing pad to swing. Hold Block to block."
+	elseif string.find(last.Name, "Gamepad") then
+		return "Hold RT and point the right stick to swing. LT blocks."
+	end
+	return "Hold left mouse and move the mouse to swing. Right mouse or F blocks."
+end
+
+-- ===== Body diagram (limb health) =====
+-- Each panel is a small figure seen from behind (your left is on the left). Each limb segment shows the health of
+-- the joint above it: upper arm = shoulder, forearm = elbow, hand = wrist; the same for hip, knee and ankle.
+-- Green = healthy, yellow to red = hurt, black = broken, gone = severed. Head and torso follow overall health.
+local BODY_SEGMENTS: { { name: string, joint: string?, x: number, y: number, w: number, h: number } } = {
+	{ name = "Head", joint = nil, x = 36, y = 0, w = 20, h = 20 },
+	{ name = "Torso", joint = nil, x = 31, y = 22, w = 30, h = 50 },
+	{ name = "LeftShoulder", joint = "LeftShoulder", x = 11, y = 22, w = 18, h = 22 },
+	{ name = "LeftElbow", joint = "LeftElbow", x = 11, y = 46, w = 18, h = 22 },
+	{ name = "LeftWrist", joint = "LeftWrist", x = 13, y = 70, w = 14, h = 10 },
+	{ name = "RightShoulder", joint = "RightShoulder", x = 63, y = 22, w = 18, h = 22 },
+	{ name = "RightElbow", joint = "RightElbow", x = 63, y = 46, w = 18, h = 22 },
+	{ name = "RightWrist", joint = "RightWrist", x = 65, y = 70, w = 14, h = 10 },
+	{ name = "LeftHip", joint = "LeftHip", x = 31, y = 74, w = 14, h = 30 },
+	{ name = "LeftKnee", joint = "LeftKnee", x = 31, y = 106, w = 14, h = 30 },
+	{ name = "LeftAnkle", joint = "LeftAnkle", x = 29, y = 138, w = 16, h = 8 },
+	{ name = "RightHip", joint = "RightHip", x = 47, y = 74, w = 14, h = 30 },
+	{ name = "RightKnee", joint = "RightKnee", x = 47, y = 106, w = 14, h = 30 },
+	{ name = "RightAnkle", joint = "RightAnkle", x = 47, y = 138, w = 16, h = 8 },
+}
+local BODY_W, BODY_H = 92, 146
+
+local function makeBody(gui: ScreenGui, name: string, anchorX: number, title: string): { [string]: Frame }
+	local panel = Instance.new("Frame")
+	panel.Name = "Body" .. name
+	-- Bottom corners on desktop. On touch screens the thumbstick and buttons are there, so the top corners.
+	local touch = UserInputService.TouchEnabled
+	panel.AnchorPoint = Vector2.new(anchorX, if touch then 0 else 1)
+	panel.Position =
+		UDim2.new(anchorX, if anchorX == 0 then 16 else -16, if touch then 0 else 1, if touch then 60 else -48)
+	panel.Size = UDim2.fromOffset(BODY_W + 16, BODY_H + 34)
+	panel.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+	panel.BackgroundTransparency = 0.35
+	panel.Parent = gui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = panel
+	local label = makeLabel(panel, "Title", UDim2.new(0.5, 0, 0, 12), UDim2.new(1, 0, 0, 16), 13)
+	label.Text = title
+	local segments: { [string]: Frame } = {}
+	for _, seg in ipairs(BODY_SEGMENTS) do
+		local fr = Instance.new("Frame")
+		fr.Name = seg.name
+		fr.Position = UDim2.fromOffset(8 + seg.x, 26 + seg.y)
+		fr.Size = UDim2.fromOffset(seg.w, seg.h)
+		fr.BackgroundColor3 = Color3.fromRGB(90, 190, 90)
+		fr.BorderSizePixel = 0
+		fr.Parent = panel
+		local round = Instance.new("UICorner")
+		round.CornerRadius = UDim.new(0, if seg.name == "Head" then 10 else 3)
+		round.Parent = fr
+		local edge = Instance.new("UIStroke")
+		edge.Color = Color3.fromRGB(0, 0, 0)
+		edge.Thickness = 1
+		edge.Transparency = 0.3
+		edge.Parent = fr
+		segments[seg.name] = fr
+	end
+	return segments
+end
+
+-- Health 0..100 to colour: green (100) -> yellow -> red (1); 0 = black (broken).
+local function healthColor(hp: number): Color3
+	if hp <= 0 then
+		return Color3.fromRGB(20, 20, 20)
+	end
+	local t = math.clamp(hp / 100, 0, 1)
+	if t > 0.6 then
+		return Color3.fromRGB(230, 200, 60):Lerp(Color3.fromRGB(90, 190, 90), (t - 0.6) / 0.4)
+	end
+	return Color3.fromRGB(200, 40, 30):Lerp(Color3.fromRGB(230, 200, 60), t / 0.6)
+end
+
+local function updateBody(segments: { [string]: Frame }, prefix: string, overall: any)
+	for _, seg in ipairs(BODY_SEGMENTS) do
+		local fr = segments[seg.name]
+		local hp: any = if seg.joint then player:GetAttribute(prefix .. seg.joint) else overall
+		if typeof(hp) ~= "number" then
+			hp = 100
+		end
+		fr.Visible = hp >= 0 -- -1 = severed: the segment is gone
+		if hp >= 0 then
+			fr.BackgroundColor3 = healthColor(hp)
+			local edge = fr:FindFirstChildOfClass("UIStroke")
+			if edge then
+				edge.Color = if hp <= 0 then Color3.fromRGB(150, 30, 30) else Color3.fromRGB(0, 0, 0)
+			end
+		end
+	end
+end
+
+local function buildHud(s: Session)
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "GladiatorDuelsHud"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.Parent = player:WaitForChild("PlayerGui")
+	s.gui = gui
+	s.bars.Me = makeBar(gui, "Me", UDim2.new(0.37, 0, 0, 92), Color3.fromRGB(80, 190, 90), false)
+	s.bars.Opp = makeBar(gui, "Opp", UDim2.new(0.63, 0, 0, 92), Color3.fromRGB(200, 60, 50), true)
+	s.labels.MeName = makeLabel(gui, "MeName", UDim2.new(0.37, 0, 0, 74), UDim2.new(0.22, 0, 0, 20), 16)
+	s.labels.OppName = makeLabel(gui, "OppName", UDim2.new(0.63, 0, 0, 74), UDim2.new(0.22, 0, 0, 20), 16)
+	s.labels.Weapon = makeLabel(gui, "Weapon", UDim2.new(0.5, 0, 0, 112), UDim2.new(0.4, 0, 0, 18), 14)
+	s.labels.Big = makeLabel(gui, "Big", UDim2.fromScale(0.5, 0.32), UDim2.new(0.6, 0, 0, 60), 44)
+	s.labels.Small = makeLabel(gui, "Small", UDim2.fromScale(0.5, 0.4), UDim2.new(0.6, 0, 0, 30), 22)
+	s.labels.Small.TextColor3 = Color3.fromRGB(255, 210, 90)
+	s.labels.Hint = makeLabel(gui, "Hint", UDim2.new(0.5, 0, 1, -24), UDim2.new(0.8, 0, 0, 20), 14)
+	s.labels.Hint.TextTransparency = 0.2
+	s.labels.MeName.Text = "You"
+	s.body.Me = makeBody(gui, "Me", 0, "You")
+	s.body.Opp = makeBody(gui, "Opp", 1, "Opponent")
+
+	if UserInputService.TouchEnabled then
+		-- Swing pad: the right side of the screen, above the jump button.
+		local pad = Instance.new("Frame")
+		pad.Name = "SwingPad"
+		pad.AnchorPoint = Vector2.new(1, 0)
+		pad.Position = UDim2.new(1, -10, 0.18, 0)
+		pad.Size = UDim2.fromScale(0.42, 0.47)
+		pad.BackgroundColor3 = Color3.new(1, 1, 1)
+		pad.BackgroundTransparency = 0.9
+		pad.Active = true
+		pad.Parent = gui
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 16)
+		corner.Parent = pad
+		local padText = makeLabel(pad, "Text", UDim2.fromScale(0.5, 0.5), UDim2.fromScale(1, 0.2), 16)
+		padText.Text = "Swipe here to swing"
+		padText.TextTransparency = 0.5
+
+		table.insert(
+			s.connections,
+			pad.InputBegan:Connect(function(input)
+				if input.UserInputType == Enum.UserInputType.Touch and not s.swingTouch then
+					s.swingTouch = input
+					s.touchLast = input.Position
+				end
+			end)
+		)
+
+		local block = Instance.new("TextButton")
+		block.Name = "Block"
+		block.AnchorPoint = Vector2.new(1, 1)
+		block.Position = UDim2.new(1, -150, 1, -40)
+		block.Size = UDim2.fromOffset(90, 90)
+		block.BackgroundColor3 = Color3.fromRGB(150, 30, 30)
+		block.BackgroundTransparency = 0.3
+		block.Text = "Block"
+		block.Font = Enum.Font.GothamBold
+		block.TextSize = 18
+		block.TextColor3 = Color3.new(1, 1, 1)
+		block.Parent = gui
+		local round = Instance.new("UICorner")
+		round.CornerRadius = UDim.new(1, 0)
+		round.Parent = block
+		table.insert(
+			s.connections,
+			block.InputBegan:Connect(function(input)
+				if input.UserInputType == Enum.UserInputType.Touch then
+					s.blocking = true
+				end
+			end)
+		)
+		table.insert(
+			s.connections,
+			block.InputEnded:Connect(function(input)
+				if input.UserInputType == Enum.UserInputType.Touch then
+					s.blocking = false
+				end
+			end)
+		)
+	end
+end
+
+local function popText(at: Vector3, text: string, color: Color3)
+	local anchor = Instance.new("Part")
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+	anchor.Position = at
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(160, 40)
+	bb.StudsOffset = Vector3.new(0, 1.5, 0)
+	bb.AlwaysOnTop = true
+	bb.Parent = anchor
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Size = UDim2.fromScale(1, 1)
+	l.Font = Enum.Font.GothamBlack
+	l.TextScaled = true
+	l.TextColor3 = color
+	l.TextStrokeTransparency = 0.3
+	l.Text = text
+	l.Parent = bb
+	anchor.Parent = workspace
+	task.spawn(function()
+		for i = 1, 20 do
+			bb.StudsOffset = Vector3.new(0, 1.5 + i * 0.08, 0)
+			l.TextTransparency = math.max(0, (i - 10) / 10)
+			task.wait(0.04)
+		end
+	end)
+	Debris:AddItem(anchor, 1)
+end
+
+-- ===== Pose helpers =====
+local function aimDir(yaw: number, pitch: number): Vector3
+	return (CFrame.Angles(0, -yaw, 0) * CFrame.Angles(pitch, 0, 0)).LookVector
+end
+
+local function setTarget(s: Session, joint: string, rot: CFrame)
+	local t = s.targets[joint]
+	if t then
+		t.att.CFrame = t.c0 * rot
+	end
+end
+
+local function opponentFocus(): Vector3?
+	local id = player:GetAttribute("PD_OppId")
+	if typeof(id) == "number" and id > 0 then
+		local opp = Players:GetPlayerByUserId(id)
+		local head = opp and opp.Character and opp.Character:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then
+			return head.Position
+		end
+	end
+	local focus = player:GetAttribute("PD_Focus")
+	if typeof(focus) == "Vector3" then
+		return focus
+	end
+	return nil
+end
+
+-- ===== Per-frame update =====
+local function update(s: Session, dt: number)
+	local root = s.root
+	if not root.Parent then
+		return
+	end
+	local camera = workspace.CurrentCamera
+
+	-- Facing (yaw only)
+	local focus = opponentFocus()
+	local look = root.CFrame.LookVector
+	if focus then
+		local flat = Vector3.new(focus.X - root.Position.X, 0, focus.Z - root.Position.Z)
+		if flat.Magnitude > 0.5 then
+			look = flat.Unit
+		end
+	end
+	look = Vector3.new(look.X, 0, look.Z)
+	look = look.Magnitude > 0.01 and look.Unit or Vector3.new(0, 0, -1)
+	local basis = CFrame.lookAt(root.Position, root.Position + look)
+	if s.facing then
+		s.facing.CFrame = basis
+	end
+
+	-- Aim input
+	-- Never trust a missed button-up event (e.g. focus lost while holding): check the button itself.
+	if s.swingMouse and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+		s.swingMouse = false
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+	if s.swingMouse then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+		local d = UserInputService:GetMouseDelta()
+		s.yaw += d.X * MOUSE_SENS
+		s.pitch -= d.Y * MOUSE_SENS
+	end
+	if s.swingPad then
+		local a = 1 - math.exp(-STICK_RATE * dt)
+		s.yaw += (s.stick.X * YAW_LIMIT - s.yaw) * a
+		s.pitch += (s.stick.Y * PITCH_MAX - s.pitch) * a
+	end
+	-- Studio-only test hook: a server-set player attribute PD_DebugAim (Vector2, degrees) holds the aim there.
+	local debugAim = if RunService:IsStudio() then player:GetAttribute("PD_DebugAim") else nil
+	if typeof(debugAim) == "Vector2" then
+		s.yaw, s.pitch = math.rad(debugAim.X), math.rad(debugAim.Y)
+	end
+	local swinging = s.swingMouse or s.swingPad or s.swingTouch ~= nil or debugAim ~= nil
+	if not swinging and not s.blocking then
+		local a = 1 - math.exp(-RETURN_RATE * dt)
+		s.yaw += (GUARD_YAW - s.yaw) * a
+		s.pitch += (GUARD_PITCH - s.pitch) * a
+	end
+	-- Clamp before use: one big flick on a large mouse pad can add hundreds of degrees in a single frame.
+	s.yaw = math.clamp(s.yaw, -YAW_LIMIT, YAW_LIMIT)
+	s.pitch = math.clamp(s.pitch, PITCH_MIN, PITCH_MAX)
+	local goalYaw, goalPitch = s.yaw, s.pitch
+	if s.blocking then
+		goalYaw, goalPitch = BLOCK_YAW, BLOCK_PITCH
+	end
+	-- The aim the weapon follows turns at most AIM_SLEW rad/s, so a flick becomes a fast swing the weapon can
+	-- keep up with, instead of a jump that lets the blade's momentum carry it round the head.
+	local step = AIM_SLEW * dt
+	s.aimYaw += math.clamp(goalYaw - s.aimYaw, -step, step)
+	s.aimPitch += math.clamp(goalPitch - s.aimPitch, -step, step)
+	local yaw, pitch = s.aimYaw, s.aimPitch
+
+	-- Weapon targets
+	-- The shoulder point is fixed relative to the root (measured once at the start). Using the live, swaying
+	-- shoulder would make the target chase the body, and the body chase the target.
+	local shoulderPos = basis:PointToWorldSpace(s.shoulderRest)
+	if s.weaponTarget then
+		-- The aim picks the tip point on a sphere round the chest (ARC_CENTRE, in front of the body). The hand
+		-- sits on the line from the shoulder to that point and the blade points from the hand to it, so the tip
+		-- follows the mouse's arc and the sphere's centre keeps it in front of the face, never behind the head.
+		local centre = basis:PointToWorldSpace(
+			Vector3.new(s.shoulderRest.X * ARC_CENTRE.X, s.shoulderRest.Y + ARC_CENTRE.Y, ARC_CENTRE.Z)
+		)
+		local tipPos = centre + basis:VectorToWorldSpace(aimDir(yaw, pitch)) * (HAND_DISTANCE + s.bladeLength)
+		local handPos = shoulderPos + (tipPos - shoulderPos).Unit * HAND_DISTANCE
+		local aim = (tipPos - handPos).Unit
+		local up = basis.UpVector
+		if math.abs(aim:Dot(up)) > 0.97 then
+			up = -basis.LookVector
+		end
+		-- Weapon +Y runs along the blade: turn lookAt's -Z onto +Y. The target lives on the root, in root space.
+		local goal = CFrame.lookAt(handPos, handPos + aim, up) * CFrame.Angles(-math.pi / 2, 0, 0)
+		s.weaponTarget.CFrame = root.CFrame:ToObjectSpace(goal)
+		local marker = s.marker
+		if marker then
+			marker.Position = tipPos
+			marker.Transparency = swinging and 0.35 or 1
+		end
+	end
+
+	-- Muscles
+	local vel = root.AssemblyLinearVelocity
+	local speed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+	local moving = math.clamp(speed / 12, 0, 1)
+	s.phase += dt * (4 + speed * 0.6)
+	local stride = math.rad(35) * moving
+	local swingL = math.sin(s.phase) * stride
+	local kneeL = math.max(0, math.cos(s.phase)) * stride * 1.3
+	local kneeR = math.max(0, -math.cos(s.phase)) * stride * 1.3
+	if s.isR15 then
+		setTarget(s, "Root", CFrame.Angles(-math.rad(8) * moving, 0, 0))
+		setTarget(s, "Waist", CFrame.Angles(0, -yaw * 0.3, 0))
+		setTarget(s, "LeftHip", CFrame.Angles(swingL + math.rad(8), 0, 0))
+		setTarget(s, "RightHip", CFrame.Angles(-swingL + math.rad(8), 0, 0))
+		setTarget(s, "LeftKnee", CFrame.Angles(-kneeL - math.rad(12), 0, 0))
+		setTarget(s, "RightKnee", CFrame.Angles(-kneeR - math.rad(12), 0, 0))
+		setTarget(s, "RightElbow", CFrame.Angles(math.rad(25), 0, 0))
+		-- Free left arm: fist up in a guard, swinging against the weapon arm for balance; higher when blocking.
+		local guardLift = s.blocking and math.rad(70) or math.rad(40)
+		setTarget(s, "LeftShoulder", CFrame.Angles(0, yaw * 0.25, 0) * CFrame.Angles(guardLift, 0, 0))
+		setTarget(s, "LeftElbow", CFrame.Angles(math.rad(85), 0, 0))
+	else
+		-- R6: legs only swing (the classic rig has no knees or elbows)
+		setTarget(s, "LeftHip", CFrame.Angles(0, 0, -swingL))
+		setTarget(s, "RightHip", CFrame.Angles(0, 0, -swingL))
+		setTarget(s, "LeftShoulder", CFrame.Angles(0, 0, s.blocking and -math.rad(70) or -math.rad(30)))
+	end
+
+	-- Camera: behind you, looking past you at the opponent
+	if camera then
+		camera.CameraType = Enum.CameraType.Scriptable
+		local head = s.character:FindFirstChild("Head")
+		local myHead = (head and head:IsA("BasePart")) and head.Position or root.Position + Vector3.new(0, 1.5, 0)
+		local target = focus or (myHead + look * 10)
+		local right = look:Cross(Vector3.yAxis)
+		local pos = root.Position - look * CAM_BACK + Vector3.new(0, CAM_UP, 0) + right * CAM_SIDE
+		local goal = CFrame.lookAt(pos, myHead:Lerp(target, 0.6))
+		local current = s.camCF or goal
+		current = current:Lerp(goal, 1 - math.exp(-CAM_SMOOTH * dt))
+		s.camCF = current
+		camera.CFrame = current
+	end
+
+	-- HUD
+	local hp = player:GetAttribute("PD_HP")
+	local oppHp = player:GetAttribute("PD_OppHP")
+	if typeof(hp) == "number" then
+		s.bars.Me.Size = UDim2.fromScale(math.clamp(hp / 100, 0, 1), 1)
+	end
+	if typeof(oppHp) == "number" then
+		s.bars.Opp.Size = UDim2.fromScale(math.clamp(oppHp / 100, 0, 1), 1)
+	end
+	s.labels.OppName.Text = tostring(player:GetAttribute("PD_OppName") or "")
+	if s.body.Me then
+		updateBody(s.body.Me, "PD_J_", hp)
+		updateBody(s.body.Opp, "PD_OJ_", oppHp)
+	end
+	s.labels.Weapon.Text = tostring(player:GetAttribute("PD_Weapon") or "")
+	local result = player:GetAttribute("PD_Result")
+	local fightAt = player:GetAttribute("PD_FightAt")
+	local now = workspace:GetServerTimeNow()
+	if typeof(result) == "string" and result ~= "" then
+		s.labels.Big.Text = result
+	elseif typeof(fightAt) == "number" and now < fightAt then
+		s.labels.Big.Text = tostring(math.ceil(fightAt - now))
+	elseif typeof(fightAt) == "number" and now < fightAt + 1 then
+		s.labels.Big.Text = "FIGHT!"
+	else
+		s.labels.Big.Text = ""
+	end
+	s.labels.Small.Text = tostring(player:GetAttribute("PD_Disarmed") or "")
+	s.labels.Hint.Text = controlsHint()
+end
+
+-- ===== Start / stop =====
+local function stop()
+	local s = session
+	session = nil
+	if not s then
+		return
+	end
+	RunService:UnbindFromRenderStep("GladiatorDuels")
+	ContextActionService:UnbindAction("PD_Block")
+	ContextActionService:UnbindAction("PD_PadSwing")
+	ContextActionService:UnbindAction("PD_Stick")
+	for _, c in ipairs(s.connections) do
+		c:Disconnect()
+	end
+	if s.gui then
+		s.gui:Destroy()
+	end
+	if s.marker then
+		s.marker:Destroy()
+	end
+	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	local camera = workspace.CurrentCamera
+	if camera then
+		camera.CameraType = Enum.CameraType.Custom
+		camera.CameraSubject = s.humanoid
+	end
+	task.delay(0.2, function()
+		if s.humanoid.Parent and s.humanoid.Health > 0 then
+			s.humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+		end
+	end)
+end
+
+local function start()
+	stop()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not character or not humanoid or not root or not root:IsA("BasePart") then
+		return
+	end
+	-- Wait for the server's joints and weapon to replicate.
+	local deadline = os.clock() + 4
+	while
+		(not root:FindFirstChild("PD_Facing") or not root:FindFirstChild("PD_WeaponTarget"))
+		and os.clock() < deadline
+	do
+		task.wait(0.05)
+	end
+	if player:GetAttribute("PD_Active") ~= true then
+		return
+	end
+
+	local s: Session = {
+		character = character,
+		humanoid = humanoid,
+		root = root,
+		isR15 = humanoid.RigType == Enum.HumanoidRigType.R15,
+		targets = {},
+		shoulderRest = Vector3.new(1, 1.4, 0),
+		facing = nil,
+		weaponTarget = nil,
+		bladeLength = 3.5,
+		marker = nil,
+		yaw = GUARD_YAW,
+		aimYaw = GUARD_YAW,
+		aimPitch = GUARD_PITCH,
+		pitch = GUARD_PITCH,
+		swingMouse = false,
+		swingPad = false,
+		swingTouch = nil,
+		touchLast = nil,
+		stick = Vector2.zero,
+		blocking = false,
+		phase = 0,
+		camCF = nil,
+		connections = {},
+		gui = nil,
+		labels = {},
+		bars = {},
+		body = {},
+	}
+
+	-- Joints: Motor6Ds on classic rigs, AnimationConstraints on rigs with the avatar joint upgrade.
+	-- The server disabled them and added a target attachment "PD_T_<joint>" on each joint's Part0.
+	for _, joint in ipairs(character:GetDescendants()) do
+		local part0: Instance? = nil
+		local c0 = CFrame.identity
+		if joint:IsA("Motor6D") then
+			part0, c0 = joint.Part0, joint.C0
+		elseif joint:IsA("AnimationConstraint") and joint.Attachment0 then
+			part0, c0 = joint.Attachment0.Parent, joint.Attachment0.CFrame
+		end
+		if part0 then
+			local key = (string.gsub(joint.Name, " ", ""))
+			local t = part0:FindFirstChild("PD_T_" .. joint.Name)
+			if t and t:IsA("Attachment") then
+				s.targets[key] = { att = t, c0 = c0 }
+			end
+			if key == "RightShoulder" and part0:IsA("BasePart") then
+				local a0 = part0:FindFirstChild("PD_A0_" .. joint.Name)
+				if a0 and a0:IsA("Attachment") then
+					s.shoulderRest = root.CFrame:PointToObjectSpace(a0.WorldPosition)
+				end
+			end
+		end
+	end
+	local facing = root:FindFirstChild("PD_Facing")
+	if facing and facing:IsA("AlignOrientation") then
+		s.facing = facing
+	end
+	local weaponTarget = root:FindFirstChild("PD_WeaponTarget")
+	if weaponTarget and weaponTarget:IsA("Attachment") then
+		s.weaponTarget = weaponTarget
+	end
+	-- Blade length: from the grip to the far end of the Edge part.
+	local weapon = character:FindFirstChild("PD_Weapon")
+	local handle = weapon and weapon:FindFirstChild("Handle")
+	local grip = handle and handle:FindFirstChild("PD_Grip")
+	local edge = weapon and weapon:FindFirstChild("Edge")
+	if grip and grip:IsA("Attachment") and edge and edge:IsA("BasePart") then
+		local tip = if edge.Shape == Enum.PartType.Ball
+			then edge.Position + (edge.Position - grip.WorldPosition).Unit * edge.Size.X / 2
+			else (edge.CFrame * CFrame.new(0, edge.Size.Y / 2, 0)).Position
+		s.bladeLength = (tip - grip.WorldPosition).Magnitude
+	end
+	if TIP_MARKER then
+		local marker = Instance.new("Part")
+		marker.Name = "PD_TipMarker"
+		marker.Shape = Enum.PartType.Ball
+		marker.Size = Vector3.new(0.25, 0.25, 0.25)
+		marker.Material = Enum.Material.Neon
+		marker.Color = Color3.fromRGB(255, 230, 160)
+		marker.Anchored = true
+		marker.CanCollide = false
+		marker.CanQuery = false
+		marker.CanTouch = false
+		marker.CastShadow = false
+		marker.Transparency = 1
+		marker.Parent = workspace.CurrentCamera
+		s.marker = marker
+	end
+	session = s
+	buildHud(s)
+
+	-- Input
+	table.insert(
+		s.connections,
+		UserInputService.InputBegan:Connect(function(input, processed)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 and not processed then
+				s.swingMouse = true
+			end
+		end)
+	)
+	table.insert(
+		s.connections,
+		UserInputService.InputEnded:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				s.swingMouse = false
+				UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+			elseif input == s.swingTouch then
+				s.swingTouch = nil
+				s.touchLast = nil
+			end
+		end)
+	)
+	table.insert(
+		s.connections,
+		UserInputService.TouchMoved:Connect(function(touch)
+			if touch == s.swingTouch and s.touchLast then
+				local d = touch.Position - s.touchLast
+				s.touchLast = touch.Position
+				s.yaw += d.X * TOUCH_SENS
+				s.pitch -= d.Y * TOUCH_SENS
+			end
+		end)
+	)
+	table.insert(
+		s.connections,
+		humanoid:GetPropertyChangedSignal("PlatformStand"):Connect(function()
+			-- The server makes the body limp for knockdowns; get back up when it ends.
+			if not humanoid.PlatformStand and humanoid.Health > 0 then
+				humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
+		end)
+	)
+	ContextActionService:BindActionAtPriority("PD_Block", function(_, inputState)
+		if inputState == Enum.UserInputState.Begin then
+			s.blocking = true
+		elseif inputState == Enum.UserInputState.End or inputState == Enum.UserInputState.Cancel then
+			s.blocking = false
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, 3000, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2, Enum.KeyCode.F)
+	ContextActionService:BindActionAtPriority("PD_PadSwing", function(_, inputState)
+		s.swingPad = inputState == Enum.UserInputState.Begin or inputState == Enum.UserInputState.Change
+		return Enum.ContextActionResult.Sink
+	end, false, 3000, Enum.KeyCode.ButtonR2)
+	ContextActionService:BindActionAtPriority("PD_Stick", function(_, inputState, input)
+		if inputState == Enum.UserInputState.Cancel then
+			s.stick = Vector2.zero
+		else
+			s.stick = Vector2.new(input.Position.X, input.Position.Y)
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, 3000, Enum.KeyCode.Thumbstick2)
+
+	RunService:BindToRenderStep("GladiatorDuels", Enum.RenderPriority.Camera.Value + 1, function(dt)
+		if session == s then
+			update(s, dt)
+		end
+	end)
+end
+
+player:GetAttributeChangedSignal("PD_Active"):Connect(function()
+	if player:GetAttribute("PD_Active") == true then
+		start()
+	else
+		stop()
+	end
+end)
+
+-- ===== Server events (shoves, hit numbers) =====
+local function onEvent(kind: string, a: any, b: any, c: any, d: any)
+	local s = session
+	if kind == "Shove" and s and typeof(a) == "Vector3" then
+		-- Push every loose body part (each ragdoll limb is its own assembly).
+		for _, part in ipairs(s.character:GetDescendants()) do
+			if part:IsA("BasePart") and part.AssemblyRootPart == part and not part.Anchored then
+				part.AssemblyLinearVelocity += a
+			end
+		end
+	elseif kind == "Hit" and typeof(a) == "Vector3" then
+		local victim = d == true
+		popText(
+			a,
+			tostring(b) .. (c == "Head" and "!" or ""),
+			victim and Color3.fromRGB(255, 80, 60) or Color3.fromRGB(255, 255, 255)
+		)
+	elseif kind == "Parry" and typeof(a) == "Vector3" then
+		popText(a, "Parried", Color3.fromRGB(255, 210, 90))
+	elseif kind == "Injury" and typeof(a) == "Vector3" and type(b) == "string" then
+		-- A joint got worse ("Left knee broken!"). Shown a little above the hit so it does not cover the number.
+		popText(
+			a + Vector3.new(0, 1.5, 0),
+			b,
+			c == true and Color3.fromRGB(255, 140, 40) or Color3.fromRGB(255, 200, 120)
+		)
+	end
+end
+
+local function hookRemote(remote: Instance)
+	if remote.Name == "GladiatorDuelsEvent" and remote:IsA("RemoteEvent") then
+		remote.OnClientEvent:Connect(onEvent)
+	end
+end
+for _, child in ipairs(ReplicatedStorage:GetChildren()) do
+	hookRemote(child)
+end
+ReplicatedStorage.ChildAdded:Connect(hookRemote)
+
+-- ===== Swing effects for every duelling weapon (trail and swing sound) =====
+-- Runs for all players' weapons, not just your own, so everyone sees and hears a fast swing. Purely visual:
+-- speed here is measured locally from the edge's movement and never affects damage.
+local TRAIL_SPEED = 22 -- edge speed (studs/s) above which the trail shows
+local WHOOSH_SPEED = 45 -- edge speed above which a swing sound plays
+local WHOOSH_GAP = 0.35 -- seconds before the same weapon can whoosh again
+local WHOOSH_SOUND = "rbxasset://sounds/swordlunge.wav"
+
+type WeaponFx = { last: Vector3?, nextWhoosh: number, sound: Sound? }
+local weaponFx: { [BasePart]: WeaponFx } = setmetatable({}, { __mode = "k" }) :: any
+
+RunService.Heartbeat:Connect(function(dt)
+	if dt <= 0 then
+		return
+	end
+	local now = os.clock()
+	for _, p in ipairs(Players:GetPlayers()) do
+		local weapon = p.Character and p.Character:FindFirstChild("PD_Weapon")
+		local edge = weapon and weapon:FindFirstChild("Edge")
+		if edge and edge:IsA("BasePart") then
+			local fx = weaponFx[edge]
+			if not fx then
+				fx = { last = nil, nextWhoosh = 0, sound = nil }
+				weaponFx[edge] = fx
+			end
+			local pos = edge.Position
+			local speed = fx.last and (pos - fx.last).Magnitude / dt or 0
+			fx.last = pos
+			local trail = edge:FindFirstChild("PD_Trail")
+			if trail and trail:IsA("Trail") then
+				trail.Enabled = speed > TRAIL_SPEED
+			end
+			if speed > WHOOSH_SPEED and now >= fx.nextWhoosh then
+				fx.nextWhoosh = now + WHOOSH_GAP
+				local sound = fx.sound
+				if not sound then
+					local newSound = Instance.new("Sound")
+					newSound.Name = "PD_Whoosh"
+					newSound.SoundId = WHOOSH_SOUND
+					newSound.RollOffMaxDistance = 80
+					newSound.Parent = edge
+					fx.sound = newSound
+					sound = newSound
+				end
+				if sound then
+					sound.Volume = math.clamp(speed / 90, 0.3, 1)
+					sound.PlaybackSpeed = 0.9 + math.random() * 0.2
+					sound:Play()
+				end
+			end
+		end
+	end
+end)
