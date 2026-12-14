@@ -63,7 +63,8 @@ on the arena floor, losers go back to the box and winners get coins. It's owned 
 - **Sync rule (Mike, 2026-12-13), before and after every push or pull:** (1) `git fetch` and pull/rebase on the
   latest `main` before the first change of a session; (2) read the Google Change log, then the Developer guide
   (Locks, Claude notes); (3) check open GitHub PRs for overlapping files; (4) push only if all of that is clean.
-  Post any game change in the F chat "general" channel so Mike can spot overlaps. Mike holds the GameLoop lock:
+  (F chat "general" posts dropped 2026-12-14, agreed by Mike and Jon: the Change log, Handoff log and PR file list
+  show every change.) Mike holds the GameLoop lock:
   never edit `src/server/GameLoop.server.luau`.
 
 **Push checklist**
@@ -169,6 +170,11 @@ Tuning constants at the top of the file: `CHUTE_STEP`, `FADE_TIME`, `GATE_TIME`,
 
 ## 9. Testing Naval Battle
 
+**Working folder (from 2026-12-14):** Naval Battle work happens in the git worktree
+`C:\Users\jonat\Documents\roblox-game-naval` (branch jon/naval-bots and later jon/naval-*). The main folder
+`C:\Users\jonat\Documents\roblox-game` is shared with other threads (Gladiator Duels); don't switch branches there.
+Only one `rojo serve` can use port 34872 at a time: for a Naval test run start-test.ps1 from roblox-game-naval.
+
 Shortcut for steps 1 and 3: `powershell -ExecutionPolicy Bypass -File tools\start-test.ps1` (backs up the old test copy, waits for
 the fresh download, copies the ForceGame line to the clipboard, starts Rojo; `-Game <Name>` for other games).
 
@@ -202,11 +208,13 @@ the fresh download, copies the ForceGame line to the clipboard, starts Rojo; `-G
   - The last ship afloat, or the last team standing, wins.
 - **Ships:** build them as a template in `ServerStorage.MiniGameAssets`, cloned into `workspace.Arenas` each round, and
   moved by the server.
-- **QUEUED (after phase 2): crew bots for low player counts.** Requested by Jon 2026-12-13. Fill empty
-  crew slots so every ship sails with 5 roles (helmsman, 2 gunners, 2 loaders). Plan: server-side NPC rigs
-  (R15 dummies, team-coloured, "Bot" name tag), seated in empty role seats; bot helmsman steers toward the nearest
-  enemy / rams, bot gunners fire when a target is in arc, bot loaders reload. Bots never win or count as alive
-  players; a crew of only bots is not a team. Decide: minimum ships (always 4 with bots?) and bot difficulty.
+- **Crew bots (branch jon/naval-bots, 2026-12-13).** Jon's picks: always 4 ships; bots fill every empty role
+  (helmsman, 2 gunners, 2 loaders); Medium skill; ships crewed only by bots still sail but can't win. Bots never
+  count as players. `Bots.luau`: 3-part massless rigs welded to the deck (no Humanoid, no pathfinding), AI at 5 Hz,
+  loaders walk by tweening the weld, all actions go through the Combat bot API (same rules as players). A bot hit
+  by a cannonball or spear is knocked off and removed. ServerStorage attributes: `NavalBots = false` turns bots off,
+  `NavalBotSkill` = Easy / Medium / Hard (default Medium). In Studio the server prints
+  "Naval Battle perf: ..." every 10 s (ships + combat + bots time per frame).
 - **TODO (later): smoother flood fill.** Terrain water rises in visible steps (2 terrain writes per second,
   `TERRAIN_RATE`; measured 49 writes, max 1.2 ms each, so there is headroom to raise the rate or animate the
   FloodWater part surface on top while terrain fills underneath). Requested by Jon 2026-12-13.

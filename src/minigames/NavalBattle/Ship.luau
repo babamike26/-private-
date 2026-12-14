@@ -39,6 +39,9 @@ export type Ship = {
 	alignOri: AlignOrientation,
 	linVel: LinearVelocity,
 	hpLabel: TextLabel,
+	-- set by Bots.luau when a bot steers this ship (used only while no player sits at the helm)
+	botThrottle: number?,
+	botSteer: number?,
 }
 
 Ship.MAX_HP = 100
@@ -445,6 +448,8 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 		alignOri = alignOri,
 		linVel = linVel,
 		hpLabel = label,
+		botThrottle = nil,
+		botSteer = nil,
 	}
 	Ship.updateLabel(ship)
 	return ship
@@ -518,6 +523,9 @@ function Ship.step(ship: Ship, dt: number, now: number, center: Vector3, limit: 
 	if not locked and ship.helm.Occupant then
 		throttle = ship.helm.ThrottleFloat
 		steer = ship.helm.SteerFloat
+	elseif not locked and ship.botThrottle then
+		throttle = ship.botThrottle :: number
+		steer = ship.botSteer or 0
 	end
 
 	local target = if throttle >= 0 then throttle * MAX_SPEED else throttle * REVERSE_SPEED

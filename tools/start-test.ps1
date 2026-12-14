@@ -4,6 +4,11 @@
 #   powershell -ExecutionPolicy Bypass -File tools\start-test.ps1
 #   powershell -ExecutionPolicy Bypass -File tools\start-test.ps1 -Game ChariotDodge
 #
+# Two working folders share one Rojo port (34872), so only one can serve at a time:
+#   C:\Users\jonat\Documents\roblox-game-naval   Naval Battle (git worktree, branch jon/naval-*)
+#   C:\Users\jonat\Documents\roblox-game         other work (e.g. Gladiator Duels)
+# Run this script from the folder whose code you want in Studio; stop the other folder's Rojo first (Ctrl+C).
+#
 # What it does:
 #   1. Renames the old snapshots\test.rbxl to test-<yyyy-MM-dd-HHmm>.rbxl (keeps the newest 5 such backups).
 #   2. Tells you how to download a fresh copy of the live place (the one step Studio can't script), then waits
