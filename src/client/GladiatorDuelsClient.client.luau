@@ -36,9 +36,9 @@ local RETURN_RATE = 2.5 -- how fast the aim settles back to guard when you are n
 local YAW_LIMIT = math.rad(60) -- side to side: swings stay in front of the body
 local AIM_SLEW = math.rad(500) -- fastest the weapon's aim can turn, per second
 local PITCH_MIN, PITCH_MAX = math.rad(-40), math.rad(35) -- up and down: no swinging over the head
-local GUARD_YAW, GUARD_PITCH = math.rad(15), math.rad(-5)
+local GUARD_YAW, GUARD_PITCH = math.rad(8), math.rad(12) -- at rest the point is up, towards the opponent's face
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- block: blade held across the body
-local HAND_DISTANCE = 2.1 -- hand distance from the shoulder along the aim (an R15 arm reaches about 2.4)
+local HAND_DISTANCE = DuelPose.HAND_REACH -- the tip rides a sphere this much bigger than the blade is long
 -- The aim is the weapon tip's point on a sphere round the chest: a mouse swipe from left to right moves the
 -- tip along the same arc.
 local TIP_MARKER = true -- show a small dot where the tip is being pulled while swinging
@@ -547,6 +547,12 @@ local function update(s: Session, dt: number)
 	end
 	-- Studio-only test hook: a server-set player attribute PD_DebugAim (Vector2, degrees) holds the aim there.
 	local debugAim = if RunService:IsStudio() then player:GetAttribute("PD_DebugAim") else nil
+	-- The workspace attribute PD_DebugSweep (number: sweeps per second) swings the aim in a figure of eight.
+	local debugSweep = if RunService:IsStudio() then workspace:GetAttribute("PD_DebugSweep") else nil
+	if type(debugSweep) == "number" and debugSweep > 0 then
+		local t = os.clock() * debugSweep * math.pi * 2
+		debugAim = Vector2.new(55 * math.sin(t), 35 * math.sin(t * 2))
+	end
 	if typeof(debugAim) == "Vector2" then
 		s.yaw, s.pitch = math.rad(debugAim.X), math.rad(debugAim.Y)
 	end
@@ -611,19 +617,19 @@ local function update(s: Session, dt: number)
 	local yaw, pitch = s.aimYaw, s.aimPitch
 
 	-- Weapon targets
-	-- The shoulder point is fixed relative to the root (measured once at the start). Using the live, swaying
-	-- shoulder would make the target chase the body, and the body chase the target.
-	local shoulderPos = basis:PointToWorldSpace(s.shoulderRest)
+	-- Everything is measured from points fixed to the root (the shoulder was measured once at the start). Using
+	-- the live, swaying body would make the target chase the body, and the body chase the target.
 	if s.weaponTarget then
 		-- The aim picks the tip point on a sphere round the chest (ARC_CENTRE, in front of the body). The hand
-		-- sits on the line from the shoulder to that point and the blade points from the hand to it, so the tip
+		-- sits close to the body, on the line from the belt to that point (DuelPose.handPoint), and the blade
+		-- points from the hand to it, so the tip
 		-- follows the mouse's arc and the sphere's centre keeps it in front of the face, never behind the head.
 		local centre = basis:PointToWorldSpace(
 			Vector3.new(s.shoulderRest.X * ARC_CENTRE.X, s.shoulderRest.Y + ARC_CENTRE.Y, ARC_CENTRE.Z)
 		)
 		local aimWorld = basis:VectorToWorldSpace(aimDir(yaw, pitch))
 		local tipPos = centre + aimWorld * (HAND_DISTANCE + s.bladeLength)
-		local handPos = shoulderPos + (tipPos - shoulderPos).Unit * HAND_DISTANCE
+		local handPos = DuelPose.handPoint(basis, s.shoulderRest, tipPos, s.bladeLength)
 		if reach then
 			-- Thrust: hand and tip move together along the aim, so the blade drives in point first.
 			tipPos += aimWorld * reach

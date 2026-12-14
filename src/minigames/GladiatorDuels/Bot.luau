@@ -28,9 +28,9 @@ local Bot = {}
 local YAW_LIMIT = math.rad(60)
 local AIM_SLEW = math.rad(500)
 local PITCH_MIN, PITCH_MAX = math.rad(-40), math.rad(35)
-local GUARD_YAW, GUARD_PITCH = math.rad(15), math.rad(-5)
+local GUARD_YAW, GUARD_PITCH = math.rad(8), math.rad(12)
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30)
-local HAND_DISTANCE = 2.1
+local HAND_DISTANCE = DuelPose.HAND_REACH
 local ARC_CENTRE = Vector3.new(0.25, -0.2, -0.8)
 
 -- ===== Bot behaviour =====
@@ -290,10 +290,9 @@ function Bot.stepController(ctl: Controller, model: Model, root: BasePart, dt: n
 	local weaponTarget = cache.weaponTarget
 	if weaponTarget then
 		local sr = cache.shoulderRest
-		local shoulderPos = basis:PointToWorldSpace(sr)
 		local centre = basis:PointToWorldSpace(Vector3.new(sr.X * ARC_CENTRE.X, sr.Y + ARC_CENTRE.Y, ARC_CENTRE.Z))
 		local tipPos = centre + basis:VectorToWorldSpace(aimDir(yaw, pitch)) * (HAND_DISTANCE + cache.bladeLength)
-		local handPos = shoulderPos + (tipPos - shoulderPos).Unit * HAND_DISTANCE
+		local handPos = DuelPose.handPoint(basis, sr, tipPos, cache.bladeLength)
 		local aim = (tipPos - handPos).Unit
 		local up = basis.UpVector
 		if math.abs(aim:Dot(up)) > 0.97 then

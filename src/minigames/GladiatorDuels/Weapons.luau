@@ -2,8 +2,9 @@
 -- Weapons.luau (child of GladiatorDuels)
 -- The weapon pool, and the code that builds a weapon and puts it in a fighter's right hand.
 --
--- One-handed weapons only for now (Jon, 2026-12-13): spears, shields and two-handed weapons are out until the
--- one-handed swing feels smooth. They are in git history (commit 74f0396) if they come back.
+-- Two-handed weapons (Jon, 2026-12-14, from a longsword reference sheet): a long hilt, the right hand under the
+-- guard and the left hand lower down by the pommel. The right hand is welded to the hilt; the left hand is
+-- pulled to it ("PD_OffHandPull") and lets go for a shove. Spears and shields are still out.
 --
 -- Every weapon is built with its grip at the origin and the blade pointing along +Y.
 -- One part per weapon is the "Edge": the only part that deals damage. It carries the weapon's mass, so a heavy
@@ -36,6 +37,7 @@ export type Rig = {
 	Handle: BasePart,
 	Edge: BasePart,
 	Grip: Attachment,
+	OffHand: AlignPosition?, -- pulls the left hand to the hilt (nil if the rig has no left hand)
 	Weld: Weld,
 	AlignPos: AlignPosition,
 	AlignRot: AlignOrientation,
@@ -43,8 +45,8 @@ export type Rig = {
 
 -- Matched loadouts: both fighters in a duel get the same one.
 Weapons.Pool = {
-	{ Id = "Gladius", Name = "Gladius", Weight = 1.0, Mass = 4, Reach = 3.6, DamageType = "Sharp" },
-	{ Id = "Mace", Name = "Mace", Weight = 1.35, Mass = 5, Reach = 3.6, DamageType = "Blunt" },
+	{ Id = "Longsword", Name = "Longsword", Weight = 1.0, Mass = 4, Reach = 4.8, DamageType = "Sharp" },
+	{ Id = "Mace", Name = "War mace", Weight = 1.35, Mass = 5, Reach = 4.5, DamageType = "Blunt" },
 } :: { Def }
 
 -- Arm strength. Tune these first if swings feel too floaty (raise) or too twitchy (lower).
@@ -54,7 +56,9 @@ local ARM_RESPONSIVENESS = 55
 local WRIST_TORQUE = 5000 -- AlignOrientation.MaxTorque on the grip
 local WRIST_SPEED = 22 -- AlignOrientation.MaxAngularVelocity, rad/s
 local WRIST_RESPONSIVENESS = 50
-local GRIP_TILT = math.rad(40) -- blade tilt from the line of the arm towards the front of the fist
+local GRIP_TILT = math.rad(45) -- blade tilt from the line of the arm towards the front of the fist
+local OFF_GRIP = 0.85 -- the left hand holds the hilt this far below the right hand (towards the pommel)
+local OFF_HAND_FORCE = 1800 -- how hard the left hand is held to the hilt
 
 local STEEL = Color3.fromRGB(196, 200, 206)
 local BRONZE = Color3.fromRGB(176, 124, 58)
@@ -173,12 +177,13 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame)
 	local edge: BasePart
 
 	if def.Id == "Mace" then
-		handle = makePart(model, "Handle", Vector3.new(0.3, 3, 0.3), CFrame.new(0, 0.9, 0), WOOD, Enum.Material.Wood)
+		handle = makePart(model, "Handle", Vector3.new(0.3, 4.6, 0.3), CFrame.new(0, 1.0, 0), WOOD, Enum.Material.Wood)
+		makePart(model, "Cap", Vector3.new(0.4, 0.25, 0.4), CFrame.new(0, -1.35, 0), BRONZE, Enum.Material.Metal)
 		edge = makePart(
 			model,
 			"Edge",
 			Vector3.new(1.3, 1.3, 1.3),
-			CFrame.new(0, 2.8, 0),
+			CFrame.new(0, 3.6, 0),
 			STEEL,
 			Enum.Material.DiamondPlate,
 			Enum.PartType.Ball
@@ -189,26 +194,34 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame)
 				model,
 				"Flange",
 				Vector3.new(0.15, 1.1, 0.6),
-				CFrame.new(0, 2.8, 0) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, 0.55),
+				CFrame.new(0, 3.6, 0) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, 0.55),
 				BRONZE,
 				Enum.Material.Metal
 			)
 		end
 		addTrail(edge, Vector3.new(0, -0.5, 0), Vector3.new(0, 0.5, 0))
-	else -- Gladius
-		handle = makePart(model, "Handle", Vector3.new(0.3, 1, 0.3), CFrame.new(0, 0, 0), LEATHER, Enum.Material.Fabric)
-		makePart(model, "Guard", Vector3.new(0.9, 0.2, 0.35), CFrame.new(0, 0.6, 0), BRONZE, Enum.Material.Metal)
+	else -- Longsword: hilt long enough for two hands, a wide cross guard, a tapered point
+		handle = makePart(
+			model,
+			"Handle",
+			Vector3.new(0.28, 1.8, 0.28),
+			CFrame.new(0, -0.5, 0),
+			LEATHER,
+			Enum.Material.Fabric
+		)
+		makePart(model, "Guard", Vector3.new(1.5, 0.2, 0.35), CFrame.new(0, 0.5, 0), BRONZE, Enum.Material.Metal)
 		makePart(
 			model,
 			"Pommel",
-			Vector3.new(0.4, 0.4, 0.4),
-			CFrame.new(0, -0.6, 0),
+			Vector3.new(0.45, 0.45, 0.45),
+			CFrame.new(0, -1.55, 0),
 			BRONZE,
 			Enum.Material.Metal,
 			Enum.PartType.Ball
 		)
-		edge = makePart(model, "Edge", Vector3.new(0.45, 2.8, 0.12), CFrame.new(0, 2.1, 0), STEEL, Enum.Material.Metal)
-		addTrail(edge, Vector3.new(0, -1.2, 0), Vector3.new(0, 1.4, 0))
+		edge = makePart(model, "Edge", Vector3.new(0.42, 3.9, 0.12), CFrame.new(0, 2.55, 0), STEEL, Enum.Material.Metal)
+		makePart(model, "Point", Vector3.new(0.26, 0.4, 0.1), CFrame.new(0, 4.6, 0), STEEL, Enum.Material.Metal)
+		addTrail(edge, Vector3.new(0, -1.7, 0), Vector3.new(0, 1.95, 0))
 	end
 
 	setMass(edge, def.Mass)
@@ -290,8 +303,35 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	alignRot.Responsiveness = WRIST_RESPONSIVENESS
 	alignRot.Parent = handle
 
+	-- The left hand holds the hilt below the right one. It is pulled there rather than welded, so the fighter's
+	-- own pose code can let go (a shove, a severed arm) by switching the pull off.
+	local offGrip = Instance.new("Attachment")
+	offGrip.Name = "PD_OffGrip"
+	offGrip.CFrame = grip * CFrame.new(0, -OFF_GRIP, 0)
+	offGrip.Parent = handle
+	local offHand: AlignPosition? = nil
+	local leftHand = findPart(character, { "LeftHand", "Left Arm" })
+	if leftHand then
+		local palm = Instance.new("Attachment")
+		palm.Name = "PD_OffHand"
+		palm.Position = if leftHand.Name == "LeftHand" then Vector3.new(0, -0.15, 0) else Vector3.new(0, -1, 0)
+		palm.Parent = leftHand
+		local pull = Instance.new("AlignPosition")
+		pull.Name = "PD_OffHandPull"
+		pull.Mode = Enum.PositionAlignmentMode.TwoAttachment
+		pull.Attachment0 = palm
+		pull.Attachment1 = offGrip
+		pull.ReactionForceEnabled = true
+		pull.MaxForce = OFF_HAND_FORCE
+		pull.MaxVelocity = ARM_SPEED
+		pull.Responsiveness = ARM_RESPONSIVENESS
+		pull.Parent = handle
+		offHand = pull
+	end
+
 	character:SetAttribute("PD_WeaponId", def.Id)
 	return {
+		OffHand = offHand,
 		Def = def,
 		Model = model,
 		Handle = handle,
@@ -309,9 +349,17 @@ function Weapons.SetArmStrength(rig: Rig, mult: number)
 	rig.AlignRot.MaxTorque = WRIST_TORQUE * mult
 end
 
+-- The left hand lets go of the hilt (its arm was cut off, or the weapon was dropped).
+function Weapons.ReleaseOffHand(rig: Rig)
+	if rig.OffHand then
+		rig.OffHand.Enabled = false
+	end
+end
+
 -- Knocks the weapon out of the hand. It falls to the ground until Regrip.
 function Weapons.Drop(rig: Rig)
 	rig.Weld.Enabled = false
+	Weapons.ReleaseOffHand(rig)
 	rig.AlignPos.Enabled = false
 	rig.AlignRot.Enabled = false
 end
@@ -323,12 +371,18 @@ function Weapons.Regrip(rig: Rig)
 		rig.Model:PivotTo(w.Part0.CFrame * w.C0 * w.C1:Inverse())
 	end
 	w.Enabled = true
+	if rig.OffHand then
+		rig.OffHand.Enabled = true
+	end
 	rig.AlignPos.Enabled = true
 	rig.AlignRot.Enabled = true
 end
 
 function Weapons.Unequip(character: Model?, rig: Rig?)
 	if rig then
+		if rig.OffHand and rig.OffHand.Attachment0 then
+			rig.OffHand.Attachment0:Destroy()
+		end
 		rig.Model:Destroy()
 	end
 	if character then

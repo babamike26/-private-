@@ -58,6 +58,12 @@ local GUARD_ELBOW = math.rad(100)
 local BLOCK_LIFT = math.rad(70)
 local GUARD_SWING = 0.25 -- share of the aim's yaw the free arm swings with, for balance
 local ELBOW_POLE = Vector3.new(0.55, -1, 0.4) -- where the weapon elbow points, in chest space (out, down, back)
+local OFF_ELBOW_POLE = Vector3.new(-0.7, -1, 0.3) -- the same for the left elbow while its hand is on the hilt
+-- Where the hands work: the weapon hand sits HAND_REACH from a point at the belt (HANDS_CENTRE: X right, Y from
+-- the weapon shoulder, Z back), on the line from that point to the weapon's tip. The blade then swings round
+-- the hands, which stay close to the body, as in a two-handed guard.
+local HAND_REACH = 0.9
+local HANDS_CENTRE = Vector3.new(0.15, -1.1, -0.35)
 local HEAD_PITCH_LIMIT = math.rad(35)
 
 local BREATH_RATE = 1.9 -- radians per second (about 0.3 breaths a second)
@@ -103,6 +109,11 @@ export type Pose = {
 	clock: number,
 	upperArm: number,
 	lowerArm: number,
+	leftUpperArm: number,
+	leftLowerArm: number,
+	offGrip: Attachment?, -- the left hand's place on the hilt (found when first needed)
+	offPull: AlignPosition?, -- holds the left hand there
+	gripWeld: Weld?, -- the weapon hand's weld: off while the weapon is dropped
 }
 
 export type Input = {
@@ -240,6 +251,12 @@ function DuelPose.new(character: Model): Pose?
 		clock = math.random() * 10,
 		upperArm = boneLength(shoulder, elbow) or 0.8,
 		lowerArm = boneLength(elbow, wrist) or 0.8,
+		leftUpperArm = if joints.LeftShoulder and joints.LeftElbow
+			then boneLength(joints.LeftShoulder, joints.LeftElbow) or 0.8
+			else 0.8,
+		leftLowerArm = if joints.LeftElbow and joints.LeftWrist
+			then boneLength(joints.LeftElbow, joints.LeftWrist) or 0.8
+			else 0.8,
 	}
 end
 
@@ -347,6 +364,46 @@ local function poseLeg(p: Pose, foot: Foot, basis: CFrame)
 	setJoint(foot.ankle, (pelvisRot * hipRot * kneeRot):Inverse() * footRot)
 end
 
+-- ===== Hands =====
+-- Where the weapon hand goes for a tip at `tipPos` (world). `shoulderRest` is the weapon shoulder in root space,
+-- `bladeLength` the distance from the grip to the tip.
+function DuelPose.handPoint(basis: CFrame, shoulderRest: Vector3, tipPos: Vector3, bladeLength: number): Vector3
+	local centre = basis:PointToWorldSpace(Vector3.new(HANDS_CENTRE.X, shoulderRest.Y + HANDS_CENTRE.Y, HANDS_CENTRE.Z))
+	return tipPos - unit(tipPos - centre, basis.LookVector) * bladeLength
+end
+
+-- Switches the left hand's hold on the hilt on or off, and returns its place on the hilt while it holds.
+-- It holds when `want` is true, the weapon is in the weapon hand and the left hand has not been cut off.
+local function offHand(p: Pose, want: boolean): Attachment?
+	local pull = p.offPull
+	if not pull or not pull.Parent then
+		local weapon = p.character:FindFirstChild("PD_Weapon")
+		local handle = weapon and weapon:FindFirstChild("Handle")
+		local found = handle and handle:FindFirstChild("PD_OffHandPull")
+		local grip = handle and handle:FindFirstChild("PD_OffGrip")
+		local weld = handle and handle:FindFirstChild("PD_GripWeld")
+		if not (found and found:IsA("AlignPosition") and grip and grip:IsA("Attachment")) then
+			return nil
+		end
+		pull = found
+		p.offPull = found
+		p.offGrip = grip
+		p.gripWeld = if weld and weld:IsA("Weld") then weld else nil
+	end
+	local palm = pull.Attachment0
+	local hand = palm and palm.Parent
+	local weld = p.gripWeld
+	local hold = want
+		and hand ~= nil
+		and not hand:GetAttribute("PD_Severed")
+		and (weld == nil or weld.Enabled)
+		and not p.humanoid.PlatformStand
+	if pull.Enabled ~= hold then
+		pull.Enabled = hold
+	end
+	return if hold then p.offGrip else nil
+end
+
 -- ===== Every frame =====
 function DuelPose.step(p: Pose, dt: number, input: Input)
 	local root = p.root
@@ -387,9 +444,17 @@ function DuelPose.step(p: Pose, dt: number, input: Input)
 	end
 	setJoint(joints.Neck, (rootRot * waistRot):Inverse() * CFrame.Angles(lookPitch, 0, 0))
 
-	-- Free (left) arm: a guard by the chest, higher when blocking; a shove drives it straight out
+	-- Left arm: on the hilt below the weapon hand. A shove lets go and drives it straight out; with the weapon
+	-- dropped (or the arm cut) it is a guard by the chest instead.
 	local shoveLift = input.shoveLift
-	if shoveLift then
+	local offGrip = offHand(p, shoveLift == nil)
+	local leftShoulder = joints.LeftShoulder
+	if offGrip and leftShoulder and leftShoulder.a0.Parent then
+		local d = p.chest.CFrame:VectorToObjectSpace(offGrip.WorldPosition - leftShoulder.a0.WorldPosition)
+		local u, bend, away = solve(d, p.leftUpperArm, p.leftLowerArm, OFF_ELBOW_POLE)
+		setJoint(leftShoulder, limbFrame(u, away, 1))
+		setJoint(joints.LeftElbow, CFrame.Angles(bend, 0, 0))
+	elseif shoveLift then
 		setJoint(joints.LeftShoulder, CFrame.Angles(0, -STANCE_YAW, 0) * CFrame.Angles(shoveLift, 0, 0))
 		setJoint(joints.LeftElbow, CFrame.Angles(input.shoveElbow, 0, 0))
 	else
@@ -423,5 +488,7 @@ function DuelPose.step(p: Pose, dt: number, input: Input)
 		poseLeg(p, foot, basis)
 	end
 end
+
+DuelPose.HAND_REACH = HAND_REACH
 
 return DuelPose

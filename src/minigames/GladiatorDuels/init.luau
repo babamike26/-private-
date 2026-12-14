@@ -15,7 +15,7 @@
 -- Duel losers are knocked out of the round with ctx.Eliminate. The champion is the round's winner.
 --
 -- ===== The fighting =====
--- Both fighters in a duel get the same random one-handed weapon (Weapons.luau): gladius or mace.
+-- Both fighters in a duel get the same random two-handed weapon (Weapons.luau): longsword or war mace.
 -- (Spears, shields and two-handed weapons are out for now, 2026-12-13.)
 -- Bodies are active ragdolls (Ragdoll.luau). The fighter's own client (src/client/GladiatorDuelsClient)
 -- moves the weapon from mouse / touch / gamepad input with physics constraints, so a swing has weight and
@@ -26,11 +26,11 @@
 --   leg x0.5 and the fighter is slowed for SLOW_TIME.
 -- Thrust (stab, client key E / X button / Thrust button): an edge moving tip first along the blade counts as a
 -- thrust (isThrust). It hits at lower speed than a swing, with its own damage (THRUST_*) and cooldown; the
--- gladius stabs hard (Sharp Thrust x1.3), the mace only jabs (Blunt Thrust x0.7).
+-- longsword stabs hard (Sharp Thrust x1.3), the mace only jabs (Blunt Thrust x0.7).
 -- Shove (R / Y / Shove button): the free left hand pushed fast into the opponent knocks them back and staggers
 -- them, no damage (checkShove). Dodge (Q / B / Dodge button) is a client-only side-step hop.
 -- Every limb joint also has its own health (injure): a hurt joint's muscle weakens, a broken one hangs limp.
--- Hurt or broken legs slow the fighter; an injured weapon arm swings weaker. The gladius is Sharp (wears joints
+-- Hurt or broken legs slow the fighter; an injured weapon arm swings weaker. The longsword is Sharp (wears joints
 -- down fast, less knockback); the mace is Blunt (more knockback, a heavy hit breaks a joint outright).
 -- A Sharp hit on an already broken joint severs the limb there (it falls off; no blood). A severed weapon arm
 -- drops the weapon for the rest of the duel. Teardown puts limbs back after the duel.
@@ -91,6 +91,7 @@ local THRUST_COOLDOWN = 0.9
 local SHOVE_MIN_SPEED = 7 -- left hand speed (studs/s)
 local SHOVE_RADIUS = 1.3 -- how close to the hand a body part must be
 local SHOVE_STRAIGHT = 0.8 -- the arm must be at least this straight (hand distance from the upper arm, share of full)
+local SHOVE_OFF_HILT = 0.9 -- the hand must be at least this far from its place on the hilt
 local SHOVE_SPEED = 26 -- knockback speed given to the opponent
 local SHOVE_STAGGER = 0.8
 local SHOVE_COOLDOWN = 1.6
@@ -134,7 +135,7 @@ local SEVER_PARTS: { [string]: { string } } = {
 -- Damage types. Joint = share of the hit (before the body-zone multiplier) that goes into the joint.
 -- Knockback scales the shove. A single Blunt hit of Fracture or more (before zones) breaks the joint outright.
 -- Sever: a hit of this much or more (before zones) on an already broken joint cuts the limb off there.
--- Thrust: damage multiplier for a thrust (a gladius stabs well; a mace only jabs).
+-- Thrust: damage multiplier for a thrust (a longsword stabs well; a mace only jabs).
 type DamageType = { Joint: number, Knockback: number, Fracture: number?, Sever: number?, Thrust: number }
 local DAMAGE_TYPES: { [string]: DamageType } = {
 	Sharp = { Joint = 0.9, Knockback = 0.7, Fracture = nil, Sever = 22, Thrust = 1.3 },
@@ -542,6 +543,9 @@ local function sever(victim: Fighter, key: string)
 		end
 	end
 	local rig = victim.Rig
+	if rig and side == "Left" and (joint == "Shoulder" or joint == "Elbow" or joint == "Wrist") then
+		Weapons.ReleaseOffHand(rig) -- the cut arm no longer holds the hilt
+	end
 	if rig and isWeaponArm(key) then
 		Weapons.Drop(rig)
 		victim.WeaponBackAt = math.huge -- never regripped this duel
@@ -876,6 +880,13 @@ local function checkShove(attacker: Fighter, now: number, remote: RemoteEvent)
 	end
 	local hand = attacker.Character:FindFirstChild("LeftHand") or attacker.Character:FindFirstChild("Left Arm")
 	if not hand or not hand:IsA("BasePart") or hand:GetAttribute("PD_Severed") then
+		return
+	end
+	-- A hand that is on the hilt moves with every swing and thrust: only a hand that has let go can shove.
+	local arig = attacker.Rig
+	local offGrip = arig and arig.Weld.Enabled and arig.Handle:FindFirstChild("PD_OffGrip")
+	if offGrip and offGrip:IsA("Attachment") and (hand.Position - offGrip.WorldPosition).Magnitude < SHOVE_OFF_HILT then
+		table.clear(attacker.HandSamples)
 		return
 	end
 	-- Hand position relative to the root, so walking into someone is not a shove.
