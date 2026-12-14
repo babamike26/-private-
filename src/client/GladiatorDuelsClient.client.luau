@@ -1086,3 +1086,183 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 end)
+
+-- ===== Spectating (out of the tournament) =====
+-- The server marks an eliminated player PD_Spectate and lists every running duel as a "PD_Duel" card in
+-- workspace.Arenas.GladiatorDuels (names, the two root parts, Done). The camera circles one duel; a click, tap,
+-- E / Q or R1 / L1 switches duel, and a finished duel is left for one still going.
+local SPECTATE_DISTANCE, SPECTATE_HEIGHT = 24, 11
+local SPECTATE_TURN = math.rad(12) -- camera orbit speed, per second
+
+local spectating = false
+local spectateIndex = 1
+local spectateAngle = 0
+local spectateGui: ScreenGui? = nil
+local spectateLabel: TextLabel? = nil
+local spectateConn: RBXScriptConnection? = nil
+
+local function duelCards(): { Configuration }
+	local out: { Configuration } = {}
+	local arenas = workspace:FindFirstChild("Arenas")
+	local folder = arenas and arenas:FindFirstChild("GladiatorDuels")
+	if folder then
+		for _, d in ipairs(folder:GetDescendants()) do
+			if d:IsA("Configuration") and d.Name == "PD_Duel" then
+				table.insert(out, d)
+			end
+		end
+	end
+	return out
+end
+
+local function cardRoots(card: Configuration): (BasePart?, BasePart?)
+	local a, b = card:FindFirstChild("RootA"), card:FindFirstChild("RootB")
+	local ra = if a and a:IsA("ObjectValue") then a.Value else nil
+	local rb = if b and b:IsA("ObjectValue") then b.Value else nil
+	return if ra and ra:IsA("BasePart") and ra.Parent then ra else nil,
+		if rb and rb:IsA("BasePart") and rb.Parent then rb else nil
+end
+
+local function spectateStep(dt: number)
+	local camera = workspace.CurrentCamera
+	local label = spectateLabel
+	if not camera or session then
+		return
+	end
+	local cards = duelCards()
+	-- Prefer duels still going; with none, show the last ones until the round folder goes.
+	local live: { Configuration } = {}
+	for _, card in ipairs(cards) do
+		if card:GetAttribute("Done") ~= true then
+			table.insert(live, card)
+		end
+	end
+	local list = if #live > 0 then live else cards
+	spectateAngle += SPECTATE_TURN * dt
+	camera.CameraType = Enum.CameraType.Scriptable
+	if #list == 0 then
+		-- Between rounds: the whole arena from above.
+		local eye = Vector3.new(math.cos(spectateAngle) * 150, 90, math.sin(spectateAngle) * 150)
+		camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(eye, Vector3.new(0, 0, 0)), math.min(1, dt * 3))
+		if label then
+			label.Text = "Spectating. Next round soon..."
+		end
+		return
+	end
+	spectateIndex = (spectateIndex - 1) % #list + 1
+	local card = list[spectateIndex]
+	local ra, rb = cardRoots(card)
+	local focus: Vector3
+	if ra and rb then
+		focus = (ra.Position + rb.Position) / 2
+	elseif ra or rb then
+		focus = ((ra or rb) :: BasePart).Position
+	else
+		spectateIndex += 1
+		return
+	end
+	local eye = focus
+		+ Vector3.new(
+			math.cos(spectateAngle) * SPECTATE_DISTANCE,
+			SPECTATE_HEIGHT,
+			math.sin(spectateAngle) * SPECTATE_DISTANCE
+		)
+	camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(eye, focus + Vector3.new(0, 1, 0)), math.min(1, dt * 6))
+	if label then
+		label.Text = string.format(
+			"Spectating %d of %d: %s vs %s%s\nClick, tap or E / Q to switch",
+			spectateIndex,
+			#list,
+			tostring(card:GetAttribute("NameA")),
+			tostring(card:GetAttribute("NameB")),
+			if card:GetAttribute("Done") == true then " (over)" else ""
+		)
+	end
+end
+
+local function stopSpectating()
+	if not spectating then
+		return
+	end
+	spectating = false
+	RunService:UnbindFromRenderStep("GladiatorDuelsSpectate")
+	ContextActionService:UnbindAction("PD_SpectateNext")
+	ContextActionService:UnbindAction("PD_SpectatePrev")
+	if spectateConn then
+		spectateConn:Disconnect()
+		spectateConn = nil
+	end
+	if spectateGui then
+		spectateGui:Destroy()
+		spectateGui = nil
+		spectateLabel = nil
+	end
+	local camera = workspace.CurrentCamera
+	if camera and not session then
+		camera.CameraType = Enum.CameraType.Custom
+	end
+end
+
+local function startSpectating()
+	if spectating then
+		return
+	end
+	spectating = true
+	spectateIndex = 1
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "GladiatorDuelsSpectate"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	local label = Instance.new("TextLabel")
+	label.AnchorPoint = Vector2.new(0.5, 1)
+	label.Position = UDim2.new(0.5, 0, 1, -30)
+	label.Size = UDim2.fromOffset(520, 56)
+	label.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+	label.BackgroundTransparency = 0.35
+	label.TextColor3 = Color3.fromRGB(255, 255, 255)
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 18
+	label.Text = "Spectating"
+	label.Parent = gui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = label
+	gui.Parent = player:WaitForChild("PlayerGui")
+	spectateGui = gui
+	spectateLabel = label
+
+	spectateConn = UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
+			spectateIndex += 1
+		end
+	end)
+	ContextActionService:BindActionAtPriority("PD_SpectateNext", function(_, inputState)
+		if inputState == Enum.UserInputState.Begin then
+			spectateIndex += 1
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, 3000, Enum.KeyCode.E, Enum.KeyCode.ButtonR1)
+	ContextActionService:BindActionAtPriority("PD_SpectatePrev", function(_, inputState)
+		if inputState == Enum.UserInputState.Begin then
+			spectateIndex -= 1
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, 3000, Enum.KeyCode.Q, Enum.KeyCode.ButtonL1)
+	RunService:BindToRenderStep("GladiatorDuelsSpectate", Enum.RenderPriority.Camera.Value + 2, spectateStep)
+end
+
+local function spectateChanged()
+	if player:GetAttribute("PD_Spectate") == true then
+		startSpectating()
+	else
+		stopSpectating()
+	end
+end
+player:GetAttributeChangedSignal("PD_Spectate"):Connect(spectateChanged)
+spectateChanged()

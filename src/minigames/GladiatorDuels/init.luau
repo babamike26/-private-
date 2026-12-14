@@ -7,6 +7,8 @@
 -- Bracket of 1v1 duels for up to 20 fighters. Bot gladiators (Bot.luau, built on BotKit) fill the bracket up to
 -- DuelsFill fighters (ServerStorage attribute, default 20; 0 = players only), and fight each other and the
 -- players. Once every player is out the game ends (DuelsWatchBots = true lets the bots fight on, for testing).
+-- A player who is out watches the rest: the server marks them PD_Spectate and lists each duel (PD_Duel cards in
+-- the round folder); their client flies the camera round a duel and lets them switch.
 -- Fighters are paired up at random; every duel of a round runs at the same time, each in
 -- its own sand ring on the arena floor. Duel winners go through to the next round (an odd player out gets a
 -- bye) until one champion is left. With 20 players that is 5 rounds.
@@ -1164,6 +1166,24 @@ local function runRound(
 		ctx.SetStatus(bye.Name .. " gets a bye this round!")
 	end
 
+	-- For spectators (eliminated players, see the client): who is fighting where.
+	local cards: { [Duel]: Configuration } = {}
+	for _, duel in ipairs(duels) do
+		local card = Instance.new("Configuration")
+		card.Name = "PD_Duel"
+		card:SetAttribute("NameA", duel.A.Name)
+		card:SetAttribute("NameB", duel.B.Name)
+		card:SetAttribute("Done", false)
+		for key, f in pairs({ RootA = duel.A, RootB = duel.B }) do
+			local ref = Instance.new("ObjectValue")
+			ref.Name = key
+			ref.Value = f.Root
+			ref.Parent = card
+		end
+		card.Parent = folder
+		cards[duel] = card
+	end
+
 	local fightAt = workspace:GetServerTimeNow() + 0.3 + COUNTDOWN
 	for _, duel in ipairs(duels) do
 		task.spawn(function()
@@ -1202,6 +1222,8 @@ local function runRound(
 		for _, duel in ipairs(duels) do
 			if not duel.Winner then
 				open += 1
+			elseif cards[duel]:GetAttribute("Done") ~= true then
+				cards[duel]:SetAttribute("Done", true)
 			end
 		end
 		if open == 0 or now >= endAt then
@@ -1233,6 +1255,7 @@ local function runRound(
 		local winner, loser = duel.Winner, duel.Loser
 		if loser and loser.Player then
 			ctx.Eliminate(loser.Player)
+			loser.Player:SetAttribute("PD_Spectate", true) -- watches the rest of the tournament
 		end
 		local e = winner and entrantOf[winner]
 		if e and (not e.Player or ctx.IsAlive(e.Player)) then
@@ -1351,6 +1374,7 @@ function GladiatorDuels.Run(ctx: any): { Player }
 	end
 	for _, p in ipairs(Players:GetPlayers()) do
 		clearAttributes(p)
+		p:SetAttribute("PD_Spectate", nil)
 	end
 	task.delay(0.5, function()
 		folder:Destroy()
