@@ -7,7 +7,8 @@
 -- Bracket of 1v1 duels. Players are paired up at random; every duel of a round runs at the same time, each in
 -- its own sand ring on the arena floor. Duel winners go through to the next round (an odd player out gets a
 -- bye) until one champion is left. With 20 players that is 5 rounds.
--- Solo (1 player): a practice duel against a training post. Knock it out in time to win.
+-- Solo (1 player): a practice duel against a bot gladiator (Bot.luau, built on BotKit). Beat it to win.
+-- With bots off (ServerStorage DuelsBots = false or Bots = false) it is a training post: knock it out in time.
 --
 -- Win a duel by knockout (opponent's health to 0) or ring-out (opponent leaves the ring).
 -- At the time limit the fighter with more health wins (tie: the one nearer the ring centre).
@@ -39,6 +40,7 @@ local Debris = game:GetService("Debris")
 
 local Weapons = require(script.Weapons)
 local Ragdoll = require(script.Ragdoll)
+local Bot = require(script.Bot)
 
 local GladiatorDuels = {}
 GladiatorDuels.Name = "Gladiator Duels"
@@ -93,6 +95,8 @@ type Fighter = {
 	Character: Model,
 	Root: BasePart,
 	IsDummy: boolean,
+	IsBot: boolean,
+	Bot: Bot.Handle?,
 	Side: number,
 	Hp: number,
 	Rig: Weapons.Rig?,
@@ -226,6 +230,8 @@ local function newFighter(player: Player?, name: string, character: Model, root:
 		Character = character,
 		Root = root,
 		IsDummy = player == nil,
+		IsBot = false,
+		Bot = nil,
 		Side = side,
 		Hp = MAX_HP,
 		Rig = nil,
@@ -313,6 +319,16 @@ local function release(f: Fighter)
 	if f.Released or f.IsDummy then
 		return
 	end
+	if f.IsBot then
+		f.Released = true
+		local handle = f.Bot
+		f.Bot = nil
+		f.Rig = nil
+		if handle then
+			pcall(handle.stop)
+		end
+		return
+	end
 	f.Released = true
 	if f.Player then
 		f.Player:SetAttribute("PD_Active", false)
@@ -329,6 +345,10 @@ end
 local function present(f: Fighter): boolean
 	if f.IsDummy then
 		return f.Character.Parent ~= nil
+	end
+	if f.IsBot then
+		local humanoid = getHumanoid(f.Character)
+		return f.Character.Parent ~= nil and humanoid ~= nil and humanoid.Health > 0
 	end
 	local player = f.Player
 	if not player or player.Parent == nil or player.Character ~= f.Character then
@@ -397,6 +417,13 @@ end
 local function shove(f: Fighter, velocity: Vector3, remote: RemoteEvent)
 	if f.Player then
 		remote:FireClient(f.Player, "Shove", velocity)
+	elseif f.IsBot then
+		-- the server owns the bot's body: push every loose part here (each ragdoll limb is its own assembly)
+		for _, part in ipairs(f.Character:GetDescendants()) do
+			if part:IsA("BasePart") and part.AssemblyRootPart == part and not part.Anchored then
+				part.AssemblyLinearVelocity += velocity
+			end
+		end
 	end
 end
 
@@ -551,7 +578,7 @@ local function updateFighter(f: Fighter, now: number, fighting: boolean)
 		player:SetAttribute("PD_HP", f.Hp)
 		local opp = f.Opponent
 		player:SetAttribute("PD_OppHP", opp and opp.Hp or 0)
-		if opp and opp.IsDummy then
+		if opp and opp.Player == nil then -- training post or bot: the client looks at PD_Focus
 			local head = opp.Character:FindFirstChild("Head")
 			if head and head:IsA("BasePart") then
 				player:SetAttribute("PD_Focus", head.Position)
@@ -629,6 +656,11 @@ local function setupDuel(ctx: any, duel: Duel, fightAt: number): boolean
 		if f.IsDummy then
 			continue
 		end
+		if f.IsBot then
+			local pos = duel.Center + axis * (START_GAP * sign) + Vector3.new(0, 3.5, 0)
+			f.Character:PivotTo(CFrame.lookAt(pos, Vector3.new(duel.Center.X, pos.Y, duel.Center.Z)))
+			continue
+		end
 		local player = f.Player :: Player
 		local pos = duel.Center + axis * (START_GAP * sign) + Vector3.new(0, 3.5, 0)
 		ctx.Teleport(player, CFrame.lookAt(pos, Vector3.new(duel.Center.X, pos.Y, duel.Center.Z)))
@@ -636,6 +668,38 @@ local function setupDuel(ctx: any, duel: Duel, fightAt: number): boolean
 	task.wait(0.3)
 	for _, f in ipairs({ duel.A, duel.B }) do
 		if f.IsDummy then
+			continue
+		end
+		if f.IsBot then
+			local handle = f.Bot
+			if not handle or not present(f) or not Ragdoll.Setup(f.Character) then
+				ok = false
+				continue
+			end
+			f.Rig = Weapons.Equip(f.Character, duel.Def)
+			local me = f
+			local opp = f.Opponent :: Fighter
+			handle.start({
+				ringCenter = duel.Center,
+				ringRadius = RING_RADIUS,
+				opponentRoot = function()
+					return if present(opp) then opp.Root else nil
+				end,
+				opponentEdge = function()
+					local rig = opp.Rig
+					return if rig and opp.WeaponBackAt == 0 then rig.Edge else nil
+				end,
+				canFight = function()
+					return duel.Winner == nil and workspace:GetServerTimeNow() >= fightAt and not me.KO
+				end,
+				stunned = function()
+					local now = workspace:GetServerTimeNow()
+					return me.KO or now < me.KnockUntil or now < me.StaggerUntil
+				end,
+				disarmed = function()
+					return me.WeaponBackAt > 0
+				end,
+			})
 			continue
 		end
 		local player = f.Player :: Player
@@ -707,7 +771,21 @@ local function runRound(
 			a = newFighter(pa, pa.DisplayName, pa.Character, rootA, 1)
 		end
 		local b: Fighter? = nil
-		if solo then
+		local botHandle: Bot.Handle? = nil
+		if solo and Bot.enabled() then
+			botHandle = Bot.spawn(
+				folder,
+				CFrame.new(center + Vector3.xAxis * START_GAP + Vector3.new(0, 3.5, 0)),
+				"Bot Gladiator"
+			)
+		end
+		if botHandle then
+			b = newFighter(nil, "Bot Gladiator", botHandle.model, botHandle.root, 2)
+			local fb = b :: Fighter
+			fb.IsDummy = false
+			fb.IsBot = true
+			fb.Bot = botHandle
+		elseif solo then
 			local axis = Vector3.xAxis
 			local dummy = buildDummy(folder, center + axis * START_GAP)
 			b = newFighter(nil, "Training post", dummy, dummy.PrimaryPart :: BasePart, 2)
@@ -724,6 +802,9 @@ local function runRound(
 			table.insert(allFighters, a)
 			table.insert(allFighters, b)
 			table.insert(duels, { A = a, B = b, Center = center, Def = def, Winner = nil, Loser = nil, Reason = "" })
+		end
+		if botHandle and not (a and b) then
+			botHandle.stop()
 		end
 	end
 
@@ -761,7 +842,13 @@ local function runRound(
 		end
 	end)
 
-	local label = solo and "Practice: knock out the training post!"
+	local hasBot = false
+	for _, duel in ipairs(duels) do
+		if duel.A.IsBot or duel.B.IsBot then
+			hasBot = true
+		end
+	end
+	local label = solo and (hasBot and "Practice: beat the bot gladiator!" or "Practice: knock out the training post!")
 		or string.format("Round %d of %d", roundNo, totalRounds)
 	while true do
 		local now = workspace:GetServerTimeNow()
