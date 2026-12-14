@@ -1,0 +1,447 @@
+--!strict
+-- ChariotRace (ModuleScript in ServerStorage > MiniGames)
+-- A chariot race round the spina, like the Circus Maximus. Every player drives a two-horse chariot
+-- (W/S throttle, A/D steer, Space / ButtonX / the on-screen button cracks the whip). LAPS laps,
+-- counter-clockwise from the start line in front of the Emperor's Box. Hit a wall or get rammed in the
+-- side too hard and your chariot is wrecked for a few seconds (naufragium). BotKit bots fill the field
+-- up to MIN_FIELD chariots. Test it with ForceGame = "ChariotRace".
+--
+-- Child modules: Track (course geometry and build), Chariot (model and simulation), Drivers (BotKit bots).
+-- Client side: src/client/ChariotRaceClient.client.luau (HUD, whip input, horse and wheel animation).
+--
+-- Winner: the first player to finish. If no player finishes in TIME_LIMIT, the player furthest ahead wins.
+-- Bots never win and never get coins (BotKit rule 1). Nobody is knocked out: everyone races to the end.
+--
+-- Player attributes set during the race (read by ChariotRaceClient):
+--   ChariotRacing (bool), ChariotLap, ChariotLaps, ChariotPlace, ChariotField, ChariotFinished (place),
+--   ChariotWhipReadyAt (workspace:GetServerTimeNow() time), ChariotWhipCooldown (seconds)
+-- RemoteEvent ReplicatedStorage.ChariotRaceWhip (created here): client -> server "crack the whip", no args.
+-- ServerStorage attributes: ChariotRaceBots = false (no bots), ChariotRaceBotSkill = Easy/Medium/Hard.
+--
+-- ===== History: the Circus Maximus =====
+-- Chariot racing was the most popular sport in Rome. The Circus Maximus, between the Palatine and Aventine
+-- hills, held perhaps 150,000 people. A race (missus) was usually seven laps counter-clockwise round the
+-- spina, the central barrier, which carried an obelisk, statues and two lap counters: seven eggs and, from
+-- 33 BC, seven bronze dolphins, one taken down each lap. The turning posts at each end were the metae.
+-- Drivers wrapped the reins round their body, so a crash (naufragium, "shipwreck") could drag them. They
+-- raced for four factions: the Reds (Russata), Whites (Albata), Greens (Prasina) and Blues (Veneta).
+-- Gaius Appuleius Diocles won 1,462 races in the 2nd century AD; Flavius Scorpus won over 2,000 before dying
+-- in a crash at about 27. Some bot drivers are named after them.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Chariot = require(script.Chariot)
+local Drivers = require(script.Drivers)
+local Track = require(script.Track)
+
+local ChariotRace = {}
+ChariotRace.Name = "Chariot Race"
+ChariotRace.Description =
+	"Race your chariot 3 laps round the spina! W/S to drive, A/D to steer, Space to crack the whip."
+
+local LAPS = 3
+local MIN_FIELD = 6 -- bots fill the grid up to this many chariots
+local MAX_BOTS = 8
+local TIME_LIMIT = 150 -- seconds of racing
+local FINISH_GRACE = 15 -- seconds the others get to finish after the first player crosses the line
+local GRID_LANES = { -15, -5, 5, 15 }
+local GRID_FRONT = -20 -- s of the front row's pivot (the gate is at -8)
+local GRID_ROW = 24 -- studs between rows
+local RESEAT_EVERY = 0.5
+local STATUS_EVERY = 0.5
+
+local function ordinal(n: number): string
+	local tens = n % 100
+	if tens >= 11 and tens <= 13 then
+		return n .. "th"
+	end
+	local last = n % 10
+	return n .. (if last == 1 then "st" elseif last == 2 then "nd" elseif last == 3 then "rd" else "th")
+end
+
+local function getRemote(): RemoteEvent
+	local remote = ReplicatedStorage:FindFirstChild("ChariotRaceWhip")
+	if remote and remote:IsA("RemoteEvent") then
+		return remote
+	end
+	local r = Instance.new("RemoteEvent")
+	r.Name = "ChariotRaceWhip"
+	r.Parent = ReplicatedStorage
+	return r
+end
+
+local function loadBotKit(): any?
+	local module = ReplicatedStorage:FindFirstChild("BotKit")
+	if not module or not module:IsA("ModuleScript") then
+		return nil
+	end
+	local ok, kit = pcall(require, module)
+	return if ok then kit else nil
+end
+
+local HUD_ATTRIBUTES = {
+	"ChariotRacing",
+	"ChariotLap",
+	"ChariotLaps",
+	"ChariotPlace",
+	"ChariotField",
+	"ChariotFinished",
+	"ChariotWhipReadyAt",
+	"ChariotWhipCooldown",
+}
+
+local function setAttr(player: Player, name: string, value: any)
+	if player.Parent and player:GetAttribute(name) ~= value then
+		player:SetAttribute(name, value)
+	end
+end
+
+type Saved = { humanoid: Humanoid, useJumpPower: boolean, jumpPower: number, jumpHeight: number }
+
+function ChariotRace.Run(ctx: any): { Player }
+	local floorY: number = ctx.FloorY or 1.4
+	local arenas = workspace:FindFirstChild("Arenas") or workspace
+	local old = arenas:FindFirstChild("ChariotRaceArena")
+	if old then
+		old:Destroy()
+	end
+	local arena = Instance.new("Folder")
+	arena.Name = "ChariotRaceArena"
+	arena.Parent = arenas
+	local chariotFolder = Instance.new("Folder")
+	chariotFolder.Name = "Chariots"
+	chariotFolder.Parent = arena
+
+	local restoreProps = Track.hideProps()
+	local remote = getRemote()
+	local chariots: { Chariot.Chariot } = {}
+	local byPlayer: { [Player]: Chariot.Chariot } = {}
+	local saved: { [Player]: Saved } = {}
+	local connections: { RBXScriptConnection } = {}
+	local round: any = nil
+	local racing = false
+	local winners: { Player } = {}
+
+	local function everyone(): { Chariot.Chariot }
+		return chariots
+	end
+
+	local ok, err = pcall(function()
+		local built = Track.build(arena, floorY, LAPS)
+
+		-- grid: players in random order, then bots
+		local players = table.clone(ctx.Players) :: { Player }
+		for i = #players, 2, -1 do
+			local j = math.random(1, i)
+			players[i], players[j] = players[j], players[i]
+		end
+		local BotKit = loadBotKit()
+		local botCount = 0
+		if BotKit and BotKit.Skill.enabled("ChariotRace") then
+			botCount = math.clamp(MIN_FIELD - #players, 0, MAX_BOTS)
+		end
+		local field = #players + botCount
+		local function slot(i: number): (Vector3, number)
+			local row = (i - 1) // #GRID_LANES
+			local lane = GRID_LANES[(i - 1) % #GRID_LANES + 1]
+			local s = GRID_FRONT - row * GRID_ROW
+			local pos = Track.point(s, lane)
+			local _, tangent = Track.frame(s)
+			return pos, Chariot.flatYaw(tangent)
+		end
+
+		for i, player in ipairs(players) do
+			local pos, yaw = slot(i)
+			local faction = Chariot.FACTIONS[(i - 1) % #Chariot.FACTIONS + 1]
+			local c = Chariot.new(chariotFolder, floorY, pos, yaw, player.DisplayName, faction.color, false)
+			c.driver = player
+			table.insert(chariots, c)
+			byPlayer[player] = c
+		end
+		if botCount > 0 then
+			round = BotKit.Round.new({ mode = "ChariotRace", folder = chariotFolder })
+			local names = table.clone(Drivers.NAMES)
+			for b = 1, botCount do
+				local i = #players + b
+				local pos, yaw = slot(i)
+				local faction = Chariot.FACTIONS[(i - 1) % #Chariot.FACTIONS + 1]
+				local name = table.remove(names, math.random(1, #names)) or ("Auriga " .. b)
+				local c = Chariot.new(chariotFolder, floorY, pos, yaw, name .. " (bot)", faction.color, true)
+				table.insert(chariots, c)
+				Drivers.add(BotKit, round, c, everyone, function()
+					return racing
+				end)
+			end
+		end
+
+		-- seat the players. Jumping is turned off so a player can't hop out (the client also blocks it).
+		local function seat(player: Player)
+			local c = byPlayer[player]
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if not c or not c.driver or not character or not humanoid or humanoid.Health <= 0 then
+				return
+			end
+			if c.seat.Occupant == humanoid then
+				return
+			end
+			if not saved[player] then
+				saved[player] = {
+					humanoid = humanoid,
+					useJumpPower = humanoid.UseJumpPower,
+					jumpPower = humanoid.JumpPower,
+					jumpHeight = humanoid.JumpHeight,
+				}
+			end
+			humanoid.UseJumpPower = true
+			humanoid.JumpPower = 0
+			humanoid.JumpHeight = 0
+			humanoid.Sit = false
+			character:PivotTo(c.seat.CFrame + Vector3.new(0, 3, 0))
+			c.seat:Sit(humanoid)
+		end
+		for _, player in ipairs(players) do
+			setAttr(player, "ChariotLaps", LAPS)
+			setAttr(player, "ChariotField", field)
+			setAttr(player, "ChariotLap", 1)
+			setAttr(player, "ChariotWhipCooldown", Chariot.WHIP_COOLDOWN)
+			setAttr(player, "ChariotWhipReadyAt", 0)
+			seat(player)
+			setAttr(player, "ChariotRacing", true)
+		end
+
+		-- whip requests: only the seated driver of a chariot in this race, server-side cooldown
+		table.insert(
+			connections,
+			remote.OnServerEvent:Connect(function(player: Player)
+				local c = byPlayer[player]
+				if not racing or not c or c.driver ~= player then
+					return
+				end
+				local character = player.Character
+				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+				if not humanoid or c.seat.Occupant ~= humanoid then
+					return
+				end
+				if Chariot.whip(c, os.clock()) then
+					setAttr(player, "ChariotWhipReadyAt", workspace:GetServerTimeNow() + Chariot.WHIP_COOLDOWN)
+				end
+			end)
+		)
+
+		-- the simulation: every chariot, every frame
+		local leaderLaps = 0
+		local finishOrder: { Chariot.Chariot } = {}
+		local firstFinish: number? = nil
+		local function ranked(): { Chariot.Chariot }
+			local list = table.clone(chariots)
+			table.sort(list, function(a: Chariot.Chariot, b: Chariot.Chariot)
+				if a.finished ~= b.finished then
+					return a.finished
+				end
+				if a.finished and b.finished then
+					return (a.finishTime :: number) < (b.finishTime :: number)
+				end
+				return a.dist > b.dist
+			end)
+			return list
+		end
+		table.insert(
+			connections,
+			RunService.Heartbeat:Connect(function(dt: number)
+				local now = os.clock()
+				dt = math.min(dt, 0.1)
+				for _, c in ipairs(chariots) do
+					Chariot.step(c, dt, now, not racing)
+				end
+				for i = 1, #chariots do
+					for j = i + 1, #chariots do
+						Chariot.collide(chariots[i], chariots[j], now)
+					end
+				end
+				for _, c in ipairs(chariots) do
+					Chariot.pose(c, now)
+					if racing and not c.finished and c.dist >= LAPS * Track.LENGTH then
+						c.finished = true
+						c.finishTime = now
+						table.insert(finishOrder, c)
+						firstFinish = firstFinish or now
+						local driver = c.driver
+						if driver then
+							setAttr(driver, "ChariotFinished", #finishOrder)
+							if #winners == 0 then
+								table.insert(winners, driver)
+							end
+						end
+					end
+				end
+				-- lap counter on the spina follows the leader
+				local laps = 0
+				for _, c in ipairs(chariots) do
+					laps = math.max(laps, math.clamp(math.floor(c.dist / Track.LENGTH), 0, LAPS))
+				end
+				while leaderLaps < laps do
+					leaderLaps += 1
+					local egg = built.eggs[leaderLaps]
+					if egg then
+						egg.Color = Color3.fromRGB(70, 60, 50)
+						TweenService:Create(egg, TweenInfo.new(0.6), { CFrame = egg.CFrame - Vector3.new(0, 2.5, 0) })
+							:Play()
+					end
+				end
+			end)
+		)
+
+		if round then
+			round.start()
+		end
+
+		-- countdown on the grid, then the gate drops
+		for i = 3, 1, -1 do
+			ctx.SetStatus("Chariot Race | " .. LAPS .. " laps | The gates open in " .. i .. "...")
+			task.wait(1)
+		end
+		for _, g in ipairs(built.gates) do
+			TweenService:Create(g, TweenInfo.new(0.5), { CFrame = g.CFrame - Vector3.new(0, 6, 0), Transparency = 1 })
+				:Play()
+		end
+		racing = true
+		ctx.SetStatus("GO!")
+
+		local start = os.clock()
+		local nextReseat, nextStatus = 0, 0
+		while true do
+			local now = os.clock()
+			local alive = ctx.GetAlive() :: { Player }
+			-- drivers who left or died: their chariot coasts to a stop and stays on the track as an obstacle
+			for player, c in pairs(byPlayer) do
+				if c.driver and not ctx.IsAlive(player) then
+					c.driver = nil
+					c.botThrottle = 0
+					Chariot.unseat(c)
+					byPlayer[player] = nil
+				end
+			end
+			if #alive == 0 then
+				break
+			end
+			-- end: every player finished, the grace time after the first finish ran out, or the time limit
+			local allDone = true
+			for _, player in ipairs(alive) do
+				local c = byPlayer[player]
+				if c and not c.finished then
+					allDone = false
+				end
+			end
+			if allDone or (firstFinish and now - firstFinish >= FINISH_GRACE) or now - start >= TIME_LIMIT then
+				break
+			end
+			if now >= nextReseat then
+				nextReseat = now + RESEAT_EVERY
+				for _, player in ipairs(alive) do
+					seat(player)
+				end
+			end
+			if now >= nextStatus then
+				nextStatus = now + STATUS_EVERY
+				local order = ranked()
+				for place, c in ipairs(order) do
+					c.place = place
+					local driver = c.driver
+					if driver then
+						setAttr(driver, "ChariotPlace", place)
+						setAttr(driver, "ChariotLap", math.clamp(math.floor(c.dist / Track.LENGTH) + 1, 1, LAPS))
+					end
+				end
+				local leader = order[1]
+				local text = "Chariot Race | Lap " .. math.clamp(leaderLaps + 1, 1, LAPS) .. "/" .. LAPS
+				if leader then
+					text ..= " | 1st: " .. leader.name
+				end
+				if firstFinish then
+					text ..= " | " .. math.ceil(FINISH_GRACE - (now - firstFinish)) .. "s left"
+				elseif TIME_LIMIT - (now - start) <= 20 then
+					text ..= " | " .. math.ceil(TIME_LIMIT - (now - start)) .. "s left"
+				end
+				ctx.SetStatus(text)
+			end
+			task.wait(0.1)
+		end
+		racing = false
+
+		-- no player finished: the player furthest ahead wins
+		if #winners == 0 then
+			local best: Chariot.Chariot? = nil
+			for player, c in pairs(byPlayer) do
+				if ctx.IsAlive(player) and (best == nil or c.dist > best.dist) then
+					best = c
+				end
+			end
+			if best and best.driver then
+				table.insert(winners, best.driver)
+			end
+		end
+		-- winners must still be in the game
+		for i = #winners, 1, -1 do
+			if not ctx.IsAlive(winners[i]) then
+				table.remove(winners, i)
+			end
+		end
+		local results = {}
+		for i, c in ipairs(finishOrder) do
+			if i > 3 then
+				break
+			end
+			table.insert(results, ordinal(i) .. " " .. c.name)
+		end
+		if #results > 0 then
+			ctx.SetStatus("Finish: " .. table.concat(results, ", "))
+			task.wait(2)
+		end
+	end)
+	if not ok then
+		warn("ChariotRace error: " .. tostring(err))
+	end
+
+	-- cleanup: drivers out of the chariots first (GameLoop teleports them next), then the course
+	racing = false
+	for _, c in ipairs(connections) do
+		c:Disconnect()
+	end
+	if round then
+		round.stop()
+	end
+	for _, c in ipairs(chariots) do
+		Chariot.unseat(c)
+	end
+	for player, s in pairs(saved) do
+		if s.humanoid.Parent then
+			s.humanoid.UseJumpPower = s.useJumpPower
+			s.humanoid.JumpPower = s.jumpPower
+			s.humanoid.JumpHeight = s.jumpHeight
+		end
+		if player.Parent then
+			for _, name in ipairs(HUD_ATTRIBUTES) do
+				player:SetAttribute(name, nil)
+			end
+		end
+	end
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player:GetAttribute("ChariotRacing") ~= nil then
+			for _, name in ipairs(HUD_ATTRIBUTES) do
+				player:SetAttribute(name, nil)
+			end
+		end
+	end
+	for _, c in ipairs(chariots) do
+		Chariot.destroy(c)
+	end
+	arena:Destroy()
+	restoreProps()
+	return if ok then winners else {}
+end
+
+return ChariotRace
