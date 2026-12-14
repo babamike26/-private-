@@ -1,11 +1,12 @@
 --!strict
 -- SpinningCube (ModuleScript in ServerStorage > MiniGames)
--- A huge stone cube hangs over the arena centre on an axle. Everyone starts on its top face. The pit doors
--- swing open underneath (lava below). The cube starts turning slowly around its horizontal axle and speeds up
--- over the round: keep running to stay on top as the faces roll over. Fall into the pit and you're out.
+-- A huge stone cube hangs over the arena centre on a ball joint. Everyone starts on its top face. The pit doors
+-- swing open underneath (lava below). The cube tumbles all the way round (360 degrees) about a horizontal axis
+-- that itself slowly swings round, so it rolls forwards, sideways, backwards and diagonally, and it speeds up
+-- over the round: keep running to stay on top. Fall into the pit and you're out.
 -- Last player standing wins; at the time limit everyone still up wins.
--- The cube is a real physics part turned by a HingeConstraint motor, so its surface carries players with it.
--- It belongs to the server (network owner) so everyone sees it turn the same way.
+-- The cube is a real physics part (BallSocketConstraint to a fixed point + AngularVelocity motor), so its
+-- surface carries players with it. It belongs to the server (network owner) so everyone sees the same spin.
 -- The pit doors open like Chariot Dodge's trap doors (code copied from ChariotDodge) and close in cleanup,
 -- ending exactly at ClosedPivot.
 
@@ -20,8 +21,7 @@ local ROUND_LIMIT = 120
 local SPIN_START = 0.15 -- radians per second at the start (the top face moves at about 2 studs a second)
 local SPIN_END = 1.6 -- after RAMP_TIME (about 24 studs a second at the edge: faster than a player can run)
 local RAMP_TIME = 100
-local REVERSE_EVERY = 25 -- the spin changes direction this often (it slows to a stop and back up first)
-local REVERSE_TIME = 2 -- seconds to slow down and speed back up the other way
+local AXIS_TURN = 0.2 -- radians per second the tumble axis swings round (a full circle every ~31 s)
 local OUT_BELOW = -30 -- a player whose root drops below this has fallen into the pit (lava at -40)
 local CHECK_RATE = 10
 
@@ -153,8 +153,8 @@ local function block(parent: Instance, name: string, size: Vector3, cf: CFrame, 
 	return p
 end
 
--- the cube: a sandstone block with gold-trimmed edges, darker stone panels on its faces, and a bronze
--- axle sticking out of each end. Everything is welded to the cube itself.
+-- the cube: a sandstone block with gold-trimmed edges and darker stone panels on its faces.
+-- Everything is welded to the cube itself.
 local function buildCube(parent: Instance): (Model, Part, Part)
 	local model = Instance.new("Model")
 	model.Name = "Cube"
@@ -179,22 +179,18 @@ local function buildCube(parent: Instance): (Model, Part, Part)
 			end
 		end
 	end
-	-- a darker panel inset on each of the four faces that roll (no collision)
+	-- a darker panel inset on each of the six faces (no collision)
 	for _, f in ipairs({
 		{ Vector3.new(0, h, 0), Vector3.new(SIZE - 8, 0.2, SIZE - 8) },
 		{ Vector3.new(0, -h, 0), Vector3.new(SIZE - 8, 0.2, SIZE - 8) },
 		{ Vector3.new(0, 0, h), Vector3.new(SIZE - 8, SIZE - 8, 0.2) },
 		{ Vector3.new(0, 0, -h), Vector3.new(SIZE - 8, SIZE - 8, 0.2) },
+		{ Vector3.new(h, 0, 0), Vector3.new(0.2, SIZE - 8, SIZE - 8) },
+		{ Vector3.new(-h, 0, 0), Vector3.new(0.2, SIZE - 8, SIZE - 8) },
 	}) do
 		local p = block(model, "Panel", f[2], CFrame.new(CENTER + f[1] * 1.005), STONE_DARK, Enum.Material.Sandstone)
 		p.CanCollide = false
 		p.CanQuery = false
-	end
-	-- axle stubs on the two ends (the cube turns around the X axis)
-	for _, s in ipairs({ -1, 1 }) do
-		local p = block(model, "AxleCap", Vector3.new(3, 5, 5), CFrame.new(CENTER + Vector3.new(s * (h + 1.5), 0, 0)) * CFrame.Angles(0, 0, 0), Color3.fromRGB(150, 95, 50), Enum.Material.Metal)
-		p.Shape = Enum.PartType.Cylinder
-		p.CanCollide = false
 	end
 	for _, d in ipairs(model:GetDescendants()) do
 		if d:IsA("BasePart") and d ~= cube then
@@ -206,7 +202,7 @@ local function buildCube(parent: Instance): (Model, Part, Part)
 			d.Massless = true
 		end
 	end
-	-- the fixed axle the cube turns on (invisible, anchored, inside the cube)
+	-- the fixed point the cube turns about (invisible, anchored, inside the cube)
 	local axle = block(model, "Axle", Vector3.new(2, 2, 2), CFrame.new(CENTER), STONE, Enum.Material.Metal)
 	axle.Transparency = 1
 	axle.CanCollide = false
@@ -227,22 +223,25 @@ function SpinningCube.Run(ctx: any): { Player }
 	folder.Parent = arenas
 
 	local _model, cube, axle = buildCube(folder)
-	-- hinge along the X axis (an attachment's hinge axis is its own X direction)
+	-- a ball joint holds the cube's centre in place; a motor sets how it spins (any axis, all the way round)
 	local a0 = Instance.new("Attachment")
 	a0.Name = "AxleAttachment"
 	a0.Parent = axle
 	local a1 = Instance.new("Attachment")
 	a1.Name = "CubeAttachment"
 	a1.Parent = cube
-	local hinge = Instance.new("HingeConstraint")
-	hinge.Name = "CubeMotor"
-	hinge.Attachment0 = a0
-	hinge.Attachment1 = a1
-	hinge.ActuatorType = Enum.ActuatorType.Motor
-	hinge.MotorMaxTorque = 1e12
-	hinge.MotorMaxAcceleration = 50
-	hinge.AngularVelocity = 0
-	hinge.Parent = cube
+	local joint = Instance.new("BallSocketConstraint")
+	joint.Name = "CubeJoint"
+	joint.Attachment0 = a0
+	joint.Attachment1 = a1
+	joint.Parent = cube
+	local motor = Instance.new("AngularVelocity")
+	motor.Name = "CubeSpin"
+	motor.Attachment0 = a1
+	motor.RelativeTo = Enum.ActuatorRelativeTo.World
+	motor.MaxTorque = 1e12
+	motor.AngularVelocity = Vector3.zero
+	motor.Parent = cube
 
 	-- everyone on the top face, spread out
 	local players = ctx.Players :: { Player }
@@ -274,36 +273,16 @@ function SpinningCube.Run(ctx: any): { Player }
 			cube:SetNetworkOwner(nil) -- the server turns it, so it looks the same for everyone
 		end)
 		local t0 = os.clock()
-		local dir = 1
-		local nextReverse = REVERSE_EVERY
-		local reversing: number? = nil -- when the current reverse started
-		local flipped = false
+		local phase = math.random() * 2 * math.pi -- which way it starts tumbling
 		while true do
 			local t = os.clock() - t0
 			if t > ROUND_LIMIT then
 				break
 			end
 			local speed = SPIN_START + (SPIN_END - SPIN_START) * math.clamp(t / RAMP_TIME, 0, 1)
-			-- every so often the spin slows to a stop and speeds back up the other way
-			if not reversing and t >= nextReverse then
-				reversing = t
-				flipped = false
-				nextReverse += REVERSE_EVERY
-			end
-			local k = 1
-			if reversing then
-				local p = (t - reversing) / REVERSE_TIME
-				if p >= 1 then
-					reversing = nil
-				else
-					if p >= 0.5 and not flipped then
-						dir = -dir
-						flipped = true
-					end
-					k = math.abs(1 - p * 2) -- 1 -> 0 (stopped, turns round) -> 1
-				end
-			end
-			hinge.AngularVelocity = dir * speed * k
+			-- the tumble axis lies flat and swings slowly round, so the cube rolls every way in turn
+			local a = phase + AXIS_TURN * t
+			motor.AngularVelocity = Vector3.new(math.cos(a), 0, math.sin(a)) * speed
 
 			local left = 0
 			for _, player in ipairs(ctx.GetAlive()) do
@@ -319,7 +298,7 @@ function SpinningCube.Run(ctx: any): { Player }
 			if left < need then
 				break
 			end
-			local msg = if reversing then "It's changing direction!" else "Keep running on top!"
+			local msg = "Keep running on top!"
 			ctx.SetStatus(string.format("%s | %d left | %ds", msg, left, math.max(0, math.ceil(ROUND_LIMIT - t))))
 			task.wait(1 / CHECK_RATE)
 		end
@@ -330,7 +309,7 @@ function SpinningCube.Run(ctx: any): { Player }
 	if not ok then
 		warn("Spinning Cube error: " .. tostring(err))
 	end
-	hinge.AngularVelocity = 0
+	motor.AngularVelocity = Vector3.zero
 
 	-- after everyone has been moved out: remove the cube, close the pit
 	task.delay(0.5, function()
