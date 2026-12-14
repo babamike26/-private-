@@ -291,7 +291,7 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 		ball.Shape = Enum.PartType.Ball
 	end
 
-	-- the fleet's mythic look (decoration only, see ShipThemes.luau)
+	-- the fleet's carved wood and paint (decoration only, see ShipThemes.luau)
 	if theme then
 		local function deco(
 			className: string,
