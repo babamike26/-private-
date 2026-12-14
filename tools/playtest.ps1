@@ -236,6 +236,12 @@ if (-not (Test-Path $Snapshots)) {
 	New-Item -ItemType Directory -Path $Snapshots | Out-Null
 }
 
+# Checks that must pass before anything is stopped or changed.
+$fileName = Split-Path -Leaf $m.TestCopy
+if (-not $NoBuild -and @(Get-StudioWindowsWith $fileName).Count -gt 0) {
+	Stop-WithMessage "Studio has $fileName open. Close that tab (do not save) and run this again, or use -NoBuild to keep it."
+}
+
 # 1. lock
 Step "Playtest lock"
 $lock = Read-Lock
@@ -254,13 +260,8 @@ Step "Stopping other Rojo servers"
 Stop-AllRojo
 
 # 3. test copy
-$fileName = Split-Path -Leaf $m.TestCopy
 if (-not $NoBuild) {
 	Step "Building a clean test copy: $($m.TestCopy)"
-	if (@(Get-StudioWindowsWith $fileName).Count -gt 0) {
-		Remove-Item -Path $lockFile -Force
-		Stop-WithMessage "Studio has $fileName open. Close that tab (do not save) and run this again."
-	}
 	$buildDir = Join-Path $m.Worktree "builds"
 	if (-not (Test-Path $buildDir)) { New-Item -ItemType Directory -Path $buildDir | Out-Null }
 	$codeFile = Join-Path $buildDir "playtest-code.rbxl"

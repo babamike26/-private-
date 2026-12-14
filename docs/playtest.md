@@ -21,6 +21,9 @@ For J-Rose's PC and every Claude session that sets up a Studio test there. Never
 2. Base map: in Studio, open the live place, File > Download a Copy, save as any file, close the live place tab
    (no Save, no Publish). Then:
    `powershell -ExecutionPolicy Bypass -File tools\playtest.ps1 -Action SetBaseMap -From <that file>`
+   Warning: in the Team Create place, Download a Copy first saves the editing session to Roblox ("Saved new
+   changes ... to Roblox" in Output). That commits any open edits of other collaborators. Download only when
+   nobody else is editing, and tell Mike in Claude notes.
 3. Make a new base map only when Mike changes the map (World layout, floor, new assets). The Change log says when.
 
 ## 3. Commands
