@@ -215,7 +215,7 @@ local function lavaSplash(root)
 	sparks.Lifetime = NumberRange.new(0.6, 1.3)
 	sparks.Speed = NumberRange.new(22, 40)
 	sparks.SpreadAngle = Vector2.new(50, 50)
-	sparks.EmitDirection = Enum.NormalId.Top
+	sparks.EmissionDirection = Enum.NormalId.Top
 	sparks.Acceleration = Vector3.new(0, -60, 0)
 	sparks.Rate = 0
 	sparks.Parent = holder
@@ -229,7 +229,7 @@ local function lavaSplash(root)
 	blob.Lifetime = NumberRange.new(0.5, 1)
 	blob.Speed = NumberRange.new(8, 16)
 	blob.SpreadAngle = Vector2.new(70, 70)
-	blob.EmitDirection = Enum.NormalId.Top
+	blob.EmissionDirection = Enum.NormalId.Top
 	blob.Rate = 0
 	blob.Parent = holder
 	blob:Emit(20)
