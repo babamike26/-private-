@@ -1,5 +1,5 @@
 -- FallingTiles (ModuleScript in ServerStorage > MiniGames)
--- Two round layers of Roman mosaic tiles over the lava pit in the middle of the arena.
+-- Three round layers of Roman mosaic tiles over the lava pit in the middle of the arena.
 -- When the round starts, the arena floor slides open to reveal the lava below.
 -- Step on a tile and it turns red, shakes and cracks, then crumbles away in a puff of dust.
 -- Fall into the lava and you're out. Last one standing wins.
@@ -12,8 +12,8 @@ FallingTiles.Name = "Falling Tiles"
 FallingTiles.Description = "The floor opens over lava! Tiles crumble after you step on them. Last one standing wins!"
 
 local TIME_LIMIT = 90
-local ORIGIN = Vector3.new(0, 34, 0) -- top layer; the bottom layer sits LAYER_GAP lower
-local LAYERS = 2
+local ORIGIN = Vector3.new(0, 56, 0) -- top layer; each layer below sits LAYER_GAP lower (56, 34, 12)
+local LAYERS = 3
 local LAYER_GAP = 22
 local TILE = 5              -- tile size in studs
 local BOARD_RADIUS = 50     -- tiles fill a circle this big (the lava pit reaches 109 from the middle)
@@ -31,11 +31,18 @@ local RED = Color3.fromRGB(150, 30, 30)
 local MARBLE = Color3.fromRGB(236, 231, 220)
 local TERRACOTTA = Color3.fromRGB(175, 95, 55)
 local LAPIS = Color3.fromRGB(45, 65, 120)
+local PORPHYRY = Color3.fromRGB(105, 40, 85) -- imperial purple stone
 local WARNING = Color3.fromRGB(255, 60, 40)
 local DUST = Color3.fromRGB(222, 192, 140)
 local CRACK_SOUND = "rbxasset://sounds/collide.wav"
 
 -- Picks a mosaic color for a tile so the board forms rings and rays
+local LAYER_COLORS = {
+	{ ring = GOLD, accent = PORPHYRY }, -- top (Y 56)
+	{ ring = GOLD, accent = TERRACOTTA }, -- middle (Y 34)
+	{ ring = RED, accent = LAPIS }, -- bottom (Y 12)
+}
+
 local function mosaicColor(x, z, layer)
 	local d = math.sqrt(x * x + z * z)
 	if d < TILE * 1.2 then
@@ -43,13 +50,15 @@ local function mosaicColor(x, z, layer)
 	end
 	local ring = math.floor(d / (TILE * 1.5))
 	local spoke = math.floor((math.atan2(z, x) + math.pi) / (math.pi / 6))
+	-- each layer has its own ring and accent colours: top porphyry, middle terracotta, bottom red and lapis
+	local palette = LAYER_COLORS[layer + 1] or LAYER_COLORS[#LAYER_COLORS]
 	if ring % 3 == 0 then
-		return (layer == 0) and GOLD or RED
+		return palette.ring
 	end
 	if (spoke + ring) % 2 == 0 then
 		return MARBLE
 	end
-	return (layer == 0) and TERRACOTTA or LAPIS
+	return palette.accent
 end
 
 -- ===== The arena floor doors over the lava pit =====
@@ -253,7 +262,7 @@ function FallingTiles.Run(ctx)
 	arena.Name = "FallingTilesArena"
 	arena.Parent = arenas
 
-	-- Build the two round mosaic boards
+	-- Build the three round mosaic boards
 	local active = false
 	local spots = {}
 	for layer = 0, LAYERS - 1 do
