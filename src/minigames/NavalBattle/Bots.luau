@@ -32,6 +32,9 @@ local WALL_TURN = 40 -- studs inside the edge where the helmsman turns back towa
 local REMOVE_AFTER = 3 -- seconds a knocked-off bot falls before it is removed
 local HOLD_FIRE = 20 -- bot gunners don't fire for this long after the battle starts
 local FIRE_SLOWDOWN = 2 -- bot gunners wait this many times longer between shots (half the old rate)
+local STANDOFF = 110 -- bot helmsmen stop closing in at this distance and sail alongside (broadside) instead of ramming
+local AVOID = 60 -- an enemy this close and ahead: bot helmsmen turn away hard
+local STANDOFF_THROTTLE = 0.55 -- share of full speed while sailing alongside an enemy
 
 local SKIN = Color3.fromRGB(234, 184, 146)
 local LEGS = Color3.fromRGB(60, 50, 40)
@@ -388,6 +391,18 @@ function Bots.start(opts: Options): Handle
 		local desired = flat((best or opts.center) - pos)
 		local offset = flat(pos - opts.center)
 		local forward = flat(ship.root.CFrame.LookVector)
+		local throttle = skill.throttle
+		if best and bestDist < STANDOFF and desired.Magnitude > 0.1 then
+			-- close enough: turn side-on so the cannons bear, and ease off (two bots ramming head-on sink both ships)
+			local side = Vector3.new(-desired.Z, 0, desired.X)
+			desired = if side:Dot(forward) >= 0 then side else -side
+			throttle = skill.throttle * STANDOFF_THROTTLE
+			local toward = flat((best :: Vector3) - pos)
+			if bestDist < AVOID and forward.Magnitude > 0.1 and forward.Unit:Dot(toward.Unit) > 0.2 then
+				desired = -toward
+				throttle = skill.throttle * 0.4
+			end
+		end
 		if offset.Magnitude > opts.limit - WALL_TURN and forward:Dot(offset) > 0 then
 			desired = -offset -- heading for the wall: turn back toward the middle
 		end
@@ -400,7 +415,7 @@ function Bots.start(opts: Options): Handle
 		forward = forward.Unit
 		local angle = math.atan2(-forward:Cross(desired).Y, forward:Dot(desired)) -- + = target to starboard
 		ship.botSteer = math.clamp(angle / math.rad(25), -1, 1)
-		ship.botThrottle = skill.throttle
+		ship.botThrottle = throttle
 	end
 
 	local function gunnerThink(bot: Bot, a: Combat.BotApi, now: number)
