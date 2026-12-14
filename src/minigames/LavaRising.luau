@@ -803,29 +803,41 @@ function LavaRising.Run(ctx)
 		local total = PHASE1 + PHASE_FAST + PHASE_SLOW + HOLD
 		local nextStatus = 0
 		local nextBurn = 0
+		-- Studio test switch: ServerStorage attribute LavaPaused = true freezes the lava and the fire
+		-- (the round timer keeps running). Ignored in live servers.
+		local isStudio = game:GetService("RunService"):IsStudio()
+		local ServerStorage = game:GetService("ServerStorage")
+		local lavaClock, lastTick, paused = 0, os.clock(), false
 		while ctx.ShouldContinue() do
-			local t = os.clock() - t0
+			local now = os.clock()
+			local t = now - t0
 			if t > total then break end
-			if t < PHASE1 then
-				lavaY = LAVA_START + (LAVA_FLOOR - LAVA_START) * (t / PHASE1)
-			elseif t < PHASE1 + PHASE_FAST then
-				lavaY = LAVA_FLOOR + (LAVA_SLOW_AT - LAVA_FLOOR) * ((t - PHASE1) / PHASE_FAST)
-			elseif t < PHASE1 + PHASE_FAST + PHASE_SLOW then
-				lavaY = LAVA_SLOW_AT + (LAVA_MAX - LAVA_SLOW_AT) * ((t - PHASE1 - PHASE_FAST) / PHASE_SLOW)
+			paused = isStudio and ServerStorage:GetAttribute("LavaPaused") == true
+			if not paused then
+				lavaClock += now - lastTick
+			end
+			lastTick = now
+			local lt = lavaClock -- lava/fire time (stops while paused)
+			if lt < PHASE1 then
+				lavaY = LAVA_START + (LAVA_FLOOR - LAVA_START) * (lt / PHASE1)
+			elseif lt < PHASE1 + PHASE_FAST then
+				lavaY = LAVA_FLOOR + (LAVA_SLOW_AT - LAVA_FLOOR) * ((lt - PHASE1) / PHASE_FAST)
+			elseif lt < PHASE1 + PHASE_FAST + PHASE_SLOW then
+				lavaY = LAVA_SLOW_AT + (LAVA_MAX - LAVA_SLOW_AT) * ((lt - PHASE1 - PHASE_FAST) / PHASE_SLOW)
 			else
 				lavaY = LAVA_MAX
 			end
 			setLevel(lavaY)
 			-- the top of the tower burns once the lava reaches the 3rd floor, then collapses
-			if not fireStarted and t >= fireAt then
+			if not fireStarted and lt >= fireAt then
 				fireStarted = true
-				burner.start(t)
+				burner.start(lt)
 			end
-			if fireStarted and t >= nextBurn then
-				nextBurn = t + 0.5
-				burner.step(t)
+			if fireStarted and not paused and lt >= nextBurn then
+				nextBurn = lt + 0.5
+				burner.step(lt)
 			end
-			if not collapsed and t >= fireAt + COLLAPSE_AFTER then
+			if not collapsed and lt >= fireAt + COLLAPSE_AFTER then
 				collapsed = true
 				burner.collapse()
 			end
@@ -852,7 +864,8 @@ function LavaRising.Run(ctx)
 				for _, p in ipairs(ctx.GetAlive()) do
 					if not burning[p] then left += 1 end
 				end
-				local msg = if t < PHASE1
+				local msg = if paused then "Lava paused (test)"
+					elseif lt < PHASE1
 					then "Climb the tower! Lava filling the pit"
 					elseif not fireStarted then "Lava rising fast!"
 					elseif not collapsed then "The top of the tower is on fire!"
