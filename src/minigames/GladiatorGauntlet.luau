@@ -1,13 +1,13 @@
 --!strict
 -- GladiatorGauntlet (ModuleScript in ServerStorage > MiniGames)
 -- A walled running track in a ring on the arena floor (open on top, so everyone in the stands can watch).
--- Run two laps through four trap zones:
+-- The track is 48 studs wide (room for 20 runners). Run three laps through four trap zones:
 --   Spike traps: floor pads glow red, then spikes shoot up.
 --   Swinging blades: pendulum blades swing across the track.
 --   Lava jumps: a strip of lava with stepping stones; touch the lava and you're sent back to the start of it.
 --   Rolling boulders: boulders roll down the track towards the runners.
 -- Every trap hit knocks you back and costs a life; the third hit knocks you out. After a hit you can't be hit
--- again for a moment. The first player to finish both laps wins; at the time limit, whoever is furthest ahead wins.
+-- again for a moment. The first player to finish all three laps wins; at the time limit, whoever is furthest ahead wins.
 -- Everything is made by this script and removed after the round. The map is not touched.
 -- Client: StarterPlayerScripts > GauntletClient (applies knockback, shows lives). Remote: ReplicatedStorage.Gauntlet.
 
@@ -17,22 +17,22 @@ local RunService = game:GetService("RunService")
 
 local GladiatorGauntlet = {}
 GladiatorGauntlet.Name = "Gladiator Gauntlet"
-GladiatorGauntlet.Description = "Run two laps of the trap-filled track! Blades, spikes, lava and boulders: 3 hits and you're out. First to finish wins!"
+GladiatorGauntlet.Description = "Run three laps of the trap-filled track! Blades, spikes, lava and boulders: 3 hits and you're out. First to finish wins!"
 
 -- round
 local COUNTDOWN = 3
-local ROUND_LIMIT = 180
-local LAPS = 2
+local ROUND_LIMIT = 240
+local LAPS = 3
 local LIVES = 3
 local INVULNERABLE = 1.5 -- seconds after a hit
 
 -- track (angles in degrees, runners go the way the angle grows)
-local R_IN = 65
-local R_OUT = 95
+local R_IN = 60
+local R_OUT = 108
 local R_MID = (R_IN + R_OUT) / 2
 local WALL_H = 12 -- too high to jump onto, even from a stepping stone
 local WALL_T = 1.5
-local WALL_SEGMENTS = 72
+local WALL_SEGMENTS = 96
 
 -- zones
 local SPIKE_FROM, SPIKE_TO = 28, 58
@@ -42,21 +42,21 @@ local BOULDER_FROM, BOULDER_TO = 320, 228 -- boulders roll from 320 back to 228 
 
 -- spikes
 local SPIKE_ROWS = 5
-local SPIKE_COLS = 4
+local SPIKE_COLS = 6
 local SPIKE_CYCLE = 2.4
 local SPIKE_WARN = 0.7
 local SPIKE_UP = 0.8
 
 -- blades
-local BLADE_PIVOT_H = 19
-local BLADE_ARM = 15
-local BLADE_SWING = math.rad(68)
+local BLADE_PIVOT_H = 28
+local BLADE_ARM = 24
+local BLADE_SWING = math.rad(72) -- reaches 23 studs either side of the middle of the track
 local BLADE_PERIOD = 2.2
 
 -- boulders
 local BOULDER_SIZE = 8
 local BOULDER_SPEED = 22
-local BOULDER_EVERY = 1.4
+local BOULDER_EVERY = 1.0
 
 -- knockback
 local PUSH_BACK = 42
@@ -225,11 +225,12 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		glow.Range = 30
 		glow.Brightness = 2
 		glow.Parent = lavaParts[math.ceil(#lavaParts / 2)]
-		-- two zig-zag paths of stepping stones
+		-- three zig-zag paths of stepping stones
 		local n = 7
 		for k = 0, n - 1 do
 			local deg = LAVA_FROM + (k + 0.5) * (LAVA_TO - LAVA_FROM) / n
-			for _, r in ipairs({ if k % 2 == 0 then 72 else 79, if k % 2 == 0 then 88 else 81 }) do
+			local wob = if k % 2 == 0 then -3 else 3
+			for _, r in ipairs({ 68 + wob, 84 - wob, 100 + wob }) do
 				part(folder, "SteppingStone", Vector3.new(3, 6, 6), CFrame.new(at(deg, r, floorY + 1.5)) * CFrame.Angles(0, 0, math.rad(90)), STONE_DARK, Enum.Material.Basalt, Enum.PartType.Cylinder)
 			end
 		end
@@ -239,7 +240,7 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	type Boulder = { part: BasePart, deg: number, r: number, spin: number }
 	local boulders: { Boulder } = {}
 	local function spawnBoulder()
-		local lanes = { R_IN + 6, R_MID, R_OUT - 6 }
+		local lanes = { R_IN + 6, R_IN + 18, R_MID, R_OUT - 18, R_OUT - 6 }
 		local r = lanes[math.random(1, #lanes)]
 		local b = part(fx, "Boulder", Vector3.one * BOULDER_SIZE, CFrame.new(at(BOULDER_FROM, r, floorY + BOULDER_SIZE / 2)), Color3.fromRGB(120, 108, 96), Enum.Material.Slate, Enum.PartType.Ball)
 		b.CanCollide = false
@@ -255,11 +256,11 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	local hits: { [Player]: number } = {}
 	local lastHit: { [Player]: number } = {}
 	for i, player in ipairs(players) do
-		-- a grid just past the start line, 4 across
-		local row = math.floor((i - 1) / 4)
-		local col = (i - 1) % 4
+		-- a grid just past the start line, 5 across
+		local row = math.floor((i - 1) / 5)
+		local col = (i - 1) % 5
 		local deg = 2 + row * 2.2
-		local r = R_IN + 4 + col * (R_OUT - R_IN - 8) / 3
+		local r = R_IN + 6 + col * (R_OUT - R_IN - 12) / 4
 		ctx.Teleport(player, trackCF(deg, r, floorY + 3.5))
 		progress[player] = deg
 		lastDeg[player] = deg
