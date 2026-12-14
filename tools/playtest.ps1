@@ -90,6 +90,13 @@ function Get-RojoServe {
 		Where-Object { $_.CommandLine -match '\bserve\b' }
 }
 
+# One server per entry: the rokit launcher (.rokit\bin\rojo.exe) starts the real rojo.exe as its child.
+function Get-RojoServers {
+	$all = @(Get-RojoServe)
+	$ids = $all | ForEach-Object { $_.ProcessId }
+	$all | Where-Object { $ids -notcontains $_.ParentProcessId }
+}
+
 function Stop-AllRojo {
 	foreach ($p in @(Get-RojoServe)) {
 		Write-Host "   stopping rojo serve (PID $($p.ProcessId)): $($p.CommandLine)"
@@ -128,6 +135,8 @@ function Save-Logs($m, [datetime]$since) {
 	$files = Get-ChildItem -Path $studioLogs -Filter "*.log" -File |
 		Where-Object { $_.Name -match 'Studio' -and $_.LastWriteTime -ge $since } |
 		Sort-Object LastWriteTime
+	# Log lines start with a UTC time stamp, e.g. 2026-12-14T05:51:02.123Z. ISO strings compare as text.
+	$sinceUtc = $since.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss")
 	$stamp = (Get-Date).ToString("yyyy-MM-dd-HHmm")
 	$out = Join-Path $outDir "$($m.Name)-$stamp.txt"
 	$lines = New-Object System.Collections.Generic.List[string]
@@ -139,15 +148,18 @@ function Save-Logs($m, [datetime]$since) {
 		$stream = [System.IO.File]::Open($f.FullName, 'Open', 'Read', 'ReadWrite')
 		$reader = New-Object System.IO.StreamReader($stream)
 		while ($null -ne ($line = $reader.ReadLine())) {
-			if ($line -match '\[FLog::(Output|Warning|Error)\]') {
+			# Game and plugin output (print, warn, script errors) is tagged FLog::CreatorOutput / CreatorWarning /
+			# CreatorError. Plain FLog::Error lines are Studio engine messages and are left out.
+			if ($line -match '\[FLog::Creator(Output|Warning|Error)\]') {
+				if ($line.Length -ge 19 -and $line.Substring(0, 19) -lt $sinceUtc) { continue }
 				$lines.Add($line)
 			}
 		}
 		$reader.Close()
 	}
 	Set-Content -Path $out -Value $lines -Encoding UTF8
-	$errors = @($lines | Where-Object { $_ -match '\[FLog::Error\]' }).Count
-	$warns = @($lines | Where-Object { $_ -match '\[FLog::Warning\]' }).Count
+	$errors = @($lines | Where-Object { $_ -match '\[FLog::CreatorError\]' }).Count
+	$warns = @($lines | Where-Object { $_ -match '\[FLog::CreatorWarning\]' }).Count
 	Write-Host "   $($files.Count) Studio log file(s), $errors error line(s), $warns warning line(s)"
 	Write-Host "   saved: $out"
 	return $out
@@ -161,7 +173,7 @@ if ($Action -eq "Status") {
 	} else {
 		Write-Host "Lock: free"
 	}
-	$rojos = @(Get-RojoServe)
+	$rojos = @(Get-RojoServers)
 	if ($rojos.Count -eq 0) { Write-Host "Rojo serve: none" }
 	foreach ($p in $rojos) { Write-Host "Rojo serve: PID $($p.ProcessId) $($p.CommandLine)" }
 	foreach ($s in @(Get-Process -Name "RobloxStudioBeta" -ErrorAction SilentlyContinue)) {
