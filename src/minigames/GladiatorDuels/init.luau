@@ -61,7 +61,7 @@ GladiatorDuels.Description =
 -- ===== Tuning =====
 local MAX_HP = 300 -- raised from 100 (Jon, 2026-12-14) so playtest duels last longer
 local ROUND_TIME = 50 -- seconds per bracket round
-local SOLO_TIME = 60 -- seconds to knock out the training post
+local SOLO_TIME = 180 -- seconds of practice against the training post or the bot (60 until 2026-12-14)
 local COUNTDOWN = 3
 local RESULT_TIME = 3 -- seconds the result shows (and knocked-out fighters lie on the sand) after a round
 local BETWEEN_ROUNDS = 3
