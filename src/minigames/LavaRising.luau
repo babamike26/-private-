@@ -8,10 +8,14 @@
 -- chars and pieces break off, and in the end the top of the tower collapses into the lava.
 -- Touch the lava and you burn. Last one standing wins (if the collapse takes everyone, the last to fall win).
 -- The tower stands on a stone pedestal built at the start of the round, so it doesn't look like it floats.
+-- The climbing ladders only go up to the 3rd floor; above that it's the stairs or the outside ramp.
+-- Lightning: press E (or the on-screen button) to call a bolt down on the nearest player in front of you and
+-- knock them back (6 s cooldown). Client: LavaBoltClient. Remote: ReplicatedStorage.LavaBolt (this round only).
 -- Uses ServerStorage.MiniGameAssets.SiegeTower and .LavaBarrier (built in their final, raised positions).
 
 local Debris = game:GetService("Debris")
-local TestBots = require(game:GetService("ReplicatedStorage"):WaitForChild("TestBots")) -- Studio-only fake test players
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 
 local LavaRising = {}
 LavaRising.Name = "Lava Rising"
@@ -31,6 +35,13 @@ local BURN_MIN, BURN_MAX = 5, 10 -- a burning part breaks off after this many se
 local SPREAD_UP, SPREAD_SIDE = 0.35, 0.15 -- chance per half second that fire jumps to a part above / beside
 local MAX_FIRES = 70       -- at most this many Fire effects at once (performance)
 local CHAR = Color3.fromRGB(28, 20, 16)
+local FLOOR3_ABOVE_BOTTOM = 60 -- the 3rd floor deck is 60 studs above the bottom deck (58.2 vs -1.8)
+local BOLT_COOLDOWN = 6    -- seconds between a player's lightning bolts
+local BOLT_RANGE = 45      -- studs: how far away a bolt can strike
+local BOLT_CONE = 0.35     -- how far off to the side of where you look a target can be (dot product)
+local BOLT_PUSH = 70       -- knockback speed away from the caster
+local BOLT_LIFT = 38       -- and upward
+local BOLT_SOUND = "rbxasset://sounds/electronicpingshort.wav"
 local TOWER_DROP = 175     -- the tower waits this far below its raised position
 local GLASS_DROP = 127     -- the glass waits this far down (hidden under the arena floor)
 local DOOR_SLIDE = 42      -- the floor first opens just enough for the tower to come up
@@ -173,6 +184,106 @@ local function addPedestal(tower)
 		block("Buttress", Vector3.new(7, h - 3, 7), CFrame.new(cx + (dx - dz) * 26, base + (h - 3) / 2, cz + (dz + dx) * 26), dark, Enum.Material.Slate)
 	end
 	model.Parent = tower
+end
+
+-- the climbing ladders (TrussParts) stop at the 3rd floor: pieces above it are removed, a piece that crosses
+-- it is shortened (truss lengths snap to 2 studs). Call while the tower is at its raised position.
+local function trimLadders(tower)
+	local deck = tower.PrimaryPart
+	if not deck then
+		return
+	end
+	local floor3 = deck.Position.Y + deck.Size.Y / 2 + FLOOR3_ABOVE_BOTTOM
+	local limit = floor3 + 4 -- a little above the deck, so you can step off at the top
+	for _, d in ipairs(tower:GetDescendants()) do
+		if d:IsA("TrussPart") then
+			local bottom = d.Position.Y - d.Size.Y / 2
+			local top = d.Position.Y + d.Size.Y / 2
+			if bottom >= floor3 - 1 then
+				d:Destroy()
+			elseif top > limit then
+				local h = math.max(2, math.floor((limit - bottom) / 2) * 2)
+				local rotation = d.CFrame - d.CFrame.Position
+				d.Size = Vector3.new(d.Size.X, h, d.Size.Z)
+				d.CFrame = CFrame.new(d.Position.X, bottom + h / 2, d.Position.Z) * rotation
+			end
+		end
+	end
+end
+
+-- a jagged lightning bolt from the sky down to `to`, with a flash and a crack
+local function drawBolt(to: Vector3)
+	local folder = Instance.new("Model")
+	folder.Name = "LightningBolt"
+	local from = to + Vector3.new(math.random(-6, 6), 70, math.random(-6, 6))
+	local points = { from }
+	local steps = 9
+	for i = 1, steps - 1 do
+		local p = from:Lerp(to, i / steps)
+		table.insert(points, p + Vector3.new(math.random(-30, 30) / 10, 0, math.random(-30, 30) / 10))
+	end
+	table.insert(points, to)
+	for i = 1, #points - 1 do
+		local a, b = points[i], points[i + 1]
+		local seg = Instance.new("Part")
+		seg.Name = "Bolt"
+		seg.Anchored = true
+		seg.CanCollide = false
+		seg.CanQuery = false
+		seg.CanTouch = false
+		seg.Material = Enum.Material.Neon
+		seg.Color = Color3.fromRGB(190, 220, 255)
+		seg.Size = Vector3.new(0.6, 0.6, (b - a).Magnitude + 0.3)
+		seg.CFrame = CFrame.lookAt((a + b) / 2, b)
+		seg.Parent = folder
+	end
+	local flash = Instance.new("Part")
+	flash.Name = "Flash"
+	flash.Anchored = true
+	flash.CanCollide = false
+	flash.CanQuery = false
+	flash.CanTouch = false
+	flash.Transparency = 1
+	flash.Size = Vector3.new(1, 1, 1)
+	flash.Position = to
+	flash.Parent = folder
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(170, 210, 255)
+	light.Range = 40
+	light.Brightness = 8
+	light.Parent = flash
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparks.Color = ColorSequence.new(Color3.fromRGB(220, 240, 255), Color3.fromRGB(120, 170, 255))
+	sparks.LightEmission = 1
+	sparks.Size = NumberSequence.new(0.9, 0.1)
+	sparks.Lifetime = NumberRange.new(0.3, 0.7)
+	sparks.Speed = NumberRange.new(18, 34)
+	sparks.SpreadAngle = Vector2.new(180, 180)
+	sparks.Rate = 0
+	sparks.Parent = flash
+	local sound = Instance.new("Sound")
+	sound.SoundId = BOLT_SOUND
+	sound.Volume = 1.5
+	sound.PlaybackSpeed = 0.35
+	sound.RollOffMaxDistance = 300
+	sound.Parent = flash
+	folder.Parent = workspace:FindFirstChild("Arenas") or workspace
+	sparks:Emit(40)
+	sound:Play()
+	-- flicker, then fade
+	task.spawn(function()
+		for i = 1, 6 do
+			for _, seg in ipairs(folder:GetChildren()) do
+				if seg:IsA("BasePart") and seg.Name == "Bolt" then
+					seg.Transparency = if i % 2 == 0 then 0.6 else i * 0.1
+				end
+			end
+			light.Brightness = 8 - i
+			task.wait(0.05)
+		end
+	end)
+	Debris:AddItem(folder, 1)
 end
 
 -- the top three floors catch fire, char, break apart piece by piece and finally collapse
@@ -475,6 +586,7 @@ function LavaRising.Run(ctx)
 	local assets = game:GetService("ServerStorage"):WaitForChild("MiniGameAssets")
 	local tower = assets.SiegeTower:Clone()
 	addPedestal(tower) -- built at the raised position, then lowered with the tower
+	trimLadders(tower) -- ladders only up to the 3rd floor
 	local towerUp = tower:GetPivot()
 	local towerDown = towerUp - Vector3.new(0, TOWER_DROP, 0)
 	tower:PivotTo(towerDown)
@@ -548,8 +660,71 @@ function LavaRising.Run(ctx)
 				end
 			end
 		end
-		return if best then Vector3.new(best.Position.X, pos.Y, best.Position.Z) else Vector3.new(0, pos.Y, 0)
+		-- no ladder from here (3rd floor and up): wander, preferring higher ground (stairs, ramp)
+		return if best then Vector3.new(best.Position.X, pos.Y, best.Position.Z) else nil
 	end)
+
+	-- lightning bolts: E / the on-screen button calls one down on the nearest player in front of you
+	local old = ReplicatedStorage:FindFirstChild("LavaBolt")
+	if old then
+		old:Destroy()
+	end
+	local boltRemote = Instance.new("RemoteEvent")
+	boltRemote.Name = "LavaBolt"
+	boltRemote.Parent = ReplicatedStorage
+	local nextBolt: { [any]: number } = {}
+	local boltBurning: { [any]: boolean } = {} -- filled in below (players already in the lava can't strike)
+	boltRemote.OnServerEvent:Connect(function(player, kind, look)
+		if kind ~= "Strike" or typeof(look) ~= "Vector3" or look.Magnitude < 0.5 or look.Magnitude > 1.5 then
+			return
+		end
+		if not ctx.IsAlive(player) or boltBurning[player] then
+			return
+		end
+		local now = os.clock()
+		if (nextBolt[player] or 0) > now then
+			return
+		end
+		local root = ctx.GetRoot(player)
+		if not root then
+			return
+		end
+		nextBolt[player] = now + BOLT_COOLDOWN
+		player:SetAttribute("LavaBoltReadyAt", workspace:GetServerTimeNow() + BOLT_COOLDOWN)
+		local aim = Vector3.new(look.X, 0, look.Z)
+		aim = if aim.Magnitude > 0.05 then aim.Unit else Vector3.new(0, 0, -1)
+		-- nearest living player (or test bot) in front, within range
+		local target, targetRoot, best = nil, nil, math.huge
+		for _, other in ipairs(ctx.GetAlive()) do
+			if other ~= player and not boltBurning[other] then
+				local r = ctx.GetRoot(other)
+				if r then
+					local offset = r.Position - root.Position
+					local flat = Vector3.new(offset.X, 0, offset.Z)
+					local d = offset.Magnitude
+					if d <= BOLT_RANGE and flat.Magnitude > 0.1 and flat.Unit:Dot(aim) >= BOLT_CONE and d < best then
+						target, targetRoot, best = other, r, d
+					end
+				end
+			end
+		end
+		if not target or not targetRoot then
+			drawBolt(root.Position + aim * 20) -- a miss still strikes the ground in front of you
+			return
+		end
+		drawBolt(targetRoot.Position)
+		local away = Vector3.new(targetRoot.Position.X - root.Position.X, 0, targetRoot.Position.Z - root.Position.Z)
+		away = if away.Magnitude > 0.1 then away.Unit else aim
+		local push = away * BOLT_PUSH + Vector3.new(0, BOLT_LIFT, 0)
+		if TestBots.isBot(target) then
+			TestBots.push(target, push)
+		else
+			boltRemote:FireClient(target, "Push", push)
+		end
+	end)
+	for _, player in ipairs(ctx.Players) do
+		player:SetAttribute("LavaBoltReadyAt", 0)
+	end
 
 	-- then the floor slides all the way open around the tower
 	task.spawn(slideDoors, DOOR_SLIDE, DOOR_FULL, 3)
@@ -558,7 +733,7 @@ function LavaRising.Run(ctx)
 		task.wait(1)
 	end
 
-	local burning = {}
+	local burning = boltBurning
 	local burnedAt = {} -- when each player hit the lava (for "last to fall" if nobody is left)
 	local roundOver = false
 	local burner = makeBurner(tower)
@@ -632,6 +807,10 @@ function LavaRising.Run(ctx)
 		warn("Lava Rising error: " .. tostring(err))
 	end
 	roundOver = true
+	boltRemote:Destroy()
+	for _, player in ipairs(ctx.Players) do
+		player:SetAttribute("LavaBoltReadyAt", nil)
+	end
 	local winners = {}
 	for _, p in ipairs(ctx.GetAlive()) do
 		if not burning[p] then table.insert(winners, p) end
