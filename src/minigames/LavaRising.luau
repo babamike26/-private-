@@ -49,8 +49,9 @@ local DOOR_FULL = 113      -- then slides all the way open once everyone is on t
 local TOWER_RISE_DELAY = 1.5 -- seconds after the doors start opening before the tower starts rising
 local TOWER_RISE_TIME = 7
 local ARENA_R = 210        -- lava radius (just inside the glass)
-local BURN_TIME = 1.2
-local SPLASH_SOUND = "rbxasset://sounds/splat.wav"
+local BURN_TIME = 1.2      -- seconds of burning in the lava: the damage over this time is enough to kill
+local BURN_TICKS = 4       -- the burn damage comes in this many hits (each one flashes the health bar)
+local BURN_SOUND = "rbxassetid://135070355372217" -- "Sizzling" (Creator Store)
 local UP = CFrame.Angles(0, 0, math.rad(90))
 
 -- ===== helpers =====
@@ -576,13 +577,33 @@ local function lavaSplash(root, lavaY)
 	blob.Rate = 0
 	blob.Parent = holder
 	blob:Emit(20)
+	-- the burn: a sizzle on the player (it follows them), and damage until they're out
 	local sound = Instance.new("Sound")
-	sound.SoundId = SPLASH_SOUND
-	sound.Volume = 1
-	sound.PlaybackSpeed = 0.55
-	sound.Parent = holder
+	sound.Name = "BurnSound"
+	sound.SoundId = BURN_SOUND
+	sound.Volume = 1.2
+	sound.RollOffMaxDistance = 200
+	sound.Parent = root
 	sound:Play()
+	task.delay(BURN_TIME + 0.6, function()
+		sound:Stop()
+		sound:Destroy()
+	end)
 	Debris:AddItem(holder, 2.5)
+	local character = root.Parent
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		task.spawn(function()
+			local hit = humanoid.MaxHealth / BURN_TICKS + 1
+			for _ = 1, BURN_TICKS do
+				if humanoid.Health <= 0 or not humanoid.Parent then
+					break
+				end
+				humanoid:TakeDamage(hit)
+				task.wait(BURN_TIME / BURN_TICKS)
+			end
+		end)
+	end
 	local fire = Instance.new("Fire")
 	fire.Name = "LavaFire"
 	fire.Size = 8
