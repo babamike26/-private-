@@ -356,6 +356,10 @@ local function clearAttributes(player: Player)
 	for _, a in ipairs(PLAYER_ATTRIBUTES) do
 		player:SetAttribute(a, nil)
 	end
+	for _, key in ipairs(LIMB_JOINTS) do
+		player:SetAttribute("PD_J_" .. key, nil)
+		player:SetAttribute("PD_OJ_" .. key, nil)
+	end
 end
 
 -- Gives every loose part of the character (and the weapon welded to it) to the player's client to simulate.
@@ -797,6 +801,20 @@ local function updateFighter(f: Fighter, now: number, fighting: boolean)
 		end
 		if player:GetAttribute("PD_Disarmed") ~= disarmed then
 			player:SetAttribute("PD_Disarmed", disarmed)
+		end
+		-- Body diagram (client HUD): joint health 0..100 for you (PD_J_) and your opponent (PD_OJ_); -1 = severed.
+		for _, key in ipairs(LIMB_JOINTS) do
+			local mine = if (f.JointStage[key] or 0) >= 3 then -1 else math.floor(f.JointHp[key] or JOINT_HP)
+			if player:GetAttribute("PD_J_" .. key) ~= mine then
+				player:SetAttribute("PD_J_" .. key, mine)
+			end
+			local theirs = JOINT_HP
+			if opp and not opp.IsDummy then
+				theirs = if (opp.JointStage[key] or 0) >= 3 then -1 else math.floor(opp.JointHp[key] or JOINT_HP)
+			end
+			if player:GetAttribute("PD_OJ_" .. key) ~= theirs then
+				player:SetAttribute("PD_OJ_" .. key, theirs)
+			end
 		end
 	end
 end

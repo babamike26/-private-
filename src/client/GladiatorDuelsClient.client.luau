@@ -71,6 +71,7 @@ type Session = {
 	gui: ScreenGui?,
 	labels: { [string]: TextLabel },
 	bars: { [string]: Frame },
+	body: { [string]: { [string]: Frame } }, -- body diagrams: Me / Opp -> segment name -> frame
 }
 
 local session: Session? = nil
@@ -122,6 +123,97 @@ local function controlsHint(): string
 	return "Hold left mouse and move the mouse to swing. Right mouse or F blocks."
 end
 
+-- ===== Body diagram (limb health) =====
+-- Each panel is a small figure seen from behind (your left is on the left). Each limb segment shows the health of
+-- the joint above it: upper arm = shoulder, forearm = elbow, hand = wrist; the same for hip, knee and ankle.
+-- Green = healthy, yellow to red = hurt, black = broken, gone = severed. Head and torso follow overall health.
+local BODY_SEGMENTS: { { name: string, joint: string?, x: number, y: number, w: number, h: number } } = {
+	{ name = "Head", joint = nil, x = 36, y = 0, w = 20, h = 20 },
+	{ name = "Torso", joint = nil, x = 31, y = 22, w = 30, h = 50 },
+	{ name = "LeftShoulder", joint = "LeftShoulder", x = 11, y = 22, w = 18, h = 22 },
+	{ name = "LeftElbow", joint = "LeftElbow", x = 11, y = 46, w = 18, h = 22 },
+	{ name = "LeftWrist", joint = "LeftWrist", x = 13, y = 70, w = 14, h = 10 },
+	{ name = "RightShoulder", joint = "RightShoulder", x = 63, y = 22, w = 18, h = 22 },
+	{ name = "RightElbow", joint = "RightElbow", x = 63, y = 46, w = 18, h = 22 },
+	{ name = "RightWrist", joint = "RightWrist", x = 65, y = 70, w = 14, h = 10 },
+	{ name = "LeftHip", joint = "LeftHip", x = 31, y = 74, w = 14, h = 30 },
+	{ name = "LeftKnee", joint = "LeftKnee", x = 31, y = 106, w = 14, h = 30 },
+	{ name = "LeftAnkle", joint = "LeftAnkle", x = 29, y = 138, w = 16, h = 8 },
+	{ name = "RightHip", joint = "RightHip", x = 47, y = 74, w = 14, h = 30 },
+	{ name = "RightKnee", joint = "RightKnee", x = 47, y = 106, w = 14, h = 30 },
+	{ name = "RightAnkle", joint = "RightAnkle", x = 47, y = 138, w = 16, h = 8 },
+}
+local BODY_W, BODY_H = 92, 146
+
+local function makeBody(gui: ScreenGui, name: string, anchorX: number, title: string): { [string]: Frame }
+	local panel = Instance.new("Frame")
+	panel.Name = "Body" .. name
+	-- Bottom corners on desktop. On touch screens the thumbstick and buttons are there, so the top corners.
+	local touch = UserInputService.TouchEnabled
+	panel.AnchorPoint = Vector2.new(anchorX, if touch then 0 else 1)
+	panel.Position =
+		UDim2.new(anchorX, if anchorX == 0 then 16 else -16, if touch then 0 else 1, if touch then 60 else -48)
+	panel.Size = UDim2.fromOffset(BODY_W + 16, BODY_H + 34)
+	panel.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+	panel.BackgroundTransparency = 0.35
+	panel.Parent = gui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = panel
+	local label = makeLabel(panel, "Title", UDim2.new(0.5, 0, 0, 12), UDim2.new(1, 0, 0, 16), 13)
+	label.Text = title
+	local segments: { [string]: Frame } = {}
+	for _, seg in ipairs(BODY_SEGMENTS) do
+		local fr = Instance.new("Frame")
+		fr.Name = seg.name
+		fr.Position = UDim2.fromOffset(8 + seg.x, 26 + seg.y)
+		fr.Size = UDim2.fromOffset(seg.w, seg.h)
+		fr.BackgroundColor3 = Color3.fromRGB(90, 190, 90)
+		fr.BorderSizePixel = 0
+		fr.Parent = panel
+		local round = Instance.new("UICorner")
+		round.CornerRadius = UDim.new(0, if seg.name == "Head" then 10 else 3)
+		round.Parent = fr
+		local edge = Instance.new("UIStroke")
+		edge.Color = Color3.fromRGB(0, 0, 0)
+		edge.Thickness = 1
+		edge.Transparency = 0.3
+		edge.Parent = fr
+		segments[seg.name] = fr
+	end
+	return segments
+end
+
+-- Health 0..100 to colour: green (100) -> yellow -> red (1); 0 = black (broken).
+local function healthColor(hp: number): Color3
+	if hp <= 0 then
+		return Color3.fromRGB(20, 20, 20)
+	end
+	local t = math.clamp(hp / 100, 0, 1)
+	if t > 0.6 then
+		return Color3.fromRGB(230, 200, 60):Lerp(Color3.fromRGB(90, 190, 90), (t - 0.6) / 0.4)
+	end
+	return Color3.fromRGB(200, 40, 30):Lerp(Color3.fromRGB(230, 200, 60), t / 0.6)
+end
+
+local function updateBody(segments: { [string]: Frame }, prefix: string, overall: any)
+	for _, seg in ipairs(BODY_SEGMENTS) do
+		local fr = segments[seg.name]
+		local hp: any = if seg.joint then player:GetAttribute(prefix .. seg.joint) else overall
+		if typeof(hp) ~= "number" then
+			hp = 100
+		end
+		fr.Visible = hp >= 0 -- -1 = severed: the segment is gone
+		if hp >= 0 then
+			fr.BackgroundColor3 = healthColor(hp)
+			local edge = fr:FindFirstChildOfClass("UIStroke")
+			if edge then
+				edge.Color = if hp <= 0 then Color3.fromRGB(150, 30, 30) else Color3.fromRGB(0, 0, 0)
+			end
+		end
+	end
+end
+
 local function buildHud(s: Session)
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "GladiatorDuelsHud"
@@ -140,6 +232,8 @@ local function buildHud(s: Session)
 	s.labels.Hint = makeLabel(gui, "Hint", UDim2.new(0.5, 0, 1, -24), UDim2.new(0.8, 0, 0, 20), 14)
 	s.labels.Hint.TextTransparency = 0.2
 	s.labels.MeName.Text = "You"
+	s.body.Me = makeBody(gui, "Me", 0, "You")
+	s.body.Opp = makeBody(gui, "Opp", 1, "Opponent")
 
 	if UserInputService.TouchEnabled then
 		-- Swing pad: the right side of the screen, above the jump button.
@@ -412,6 +506,10 @@ local function update(s: Session, dt: number)
 		s.bars.Opp.Size = UDim2.fromScale(math.clamp(oppHp / 100, 0, 1), 1)
 	end
 	s.labels.OppName.Text = tostring(player:GetAttribute("PD_OppName") or "")
+	if s.body.Me then
+		updateBody(s.body.Me, "PD_J_", hp)
+		updateBody(s.body.Opp, "PD_OJ_", oppHp)
+	end
 	s.labels.Weapon.Text = tostring(player:GetAttribute("PD_Weapon") or "")
 	local result = player:GetAttribute("PD_Result")
 	local fightAt = player:GetAttribute("PD_FightAt")
@@ -509,6 +607,7 @@ local function start()
 		gui = nil,
 		labels = {},
 		bars = {},
+		body = {},
 	}
 
 	-- Joints: Motor6Ds on classic rigs, AnimationConstraints on rigs with the avatar joint upgrade.
