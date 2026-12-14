@@ -27,7 +27,7 @@
 -- momentum.
 -- Hits are found here on the server, by overlapping each weapon's Edge part with the opponent's body. Damage
 -- = (edge speed - MIN_SPEED) x DAMAGE_PER_SPEED x weapon weight x body zone:
---   head x1.6, torso x1.0; arm x0.5 and a weapon-arm hit drops the weapon for DISARM_TIME;
+--   head x1.6, torso x1.0; arm x0.5 (a hit that breaks a weapon-arm joint drops the weapon for DISARM_TIME);
 --   leg x0.5 and the fighter is slowed for SLOW_TIME.
 -- Thrust (stab, client double click / X button / Thrust button): an edge moving tip first along the blade counts as a
 -- thrust (isThrust). It hits at lower speed than a swing, with its own damage (THRUST_*) and cooldown; the
@@ -70,7 +70,7 @@ local SOLO_TIME = 180 -- seconds of practice against the training post or the bo
 local COUNTDOWN = 3
 local RESULT_TIME = 3 -- seconds the result shows (and knocked-out fighters lie on the sand) after a round
 local BETWEEN_ROUNDS = 3
-local RING_RADIUS = 20 -- opened up from 14 (Jon, 2026-12-14)
+local RING_RADIUS = 23 -- opened up from 14, then 20 (Jon, 2026-12-14)
 local RING_HEIGHT = 1.5
 local RING_SPREAD = 95 -- ring centres sit on a circle this far from the arena centre
 local FILL_TO = 20 -- bots fill the bracket up to this many fighters (ServerStorage DuelsFill overrides, 0 = none)
@@ -119,7 +119,6 @@ local STAGGER_DAMAGE = 15
 local STAGGER_TIME = 0.6
 local KNOCKDOWN_DAMAGE = 30
 local KNOCKDOWN_TIME = 1.4
-local DISARM_DAMAGE = 8
 local DISARM_TIME = 2
 local SLOW_TIME = 4
 local SLOW_WALKSPEED = 7
@@ -711,10 +710,12 @@ local function applyHit(
 	shove(victim, away * damage * KNOCKBACK * kind.Knockback + Vector3.new(0, damage * 0.2, 0), remote)
 
 	-- Joint injury (players and bots; the training post has no joints)
+	local brokeWeaponArm = false
 	local key = if victim.IsDummy then nil else jointOf(part)
 	if key then
 		local message = injure(victim, key, base, kind)
 		if message then
+			brokeWeaponArm = isWeaponArm(key) and victim.JointStage[key] == 2
 			for _, f in ipairs({ attacker, victim }) do
 				if f.Player then
 					remote:FireClient(f.Player, "Injury", part.Position, message, f == victim)
@@ -724,7 +725,9 @@ local function applyHit(
 	end
 
 	local vrig = victim.Rig
-	if zone == "RightArm" and damage >= DISARM_DAMAGE and vrig and victim.WeaponBackAt == 0 then
+	-- Disarm: only when this hit broke a joint of the weapon arm. (Until 2026-12-14 any weapon-arm hit of
+	-- DISARM_DAMAGE or more did it; with both hands on the hilt in front of the body that was most hits.)
+	if brokeWeaponArm and vrig and victim.WeaponBackAt == 0 then
 		Weapons.Drop(vrig)
 		victim.WeaponBackAt = now + DISARM_TIME
 	elseif zone == "Leg" then
