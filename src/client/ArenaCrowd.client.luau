@@ -4,8 +4,8 @@
 --
 -- How it works:
 --   1. It scans the stands with raycasts (only parts of Lobby.Colosseum) and finds flat places that can see the arena.
---   2. It puts one low-detail spectator (a body block and a head ball) on each place. One spectator per seat step
---      per sector, so wide walkways get one row only.
+--   2. It puts one spectator on each place: a body block, a head ball, two arms, and hair or a laurel wreath
+--      (some also wear a toga sash). One spectator per seat step per sector, so wide walkways get one row only.
 --   3. It reads ReplicatedStorage.Status (the top status bar text) to know the round state:
 --        "Next game in ..." / "Waiting ..."  -> calm
 --        "<Game name>! <description>"         -> short cheer, then excited while the round runs
@@ -17,7 +17,7 @@
 --
 -- Switches (optional attributes on Workspace, set in Studio; both replicate to clients):
 --   CrowdEnabled (boolean)  false hides the crowd. Default true.
---   CrowdDensity (number)   0 to 1, share of the found seats that are filled. Default 0.7 (0.4 on touch devices).
+--   CrowdDensity (number)   0 to 1, share of the found seats that are filled. Default 0.95 (0.5 on touch devices).
 -- The crowd is also capped at MAX_SPECTATORS (MAX_SPECTATORS_TOUCH on touch devices), spread evenly over the stands.
 
 local Players = game:GetService("Players")
@@ -31,7 +31,7 @@ local Workspace = game:GetService("Workspace")
 local INNER_R = 226 -- first radius to scan (just outside the arena wall)
 local OUTER_R = 358 -- last radius to scan (just inside the outer wall)
 local R_STEP = 1.5 -- radial scan step in studs
-local SECTORS = 400 -- angular sectors around the stands (about 4 to 5.5 studs between spectators)
+local SECTORS = 480 -- angular sectors around the stands (about 3.4 to 4.6 studs between spectators)
 local SCAN_TOP_Y = 200 -- rays start here and go down
 local MIN_SEAT_Y = 36 -- nothing below the top of the arena wall
 local MAX_LAYERS = 4 -- how many roofs / floors to look under at one spot
@@ -44,17 +44,26 @@ local SCAN_BUDGET = 0.004 -- seconds of scan work per frame
 local RESCANS = 3 -- extra scans for sectors that had no parts yet (StreamingEnabled)
 local RESCAN_WAIT = 10 -- seconds between scans
 
-local MAX_SPECTATORS = 2400 -- 2 parts each
-local MAX_SPECTATORS_TOUCH = 900
-local DEFAULT_DENSITY = 0.7
-local TOUCH_DENSITY = 0.4
+local MAX_SPECTATORS = 3000 -- about 5 parts each
+local MAX_SPECTATORS_TOUCH = 1000
+local DEFAULT_DENSITY = 0.95
+local TOUCH_DENSITY = 0.5
 
 -- Spectator shape
 local BODY_SIZE = Vector3.new(1.8, 2.2, 1.2)
 local HEAD_SIZE = Vector3.new(1.3, 1.3, 1.3)
+local ARM_SIZE = Vector3.new(0.5, 1.7, 0.5)
 local BODY_Y = 1.1 -- body centre above the seat
 local HEAD_Y = 2.75 -- head centre above the seat
+local SHOULDER_X = 1.15 -- arm pivot, sideways from the body centre line
+local SHOULDER_Y = 2.0 -- arm pivot above the seat
 local STAND_UP = 0.9 -- how far a spectator rises when it stands to cheer
+local ARM_REST = 0.35 -- arm angle when calm (radians forward from hanging down)
+local ARM_UP = 2.75 -- arm angle when cheering (almost straight up)
+local SLEEVE_CHANCE = 0.3 -- share of spectators with long sleeves (arms in the tunic colour)
+local BALD_CHANCE = 0.12
+local LAUREL_CHANCE = 0.12
+local SASH_CHANCE = 0.35 -- share of white-toga spectators with a coloured sash
 
 local TUNICS = {
 	Color3.fromRGB(236, 229, 211), -- undyed wool
@@ -75,6 +84,21 @@ local SKINS = {
 	Color3.fromRGB(160, 112, 80),
 	Color3.fromRGB(116, 78, 56),
 }
+local HAIRS = {
+	Color3.fromRGB(30, 24, 20), -- black
+	Color3.fromRGB(58, 40, 28), -- dark brown
+	Color3.fromRGB(96, 64, 40), -- brown
+	Color3.fromRGB(150, 110, 60), -- light brown
+	Color3.fromRGB(196, 160, 96), -- blond
+	Color3.fromRGB(150, 146, 140), -- grey
+}
+local LAUREL = Color3.fromRGB(96, 128, 52)
+local SASHES = {
+	Color3.fromRGB(128, 32, 60), -- purple-red
+	Color3.fromRGB(158, 52, 44), -- red
+	Color3.fromRGB(72, 96, 140), -- blue
+}
+local TOGA_WHITE = 10 -- index of the white toga in TUNICS
 
 -- Animation
 local SLICES_CALM = 6 -- each spectator moves every 6th frame when calm
@@ -82,15 +106,21 @@ local SLICES_BUSY = 3 -- every 3rd frame when excited or cheering
 local INTRO_CHEER = 3.5 -- seconds
 local WIN_CHEER = 7 -- seconds
 
+-- A part that moves with the body (body, head, hair, sash): its CFrame is root * offset.
+type Piece = { part: BasePart, offset: CFrame }
+
 type Spectator = {
-	body: BasePart,
-	head: BasePart,
+	pieces: { Piece },
+	armL: BasePart,
+	armR: BasePart,
 	base: CFrame, -- on the seat surface, looking at the arena centre
 	phase: number,
 	angle: number,
 	energy: number, -- 0.5 to 1: how much this one moves
-	bodyY: number,
-	headY: number,
+	fan: number, -- 0.3 to 1: how often this one jumps up during a round
+	shoulderX: number,
+	shoulderY: number,
+	armHalf: number, -- half the arm length
 }
 
 local player = Players.LocalPlayer
@@ -173,6 +203,14 @@ local function makePart(size: Vector3, color: Color3, shape: Enum.PartType): Par
 	return part
 end
 
+-- Arm CFrame. side: -1 left, 1 right. raise: radians forward and up from hanging down. spread: radians outward.
+local function armFrame(s: Spectator, root: CFrame, side: number, raise: number, spread: number): CFrame
+	return root
+		* CFrame.new(side * s.shoulderX, s.shoulderY, 0)
+		* CFrame.Angles(raise, 0, side * spread)
+		* CFrame.new(0, -s.armHalf, 0)
+end
+
 local function addSpectator(seat: Vector3, angle: number)
 	local toCentre = Vector3.new(-seat.X, 0, -seat.Z)
 	if toCentre.Magnitude < 1 then
@@ -180,24 +218,78 @@ local function addSpectator(seat: Vector3, angle: number)
 	end
 	local base = CFrame.lookAt(seat, seat + toCentre)
 	local scale = rng:NextNumber(0.9, 1.1)
-	local body = makePart(BODY_SIZE * scale, TUNICS[rng:NextInteger(1, #TUNICS)], Enum.PartType.Block)
-	body.Name = "Body"
-	local head = makePart(HEAD_SIZE * scale, SKINS[rng:NextInteger(1, #SKINS)], Enum.PartType.Ball)
-	head.Name = "Head"
-	body.CFrame = base * CFrame.new(0, BODY_Y * scale, 0)
-	head.CFrame = base * CFrame.new(0, HEAD_Y * scale, 0)
-	body.Parent = crowdFolder
-	head.Parent = crowdFolder
-	table.insert(spectators, {
-		body = body,
-		head = head,
+	local tunicIndex = rng:NextInteger(1, #TUNICS)
+	local tunic = TUNICS[tunicIndex]
+	local skin = SKINS[rng:NextInteger(1, #SKINS)]
+	local pieces: { Piece } = {}
+
+	local function addPiece(name: string, size: Vector3, color: Color3, shape: Enum.PartType, offset: CFrame)
+		local part = makePart(size, color, shape)
+		part.Name = name
+		part.CFrame = base * offset
+		part.Parent = crowdFolder
+		table.insert(pieces, { part = part, offset = offset })
+	end
+
+	local headY = HEAD_Y * scale
+	local headR = HEAD_SIZE.X * scale * 0.5
+	addPiece("Body", BODY_SIZE * scale, tunic, Enum.PartType.Block, CFrame.new(0, BODY_Y * scale, 0))
+	addPiece("Head", HEAD_SIZE * scale, skin, Enum.PartType.Ball, CFrame.new(0, headY, 0))
+	if rng:NextNumber() >= BALD_CHANCE then
+		-- hair: a flat cap on the top and back of the head
+		addPiece(
+			"Hair",
+			Vector3.new(headR * 2.1, headR * 0.8, headR * 2.1),
+			HAIRS[rng:NextInteger(1, #HAIRS)],
+			Enum.PartType.Block,
+			CFrame.new(0, headY + headR * 0.55, headR * 0.12)
+		)
+	end
+	if rng:NextNumber() < LAUREL_CHANCE then
+		-- laurel wreath: a thin ring round the head (cylinder axis turned upright)
+		addPiece(
+			"Laurel",
+			Vector3.new(0.22, headR * 2.15, headR * 2.15),
+			LAUREL,
+			Enum.PartType.Cylinder,
+			CFrame.new(0, headY + headR * 0.3, 0) * CFrame.Angles(0, 0, math.pi / 2)
+		)
+	end
+	if tunicIndex == TOGA_WHITE and rng:NextNumber() < SASH_CHANCE then
+		-- sash across the front of the toga, from one shoulder to the other hip
+		addPiece(
+			"Sash",
+			Vector3.new(0.45, BODY_SIZE.Y * scale * 1.1, 0.1),
+			SASHES[rng:NextInteger(1, #SASHES)],
+			Enum.PartType.Block,
+			CFrame.new(0, BODY_Y * scale, -BODY_SIZE.Z * scale * 0.5 - 0.04) * CFrame.Angles(0, 0, 0.6)
+		)
+	end
+
+	local armColor = if rng:NextNumber() < SLEEVE_CHANCE then tunic else skin
+	local armL = makePart(ARM_SIZE * scale, armColor, Enum.PartType.Block)
+	armL.Name = "ArmL"
+	local armR = makePart(ARM_SIZE * scale, armColor, Enum.PartType.Block)
+	armR.Name = "ArmR"
+	armL.Parent = crowdFolder
+	armR.Parent = crowdFolder
+
+	local spectator: Spectator = {
+		pieces = pieces,
+		armL = armL,
+		armR = armR,
 		base = base,
 		phase = rng:NextNumber(0, math.pi * 2),
 		angle = angle,
 		energy = rng:NextNumber(0.5, 1),
-		bodyY = BODY_Y * scale,
-		headY = HEAD_Y * scale,
-	})
+		fan = rng:NextNumber(0.3, 1),
+		shoulderX = SHOULDER_X * scale,
+		shoulderY = SHOULDER_Y * scale,
+		armHalf = ARM_SIZE.Y * scale * 0.5,
+	}
+	armL.CFrame = armFrame(spectator, base, -1, ARM_REST, 0.1)
+	armR.CFrame = armFrame(spectator, base, 1, ARM_REST, 0.1)
+	table.insert(spectators, spectator)
 end
 
 -- Finds the seat surface at one spot: the highest flat Colosseum surface that has headroom and can see the arena.
@@ -258,7 +350,7 @@ local function scanSector(sector: number, box: Vector3?, found: { Seat }): boole
 				if not nearBox then
 					-- sit a little back from the front edge of the step, with a small sideways shift
 					local back = R_STEP * 0.5
-					local side = rng:NextNumber(-0.8, 0.8)
+					local side = rng:NextNumber(-0.5, 0.5)
 					local pos =
 						Vector3.new(seat.X + cosA * back - sinA * side, seat.Y, seat.Z + sinA * back + cosA * side)
 					table.insert(found, { pos = pos, angle = angle })
@@ -386,12 +478,30 @@ local function animate(dt: number)
 	for i = 1 + offset, count, slices do
 		local s = spectators[i]
 		local e = s.energy
-		-- calm: slow breathing sway; excited: small bounces and leaning
+		-- calm: slow breathing sway, hands in the lap
 		local rise = 0.04 * math.sin(now * 1.4 + s.phase)
 		local lean = 0.03 * math.sin(now * 0.9 + s.phase * 1.7)
+		local armL = ARM_REST + 0.05 * math.sin(now * 1.1 + s.phase)
+		local armR = armL
+		local spread = 0.1
 		if excitement > 0.01 then
-			rise += excitement * e * 0.22 * math.abs(math.sin(now * 2.6 + s.phase))
-			lean += excitement * e * 0.07 * math.sin(now * 2.1 + s.phase)
+			-- round running: bounce, lean, shake fists
+			local x = excitement * e
+			rise += x * 0.45 * math.abs(math.sin(now * 3.2 + s.phase))
+			lean += x * 0.12 * math.sin(now * 2.4 + s.phase)
+			local pump = 0.5 + 0.5 * math.sin(now * 6 + s.phase * 2)
+			armL += x * (0.9 + 0.5 * pump)
+			armR += x * (0.9 + 0.5 * (1 - pump))
+			-- now and then a fan jumps up with both arms high for a moment
+			local burst = math.max(0, math.sin(now * 0.8 * s.fan + s.phase * 3))
+			burst = excitement * burst ^ 8
+			if burst > 0.01 then
+				rise += burst * STAND_UP
+				local wave = 0.25 * math.sin(now * 9 + s.phase)
+				armL += burst * (ARM_UP - armL + wave)
+				armR += burst * (ARM_UP - armR - wave)
+				spread += burst * 0.35
+			end
 		end
 		if cheerLevel > 0 then
 			local amount = cheerLevel * e
@@ -402,14 +512,23 @@ local function animate(dt: number)
 			local jump = math.max(0, math.sin(now * 7 + s.phase))
 			rise += amount * (STAND_UP + 0.9 * jump * jump)
 			lean += amount * 0.12 * math.sin(now * 5 + s.phase)
+			local wave = 0.3 * math.sin(now * 8 + s.phase)
+			armL += amount * (ARM_UP - armL + wave)
+			armR += amount * (ARM_UP - armR - wave)
+			spread += amount * 0.4
 		end
 		local cf = s.base * CFrame.new(0, rise, 0) * CFrame.Angles(0, 0, lean)
+		for _, piece in s.pieces do
+			n += 1
+			moveParts[n] = piece.part
+			moveFrames[n] = cf * piece.offset
+		end
 		n += 1
-		moveParts[n] = s.body
-		moveFrames[n] = cf * CFrame.new(0, s.bodyY, 0)
+		moveParts[n] = s.armL
+		moveFrames[n] = armFrame(s, cf, -1, armL, spread)
 		n += 1
-		moveParts[n] = s.head
-		moveFrames[n] = cf * CFrame.new(0, s.headY, 0)
+		moveParts[n] = s.armR
+		moveFrames[n] = armFrame(s, cf, 1, armR, spread)
 	end
 	Workspace:BulkMoveTo(moveParts, moveFrames, Enum.BulkMoveMode.FireCFrameChanged)
 end

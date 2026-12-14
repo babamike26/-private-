@@ -17,7 +17,7 @@ Answer each item: number + OK or NOT OK (+ note).
 ## Round
 
 8. When the status bar shows the game name, the crowd stands up and cheers for about 3 s.
-9. During the round the crowd is livelier than before (small bounces).
+9. During the round the crowd is lively: bounces, fist pumps, and now and then a fan jumps up with both arms high.
 10. The round plays as normal: you can not bump into, stand on or hit a spectator.
 11. When the status bar shows "Winner: ...", the crowd cheers for about 7 s and a wave runs around the stands.
 12. After the cheer the crowd sits down and is calm again during "Next game in ...".
@@ -25,7 +25,7 @@ Answer each item: number + OK or NOT OK (+ note).
 ## Look (opinions)
 
 13. Crowd size: too few, right, or too many?
-14. Spectator look (block body, ball head, tunic colours): good enough, or what must change?
+14. Spectator look (block body, ball head, arms, hair or laurel wreath, some toga sashes): good enough, or what must change?
 
 ## Switches and log
 
