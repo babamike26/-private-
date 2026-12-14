@@ -1,7 +1,7 @@
 -- RaceToTheEnd (ModuleScript in ServerStorage > MiniGames)
 -- A short obby. First to touch the golden pad wins. Falling or touching red sends you back to the start.
 
-local Players = game:GetService("Players")
+local TestBots = require(game:GetService("ReplicatedStorage"):WaitForChild("TestBots")) -- Studio-only fake test players
 
 local Race = {}
 Race.Name = "Race to the End"
@@ -64,7 +64,7 @@ function Race.Run(ctx)
 			local kill = makePart(arena, "KillBrick", Vector3.new(size, 0.4, 1.5), platform.Position + Vector3.new(0, 0.7, 0), Color3.fromRGB(255, 40, 40), Enum.Material.Neon)
 			kill.CanCollide = false
 			kill.Touched:Connect(function(hit)
-				local player = Players:GetPlayerFromCharacter(hit.Parent)
+				local player = TestBots.playerFromCharacter(hit.Parent)
 				if player and ctx.IsAlive(player) and not cooldown[player] then
 					cooldown[player] = true
 					sendToStart(player)
@@ -85,7 +85,7 @@ function Race.Run(ctx)
 		if winner then
 			return
 		end
-		local player = Players:GetPlayerFromCharacter(hit.Parent)
+		local player = TestBots.playerFromCharacter(hit.Parent)
 		if player and ctx.IsAlive(player) then
 			winner = player
 		end

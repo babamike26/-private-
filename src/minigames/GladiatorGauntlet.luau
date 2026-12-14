@@ -15,6 +15,7 @@
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 local RunService = game:GetService("RunService")
 
 local GladiatorGauntlet = {}
@@ -345,7 +346,11 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		if sendTo then
 			ctx.Teleport(player, sendTo)
 		else
-			remote:FireClient(player, "Push", push)
+			if TestBots.isBot(player) then
+				TestBots.push(player, push)
+			else
+				remote:FireClient(player, "Push", push)
+			end
 		end
 		return true
 	end

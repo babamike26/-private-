@@ -18,6 +18,7 @@
 -- not touch the sand.)
 
 local PhysicsService = game:GetService("PhysicsService")
+local TestBots = require(game:GetService("ReplicatedStorage"):WaitForChild("TestBots")) -- Studio-only fake test players
 local RunService = game:GetService("RunService")
 
 local OlympusRoll = {}
@@ -712,7 +713,7 @@ local function makeRacer(player: Player, spot: Vector3, color: Color3, parent: I
 	local value = Instance.new("ObjectValue")
 	value.Name = "OlympusBall" -- OlympusBallClient watches for this
 	value.Value = ball
-	value.Parent = player
+	value.Parent = TestBots.container(player)
 
 	return {
 		player = player,

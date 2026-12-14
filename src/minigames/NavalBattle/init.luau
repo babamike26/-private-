@@ -898,7 +898,9 @@ function NavalBattle.Run(ctx: any): { Player }
 	local cameraFocus = ReplicatedStorage:FindFirstChild("CameraFocus")
 	if cameraFocus and cameraFocus:IsA("RemoteEvent") then
 		for _, player in ipairs(ctx.Players) do
-			cameraFocus:FireClient(player, focus)
+			if typeof(player) == "Instance" then -- test bots have no client
+				cameraFocus:FireClient(player, focus)
+			end
 		end
 	end
 

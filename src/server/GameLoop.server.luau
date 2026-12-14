@@ -6,6 +6,9 @@ local Players = game:GetService("Players")
 local ServerStorage = game:GetService("ServerStorage")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+-- Studio-only fake test players (ServerStorage attribute TestBots = true). Does nothing on live servers.
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
+
 local MIN_PLAYERS = 1      -- players needed to start a round (raise to 2 when you publish)
 local INTERMISSION = 15    -- seconds between games
 local WIN_COINS = 10       -- coins for winning a round
@@ -45,6 +48,7 @@ Players.PlayerAdded:Connect(setupLeaderstats)
 for _, player in ipairs(Players:GetPlayers()) do
 	setupLeaderstats(player)
 end
+TestBots.start() -- bots bring their own leaderstats
 
 local function getHumanoid(player)
 	local character = player.Character
@@ -272,9 +276,9 @@ while true do
 	end
 	local miniGame = require(chosenModule)
 
-	-- Everyone alive on the sand plays
+	-- Everyone alive on the sand plays (test bots too, in Studio)
 	local participants = {}
-	for _, player in ipairs(Players:GetPlayers()) do
+	for _, player in ipairs(TestBots.allPlayers()) do
 		local humanoid = getHumanoid(player)
 		if humanoid and humanoid.Health > 0 and not player:GetAttribute("AdminMode") then -- admins exploring sit out
 			table.insert(participants, player)
@@ -288,7 +292,9 @@ while true do
 	task.wait(4)
 
 	local ctx = makeContext(participants)
+	TestBots.roundStarted(ctx)
 	local ok, result = pcall(miniGame.Run, ctx)
+	TestBots.roundEnded()
 	ctx.Cleanup()
 	if not ok then
 		warn("Mini game error: " .. tostring(result))
@@ -296,7 +302,7 @@ while true do
 	local winners = (ok and type(result) == "table") and result or {}
 
 	-- Everyone (players in the game and in the Emperor's Box) back to the sand
-	for _, player in ipairs(Players:GetPlayers()) do
+	for _, player in ipairs(TestBots.allPlayers()) do
 		sendToLobby(player)
 	end
 
