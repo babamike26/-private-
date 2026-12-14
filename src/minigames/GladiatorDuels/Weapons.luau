@@ -50,15 +50,15 @@ Weapons.Pool = {
 } :: { Def }
 
 -- Arm strength. Tune these first if swings feel too floaty (raise) or too twitchy (lower).
-local ARM_FORCE = 5500 -- AlignPosition.MaxForce on the grip (its reaction pushes the body: too high tosses it)
+local ARM_FORCE = 7000 -- AlignPosition.MaxForce on the grip (its reaction pushes the body: too high tosses it)
 local ARM_SPEED = 90 -- AlignPosition.MaxVelocity, studs/s
-local ARM_RESPONSIVENESS = 55
-local WRIST_TORQUE = 5000 -- AlignOrientation.MaxTorque on the grip
-local WRIST_SPEED = 22 -- AlignOrientation.MaxAngularVelocity, rad/s
-local WRIST_RESPONSIVENESS = 50
+local ARM_RESPONSIVENESS = 80
+local WRIST_TORQUE = 8000 -- AlignOrientation.MaxTorque on the grip
+local WRIST_SPEED = 26 -- AlignOrientation.MaxAngularVelocity, rad/s
+local WRIST_RESPONSIVENESS = 80
 local GRIP_TILT = math.rad(45) -- blade tilt from the line of the arm towards the front of the fist
 local OFF_GRIP = 0.85 -- the left hand holds the hilt this far below the right hand (towards the pommel)
-local OFF_HAND_FORCE = 1800 -- how hard the left hand is held to the hilt
+local OFF_HAND_FORCE = 2600 -- how hard the left hand is held to the hilt
 
 local STEEL = Color3.fromRGB(196, 200, 206)
 local BRONZE = Color3.fromRGB(176, 124, 58)
@@ -116,7 +116,7 @@ local function setMass(part: BasePart, mass: number)
 		volume = math.pi / 6 * part.Size.X ^ 3
 	end
 	local density = math.clamp(mass / volume, 0.01, 100)
-	part.CustomPhysicalProperties = PhysicalProperties.new(density, 0.4, 0.3)
+	part.CustomPhysicalProperties = PhysicalProperties.new(density, 0.3, 0.7, 1, 10) -- springy: a weapon bounces off the ground and walls
 	part.Massless = false
 end
 
