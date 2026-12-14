@@ -21,6 +21,9 @@ export type Ship = {
 	root: BasePart,
 	helm: VehicleSeat,
 	gunSeats: { Seat },
+	barrels: { BasePart }, -- barrels[i] belongs to gunSeats[i]; side -1 = port, +1 = starboard
+	sides: { number },
+	crate: BasePart, -- cannonball crate on deck (Combat.luau adds the prompt)
 	standSpots: { CFrame },
 	collisionParts: { BasePart },
 	hp: number,
@@ -221,8 +224,10 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 		)
 	end
 
-	-- cannons on both sides (PHASE 2 makes them fire; for now the gunners man them)
+	-- cannons on both sides: the gunner sits behind each one (Combat.luau fires them)
 	local gunSeats: { Seat } = {}
+	local barrels: { BasePart } = {}
+	local sides: { number } = {}
 	for _, side in ipairs({ -1, 1 }) do
 		add(
 			"Part",
@@ -233,7 +238,7 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 			Enum.Material.Wood,
 			true
 		)
-		cylinder(
+		local barrel = cylinder(
 			"Cannon",
 			Vector3.new(3.4, 1.1, 1.1),
 			CFrame.new(side * 5.3, 2.9, -6),
@@ -241,6 +246,8 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 			Enum.Material.Metal,
 			false
 		)
+		table.insert(barrels, barrel)
+		table.insert(sides, side)
 		local seat = Instance.new("Seat")
 		seat.Name = if side < 0 then "PortGun" else "StarboardGun"
 		seat.Size = Vector3.new(2, 0.6, 2)
@@ -256,6 +263,29 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 		seatWeld.Part1 = seat
 		seatWeld.Parent = seat
 		table.insert(gunSeats, seat)
+	end
+
+	-- cannonball crate on the deck behind the mast (loaders take balls from it)
+	local crate = add(
+		"Part",
+		"BallCrate",
+		Vector3.new(2.4, 1.4, 2.4),
+		CFrame.new(0, 2.2, 3),
+		DARK_WOOD,
+		Enum.Material.Wood,
+		false
+	)
+	for i, x in ipairs({ -0.5, 0.5 }) do
+		local ball = add(
+			"Part",
+			"CrateBall",
+			Vector3.one,
+			CFrame.new(x, 3, 3 + (i - 1.5) * 0.6),
+			IRON,
+			Enum.Material.Metal,
+			false
+		) :: Part
+		ball.Shape = Enum.PartType.Ball
 	end
 
 	-- the fleet's mythic look (decoration only, see ShipThemes.luau)
@@ -397,6 +427,9 @@ function Ship.new(index: number, team: Team, spawnCFrame: CFrame, waterY: number
 		root = root,
 		helm = helm,
 		gunSeats = gunSeats,
+		barrels = barrels,
+		sides = sides,
+		crate = crate,
 		standSpots = { CFrame.new(-2.5, 5, 3), CFrame.new(2.5, 5, 3), CFrame.new(0, 5, 6), CFrame.new(0, 5, -12) },
 		collisionParts = collisionParts,
 		hp = Ship.MAX_HP,

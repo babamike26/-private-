@@ -56,6 +56,22 @@ on the arena floor, losers go back to the box and winners get coins. It's owned 
   (create the gitignored `builds` folder first if it's missing).
 - Tools: `rokit install` installs rojo 7.7.1, stylua 2.5.2 and selene 0.30.0 from `rokit.toml`.
 - Live testing: `rojo serve default.project.json` (port 34872), then Connect in the Rojo plugin in the local test copy.
+- **Rule (Jon, 2026-12-13): before every push, review and update the Change log and the dev log (Handoff log)**
+  in the Google Doc Developer guide (not repo files).
+  No push until both logs have the new entries.
+
+- **Sync rule (Mike, 2026-12-13), before and after every push or pull:** (1) `git fetch` and pull/rebase on the
+  latest `main` before the first change of a session; (2) read the Google Change log, then the Developer guide
+  (Locks, Claude notes); (3) check open GitHub PRs for overlapping files; (4) push only if all of that is clean.
+  Post any game change in the F chat "general" channel so Mike can spot overlaps. Mike holds the GameLoop lock:
+  never edit `src/server/GameLoop.server.luau`.
+
+**Push checklist**
+
+1. Checks pass: `stylua` (only on files you changed), `selene src`, `rojo build`.
+2. `git status` is clean; the commits touch only your own files (no reformatted files of the other dev).
+3. List the Change log and Handoff log entries to add, and wait for confirmation that they're in.
+4. Push to your own branch only (`git push origin jon/<topic>`): never `main`, never force.
 
 ## 4. How a mini game works
 
@@ -153,6 +169,9 @@ Tuning constants at the top of the file: `CHUTE_STEP`, `FADE_TIME`, `GATE_TIME`,
 
 ## 9. Testing Naval Battle
 
+Shortcut for steps 1 and 3: `powershell -ExecutionPolicy Bypass -File tools\start-test.ps1` (backs up the old test copy, waits for
+the fresh download, copies the ForceGame line to the clipboard, starts Rojo; `-Game <Name>` for other games).
+
 1. Make and open the local copy (section 2). Run `rojo serve default.project.json` and click Connect in the Rojo plugin.
 2. Check that `ServerStorage.MiniGames.NavalBattle` appears.
 3. In edit mode, set the ServerStorage attribute `ForceGame` = `NavalBattle` (string). Mike's last log entry says it was
@@ -183,9 +202,14 @@ Tuning constants at the top of the file: `CHUTE_STEP`, `FADE_TIME`, `GATE_TIME`,
   - The last ship afloat, or the last team standing, wins.
 - **Ships:** build them as a template in `ServerStorage.MiniGameAssets`, cloned into `workspace.Arenas` each round, and
   moved by the server.
+- **QUEUED (after phase 2): crew bots for low player counts.** Requested by Jon 2026-12-13. Fill empty
+  crew slots so every ship sails with 5 roles (helmsman, 2 gunners, 2 loaders). Plan: server-side NPC rigs
+  (R15 dummies, team-coloured, "Bot" name tag), seated in empty role seats; bot helmsman steers toward the nearest
+  enemy / rams, bot gunners fire when a target is in arc, bot loaders reload. Bots never win or count as alive
+  players; a crew of only bots is not a team. Decide: minimum ships (always 4 with bots?) and bot difficulty.
 - **TODO (later): smoother flood fill.** Terrain water rises in visible steps (2 terrain writes per second,
   `TERRAIN_RATE`; measured 49 writes, max 1.2 ms each, so there is headroom to raise the rate or animate the
   FloodWater part surface on top while terrain fills underneath). Requested by Jon 2026-12-13.
 - **Before merging:** the module is in the random rotation as soon as it's in `MiniGames`. Either finish the gameplay
   first or don't merge until it's ready.
-- After each session: commit on the branch, update the Handoff log, and open a PR for Mike to review.
+- After each session: commit on the branch, update the Change log and Handoff log (required before any push, see section 3), and open a PR for Mike to review.
