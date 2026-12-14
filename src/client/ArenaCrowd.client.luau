@@ -344,9 +344,7 @@ local function onStatus(text: string)
 	if startsWith(text, "Winner:") then
 		roundActive = false
 		cheer(WIN_CHEER, true)
-	elseif startsWith(text, "Nobody won") then
-		roundActive = false
-	elseif isLobbyText(text) then
+	elseif startsWith(text, "Nobody won") or isLobbyText(text) then
 		roundActive = false
 	elseif not roundActive then
 		roundActive = true
