@@ -25,6 +25,8 @@ local UserInputService = game:GetService("UserInputService")
 local ContextActionService = game:GetService("ContextActionService")
 local Debris = game:GetService("Debris")
 
+local DuelPose = require(ReplicatedStorage:WaitForChild("DuelPose"))
+
 local player = Players.LocalPlayer
 
 local MOUSE_SENS = math.rad(0.25) -- aim radians per pixel of mouse movement
@@ -95,9 +97,11 @@ type Session = {
 	labels: { [string]: TextLabel },
 	bars: { [string]: Frame },
 	body: { [string]: { [string]: Frame } }, -- body diagrams: Me / Opp -> segment name -> frame
+	pose: DuelPose.Pose?, -- R15 body pose (stance, stepping feet); nil on other rigs
 }
 
 local session: Session? = nil
+local debugMoveAt = 0 -- os.clock() of the last PD_DebugMove (Studio-only test hook)
 
 -- ===== HUD =====
 local function makeLabel(parent: Instance, name: string, pos: UDim2, size: UDim2, textSize: number): TextLabel
@@ -546,6 +550,13 @@ local function update(s: Session, dt: number)
 	if typeof(debugAim) == "Vector2" then
 		s.yaw, s.pitch = math.rad(debugAim.X), math.rad(debugAim.Y)
 	end
+	-- Studio-only test hook: the workspace attribute PD_DebugWalk (Vector3 in the facing frame: X right,
+	-- Z back) walks the fighter that way and back again, 1.2 s each, to check the stepping without holding keys.
+	local debugWalk = if RunService:IsStudio() then workspace:GetAttribute("PD_DebugWalk") else nil
+	if typeof(debugWalk) == "Vector3" and debugWalk.Magnitude > 0 then
+		local there = os.clock() % 2.4 < 1.2
+		s.humanoid:Move(basis:VectorToWorldSpace(if there then debugWalk else -debugWalk))
+	end
 	local swinging = s.swingMouse or s.swingPad or s.swingTouch ~= nil or debugAim ~= nil
 	if not swinging and not s.blocking then
 		local a = 1 - math.exp(-RETURN_RATE * dt)
@@ -559,6 +570,13 @@ local function update(s: Session, dt: number)
 	if s.blocking then
 		s.thrustAt = nil -- blocking cancels a thrust
 		goalYaw, goalPitch = BLOCK_YAW, BLOCK_PITCH
+	end
+	-- Studio-only test hook: the workspace attribute PD_DebugMove ("Thrust", "Shove" or "Dodge") does that
+	-- move every 2 seconds.
+	local debugMove = if RunService:IsStudio() then workspace:GetAttribute("PD_DebugMove") else nil
+	if type(debugMove) == "string" and os.clock() - debugMoveAt > 2 then
+		debugMoveAt = os.clock()
+		s.requests[debugMove] = true
 	end
 	-- Moves pressed since the last frame (keys, gamepad buttons and phone buttons all queue here).
 	if s.requests.Thrust then
@@ -636,7 +654,21 @@ local function update(s: Session, dt: number)
 	local kneeL = math.max(0, math.cos(s.phase)) * stride * 1.3
 	local kneeR = math.max(0, -math.cos(s.phase)) * stride * 1.3
 	local shoveLift, shoveElbow = shovePose(s)
-	if s.isR15 then
+	local pose = s.pose
+	if pose then
+		-- R15: the shared pose (stance, stepping feet, arm shape, head). See ReplicatedStorage.DuelPose.
+		DuelPose.step(pose, dt, {
+			basis = basis,
+			yaw = yaw,
+			pitch = pitch,
+			blocking = s.blocking,
+			lunge = if reach then math.max(0, reach) / THRUST_REACH else 0,
+			shoveLift = shoveLift,
+			shoveElbow = shoveElbow,
+			focus = focus,
+		})
+	elseif s.isR15 then
+		-- R15 rig the shared pose could not use (a joint is missing): the simple walk cycle.
 		local lean = if reach then THRUST_LEAN * math.max(0, reach) / THRUST_REACH else 0
 		setTarget(s, "Root", CFrame.Angles(-math.rad(8) * moving - lean, 0, 0))
 		setTarget(s, "Waist", CFrame.Angles(0, -yaw * 0.3, 0))
@@ -672,6 +704,13 @@ local function update(s: Session, dt: number)
 		local right = look:Cross(Vector3.yAxis)
 		local pos = root.Position - look * CAM_BACK + Vector3.new(0, CAM_UP, 0) + right * CAM_SIDE
 		local goal = CFrame.lookAt(pos, myHead:Lerp(target, 0.6))
+		-- Studio-only test hook: the workspace attribute PD_DebugCam (Vector3: right, up, back from your own
+		-- fighter) moves the camera there, looking at the space between the fighters (to check poses side on).
+		local debugCam = if RunService:IsStudio() then workspace:GetAttribute("PD_DebugCam") else nil
+		if typeof(debugCam) == "Vector3" then
+			local from = root.Position + right * debugCam.X + Vector3.new(0, debugCam.Y, 0) - look * debugCam.Z
+			goal = CFrame.lookAt(from, root.Position + look * 2.5)
+		end
 		local current = s.camCF or goal
 		current = current:Lerp(goal, 1 - math.exp(-CAM_SMOOTH * dt))
 		s.camCF = current
@@ -798,6 +837,7 @@ local function start()
 		labels = {},
 		bars = {},
 		body = {},
+		pose = nil,
 	}
 
 	-- Joints: Motor6Ds on classic rigs, AnimationConstraints on rigs with the avatar joint upgrade.
@@ -859,6 +899,7 @@ local function start()
 		marker.Parent = workspace.CurrentCamera
 		s.marker = marker
 	end
+	s.pose = DuelPose.new(character)
 	session = s
 	buildHud(s)
 

@@ -90,6 +90,7 @@ local THRUST_COOLDOWN = 0.9
 -- back and staggers them. No damage. The server sees it only as a fast-moving left hand touching the opponent.
 local SHOVE_MIN_SPEED = 7 -- left hand speed (studs/s)
 local SHOVE_RADIUS = 1.3 -- how close to the hand a body part must be
+local SHOVE_STRAIGHT = 0.8 -- the arm must be at least this straight (hand distance from the upper arm, share of full)
 local SHOVE_SPEED = 26 -- knockback speed given to the opponent
 local SHOVE_STAGGER = 0.8
 local SHOVE_COOLDOWN = 1.6
@@ -899,6 +900,16 @@ local function checkShove(attacker: Fighter, now: number, remote: RemoteEvent)
 	local toVictim = victim.Root.Position - hand.Position
 	if toVictim.Magnitude < 0.1 or velocity.Unit:Dot(toVictim.Unit) < 0.5 then
 		return
+	end
+	-- The arm must be pushed out nearly straight (R15): a bent guard arm that bumps the opponent while the
+	-- fighter walks or leans is not a shove.
+	local upperArm = attacker.Character:FindFirstChild("LeftUpperArm")
+	local lowerArm = attacker.Character:FindFirstChild("LeftLowerArm")
+	if upperArm and upperArm:IsA("BasePart") and lowerArm and lowerArm:IsA("BasePart") then
+		local straight = upperArm.Size.Y / 2 + lowerArm.Size.Y + hand.Size.Y / 2
+		if (hand.Position - upperArm.Position).Magnitude < straight * SHOVE_STRAIGHT then
+			return
+		end
 	end
 	local overlap = OverlapParams.new()
 	overlap.FilterType = Enum.RaycastFilterType.Include

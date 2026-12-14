@@ -20,6 +20,7 @@ local BotKitFolder = ReplicatedStorage:WaitForChild("BotKit")
 local BotKit = require(BotKitFolder)
 local BotBrain = require(BotKitFolder:WaitForChild("Brain"))
 local BotRound = require(BotKitFolder:WaitForChild("Round"))
+local DuelPose = require(ReplicatedStorage:WaitForChild("DuelPose"))
 
 local Bot = {}
 
@@ -185,6 +186,7 @@ local targetCache: {
 		weaponTarget: Attachment?,
 		facing: AlignOrientation?,
 		bladeLength: number,
+		pose: DuelPose.Pose?, -- the shared body pose (ReplicatedStorage.DuelPose)
 	},
 } =
 	{}
@@ -225,6 +227,7 @@ function Bot.newController(model: Model, root: BasePart, focus: () -> Vector3?):
 		weaponTarget = if weaponTarget and weaponTarget:IsA("Attachment") then weaponTarget else nil,
 		facing = if facing and facing:IsA("AlignOrientation") then facing else nil,
 		bladeLength = bladeLength,
+		pose = DuelPose.new(model),
 	}
 	model.Destroying:Once(function()
 		targetCache[model] = nil
@@ -300,7 +303,22 @@ function Bot.stepController(ctl: Controller, model: Model, root: BasePart, dt: n
 		weaponTarget.CFrame = root.CFrame:ToObjectSpace(goal)
 	end
 
-	-- Muscles (R15 walk cycle and guard arm, same as the client)
+	-- Muscles: the shared pose (stance, stepping feet, arm shape, head), the same as a player's client uses
+	local pose = cache.pose
+	if pose then
+		DuelPose.step(pose, dt, {
+			basis = basis,
+			yaw = yaw,
+			pitch = pitch,
+			blocking = ctl.blocking,
+			lunge = 0,
+			shoveLift = nil,
+			shoveElbow = 0,
+			focus = focus,
+		})
+		return
+	end
+	-- Fallback if the shared pose could not use this rig: the simple walk cycle
 	local vel = root.AssemblyLinearVelocity
 	local speed = Vector3.new(vel.X, 0, vel.Z).Magnitude
 	local moving = math.clamp(speed / 12, 0, 1)
