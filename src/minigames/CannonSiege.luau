@@ -1,6 +1,6 @@
 --!strict
 -- CannonSiege (ModuleScript in ServerStorage > MiniGames)
--- The arena floods and a big square stone tower stands in the middle (60 x 60 studs, four decks, ladders
+-- The arena floods and a big square stone tower stands in the middle (60 x 60 studs, five decks, ladders
 -- between them, room for 20+). Eight cannons on pedestals around the arena fire at will at the tower, each on its own timer,
 -- faster and faster as the round goes on. A cannonball hit blasts the stones around it loose (real physics
 -- pieces, pushed by the blast). Fall into the water and you're out. Last player standing wins; at the time
@@ -30,14 +30,14 @@ local CHECK_RATE = 10
 
 -- water
 local SAND_TOP = 1.0
-local WATER_LEVEL = 24 -- water surface height
+local WATER_LEVEL = 35 -- water surface height: the pit filled right up to the arena wall (top at Y 36)
 local WATER_R = 218
 
 -- tower (square, centred on the arena)
 local CELL = 6 -- floor tile size; walls are built in CELL-wide blocks
 local CELLS = 10 -- tiles per side (60 x 60 studs)
 local HALF = CELL * CELLS / 2
-local DECKS = { 30, 44, 58, 72 } -- deck tops
+local DECKS = { 42, 56, 70, 84, 98 } -- deck tops (the first deck sits above the water)
 local DECK_T = 2
 local WALL_T = 1.5
 local WALL_ROW = 6 -- wall block height
@@ -46,12 +46,12 @@ local WINDOW_ROW = 2 -- on decks 1 and 2, the second wall row has windows (every
 -- cannons
 local CANNONS = 8
 local CANNON_R = 175
-local PEDESTAL_TOP = 34
+local PEDESTAL_TOP = 40 -- above the water
 local BALL_SPEED = 150
 local BALL_GRAVITY = 40
 local BALL_SIZE = 2.5
-local BLAST_R = 9 -- stones within this of a hit are blasted loose (all their welds are cut)
-local BLAST_PRESSURE = 120000
+local BLAST_R = 11 -- stones within this of a hit are blasted loose (all their welds are cut)
+local BLAST_PRESSURE = 180000
 local JOIN_GAP = 0.3 -- stones this close are welded together when the tower is built
 
 local STONE = Color3.fromRGB(176, 160, 132)
@@ -159,7 +159,7 @@ local function buildTower(parent: Instance): ({ Stone }, { Vector3 })
 			end
 		end
 	end
-	-- holes in decks 2 and 3 over each ladder, so players can climb through
+	-- holes in every deck above the first, over each ladder, so players can climb through
 	for d = 2, #DECKS do
 		local s = if (d - 1) % 2 == 1 then 1 else -1
 		local hole = Vector3.new(s * (HALF - CELL * 1.5), DECKS[d] - DECK_T / 2, s * (HALF - CELL * 1.5))
