@@ -63,7 +63,8 @@ on the arena floor, losers go back to the box and winners get coins. It's owned 
 - **Sync rule (Mike, 2026-12-13), before and after every push or pull:** (1) `git fetch` and pull/rebase on the
   latest `main` before the first change of a session; (2) read the Google Change log, then the Developer guide
   (Locks, Claude notes); (3) check open GitHub PRs for overlapping files; (4) push only if all of that is clean.
-  Post any game change in the F chat "general" channel so Mike can spot overlaps. Mike holds the GameLoop lock:
+  (F chat "general" posts dropped 2026-12-14, agreed by Mike and Jon: the Change log, Handoff log and PR file list
+  show every change.) Mike holds the GameLoop lock:
   never edit `src/server/GameLoop.server.luau`.
 
 **Push checklist**
