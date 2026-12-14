@@ -11,6 +11,7 @@ local ADMIN_NAMES = {
 }
 
 local remote = ReplicatedStorage:WaitForChild("AdminRemote")
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 
 local function isAdmin(player)
 	if player.UserId == game.CreatorId then
@@ -39,5 +40,7 @@ remote.OnServerEvent:Connect(function(player, action, value)
 	end
 	if action == "SetAdminMode" then
 		player:SetAttribute("AdminMode", value == true)
+	elseif action == "SetTestBots" and type(value) == "boolean" then
+		TestBots.setEnabled(value) -- does nothing outside Studio
 	end
 end)

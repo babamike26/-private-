@@ -8,6 +8,7 @@
 -- move keys / joystick roll, Space hops. The arena floor and pit are not touched.
 
 local PhysicsService = game:GetService("PhysicsService")
+local TestBots = require(game:GetService("ReplicatedStorage"):WaitForChild("TestBots")) -- Studio-only fake test players
 
 local BallSumo = {}
 BallSumo.Name = "Ball Sumo"
@@ -166,7 +167,7 @@ local function makeRacer(player: Player, spot: Vector3, color: Color3, parent: I
 	local value = Instance.new("ObjectValue")
 	value.Name = "OlympusBall" -- OlympusBallClient watches for this
 	value.Value = ball
-	value.Parent = player
+	value.Parent = TestBots.container(player)
 
 	return {
 		player = player,

@@ -328,6 +328,23 @@ speedButton = addButton("Fly speed", function()
 	speedIndex = speedIndex % #FLY_SPEEDS + 1
 	refreshButtons()
 end)
+
+-- ===== Test players (the 15 Studio-only TestBots) =====
+-- Only shown in Studio playtests; live servers never have test bots.
+if RunService:IsStudio() then
+	local botsButton
+	local function refreshBots()
+		local on = ReplicatedStorage:GetAttribute("TestBotsOn") == true
+		botsButton.Text = "Test players: " .. (on and "ON" or "OFF")
+		botsButton.BackgroundColor3 = on and Color3.fromRGB(30, 110, 50) or Color3.fromRGB(60, 20, 20)
+	end
+	botsButton = addButton("Test players", function()
+		local on = ReplicatedStorage:GetAttribute("TestBotsOn") == true
+		remote:FireServer("SetTestBots", not on)
+	end)
+	ReplicatedStorage:GetAttributeChangedSignal("TestBotsOn"):Connect(refreshBots)
+	refreshBots()
+end
 addLabel("TELEPORT")
 for _, destination in ipairs(DESTINATIONS) do
 	addButton(destination[1], function()

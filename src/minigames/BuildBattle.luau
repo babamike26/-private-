@@ -21,6 +21,7 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 
@@ -360,7 +361,7 @@ function BuildBattle.Run(ctx: any): { Player }
 	local function playerFromPart(p: Instance): Player?
 		local model = p:FindFirstAncestorOfClass("Model")
 		while model do
-			local pl = Players:GetPlayerFromCharacter(model)
+			local pl = TestBots.playerFromCharacter(model)
 			if pl then
 				return pl
 			end

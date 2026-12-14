@@ -3,6 +3,11 @@
 -- Each board has a "Stat" attribute (Wins or Coins) that says what it ranks by.
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- Studio-only fake test players (ReplicatedStorage.TestBots) are ranked too, when they are on
+local testBotsModule = ReplicatedStorage:FindFirstChild("TestBots")
+local TestBots = testBotsModule and require(testBotsModule)
 local boardsFolder = script.Parent
 local MAX_ROWS = 10
 local RANK_COLORS = {
@@ -43,7 +48,7 @@ local function updateBoard(board)
 		end
 	end
 
-	local players = Players:GetPlayers()
+	local players = if TestBots then TestBots.allPlayers() else Players:GetPlayers()
 	table.sort(players, function(a, b)
 		return getStat(a, statName) > getStat(b, statName)
 	end)

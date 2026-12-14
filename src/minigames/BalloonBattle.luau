@@ -13,8 +13,8 @@
 -- Player attributes: BalloonHits (hits left). ObjectValue "BalloonBattle" under the player points at the balloon.
 
 local Debris = game:GetService("Debris")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 local RunService = game:GetService("RunService")
 
 local BalloonBattle = {}
@@ -256,7 +256,7 @@ function BalloonBattle.Run(ctx: any): { Player }
 		local ref = Instance.new("ObjectValue")
 		ref.Name = "BalloonBattle"
 		ref.Value = b.model
-		ref.Parent = player
+		ref.Parent = TestBots.container(player)
 		-- sit the player in the basket, with jumping off (jumping would throw them out of the seat)
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -357,7 +357,7 @@ function BalloonBattle.Run(ctx: any): { Player }
 					end
 				end
 			end
-			local pl = Players:GetPlayerFromCharacter(model)
+			local pl = TestBots.playerFromCharacter(model)
 			if pl then
 				return balloons[pl]
 			end

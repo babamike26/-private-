@@ -16,6 +16,7 @@
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 local RunService = game:GetService("RunService")
 
 local SharkPlatform = {}
@@ -312,7 +313,11 @@ function SharkPlatform.Run(ctx: any): { Player }
 	end
 
 	local function push(player: Player, vel: Vector3)
-		remote:FireClient(player, "Push", vel)
+		if TestBots.isBot(player) then
+			TestBots.push(player, vel)
+		else
+			remote:FireClient(player, "Push", vel)
+		end
 	end
 
 	local function inWater(root: BasePart): boolean

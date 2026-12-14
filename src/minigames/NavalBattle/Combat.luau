@@ -19,8 +19,8 @@
 -- NavalCarry, NavalReloadEnd (server time). All are removed when the battle ends.
 
 local Debris = game:GetService("Debris")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 
 local Ship = require(script.Parent.Ship)
 
@@ -362,7 +362,7 @@ function Combat.start(opts: Options): Handle
 	local function onHit(p: Projectile, result: RaycastResult)
 		local inst = result.Instance
 		local model = inst:FindFirstAncestorWhichIsA("Model")
-		local player = model and Players:GetPlayerFromCharacter(model)
+		local player = model and TestBots.playerFromCharacter(model)
 		if player then
 			if opts.isAlive(player) and crewOf[player] ~= p.crewIndex then
 				if p.kind == "ball" then
