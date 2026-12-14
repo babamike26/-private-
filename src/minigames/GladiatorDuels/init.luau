@@ -155,11 +155,12 @@ local SEVER_PARTS: { [string]: { string } } = {
 -- Damage types. Joint = share of the hit (before the body-zone multiplier) that goes into the joint.
 -- Knockback scales the shove. A single Blunt hit of Fracture or more (before zones) breaks the joint outright.
 -- Sever: a hit of this much or more (before zones) on an already broken joint cuts the limb off there.
--- Thrust: damage multiplier for a thrust (a longsword stabs well; a mace only jabs).
+-- Thrust: damage multiplier for a thrust (a longsword stabs well; a mace only jabs; a spear or trident is made for it).
 type DamageType = { Joint: number, Knockback: number, Fracture: number?, Sever: number?, Thrust: number }
 local DAMAGE_TYPES: { [string]: DamageType } = {
 	Sharp = { Joint = 0.9, Knockback = 0.7, Fracture = nil, Sever = 22, Thrust = 1.3 },
 	Blunt = { Joint = 0.6, Knockback = 1.3, Fracture = 40, Sever = nil, Thrust = 0.7 },
+	Pierce = { Joint = 0.5, Knockback = 0.6, Fracture = nil, Sever = nil, Thrust = 1.9 },
 }
 local LIMB_JOINTS = {
 	"LeftShoulder",
@@ -1132,6 +1133,13 @@ local function runRound(
 	for i = 1, duelCount do
 		local center = centers[i]
 		local def = Weapons.Pool[math.random(1, #Weapons.Pool)]
+		-- ServerStorage attribute DuelsWeapon (a weapon Id, e.g. "Flail") gives every duel that weapon: for testing.
+		local forced = game:GetService("ServerStorage"):GetAttribute("DuelsWeapon")
+		for _, d in ipairs(Weapons.Pool) do
+			if d.Id == forced then
+				def = d
+			end
+		end
 		local ea, eb = pairsOf[i][1], pairsOf[i][2]
 		local a = fighterFor(ea, 1)
 		local b = fighterFor(eb, 2)

@@ -35,7 +35,10 @@ local TOUCH_SENS = math.rad(0.35) -- aim radians per pixel of finger movement
 local STICK_RATE = 14 -- how fast the aim follows the right stick (per second)
 local RETURN_RATE = 2.5 -- how fast the aim settles back to guard when you are not swinging
 local YAW_LIMIT = math.rad(100) -- side to side: far enough round for a full cut from either shoulder
-local AIM_SLEW = math.rad(500) -- fastest the weapon's aim can turn, per second
+local AIM_SLEW = math.rad(560) -- fastest the weapon's aim can turn, per second
+-- The aim eases towards its goal (a critically damped spring) instead of starting and stopping at full speed:
+-- seconds to cover most of the way while swinging, and while changing stance (to guard, to block).
+local AIM_SMOOTH_SWING, AIM_SMOOTH_STANCE = 0.06, 0.14
 local PITCH_MIN, PITCH_MAX = math.rad(-55), math.rad(95) -- up and down: from a low guard to over the head
 -- Strokes: while the swing button is held, a quick drag is read as a cut in that direction. The weapon first
 -- winds up on the opposite side (drag down and right: up over the left shoulder), then follows the drag through.
@@ -89,6 +92,8 @@ type Session = {
 	yaw: number,
 	aimYaw: number, -- the aim the weapon actually follows (yaw/pitch, rate-limited)
 	aimPitch: number,
+	aimYawVel: number, -- how fast the followed aim is turning (rad/s)
+	aimPitchVel: number,
 	pitch: number,
 	swingMouse: boolean,
 	swingPad: boolean,
@@ -413,6 +418,32 @@ local function aimDir(yaw: number, pitch: number): Vector3
 	return (CFrame.Angles(0, -yaw, 0) * CFrame.Angles(pitch, 0, 0)).LookVector
 end
 
+-- Eases `current` towards `goal` like a critically damped spring: no jump in speed at the start or the end.
+-- `time` is roughly how long most of the way takes; `maxSpeed` caps the rate. Returns the new value and speed.
+local function smoothDamp(
+	current: number,
+	goal: number,
+	velocity: number,
+	time: number,
+	maxSpeed: number,
+	dt: number
+): (number, number)
+	local omega = 2 / math.max(time, 1e-3)
+	local x = omega * dt
+	local decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x)
+	local reach = maxSpeed * time
+	local change = math.clamp(current - goal, -reach, reach)
+	local temp = (velocity + omega * change) * dt
+	local newVelocity = (velocity - omega * temp) * decay
+	local value = current - change + (change + temp) * decay
+	-- never overshoot the goal
+	if (goal - current > 0) == (value > goal) then
+		value = goal
+		newVelocity = 0
+	end
+	return value, newVelocity
+end
+
 -- One frame of swing drag (`d` in pixels, X right, Y down). A quick drag after a rest starts a stroke: the aim
 -- jumps to the wind-up on the opposite side, and the drag made meanwhile is applied once the weapon is there.
 local function drag(s: Session, d: Vector2, sens: number, dt: number)
@@ -637,9 +668,9 @@ local function update(s: Session, dt: number)
 	end
 	-- The aim the weapon follows turns at most AIM_SLEW rad/s, so a flick becomes a fast swing the weapon can
 	-- keep up with, instead of a jump that lets the blade's momentum carry it round the head.
-	local step = AIM_SLEW * dt
-	s.aimYaw += math.clamp(goalYaw - s.aimYaw, -step, step)
-	s.aimPitch += math.clamp(goalPitch - s.aimPitch, -step, step)
+	local smooth = if swinging and not s.blocking then AIM_SMOOTH_SWING else AIM_SMOOTH_STANCE
+	s.aimYaw, s.aimYawVel = smoothDamp(s.aimYaw, goalYaw, s.aimYawVel, smooth, AIM_SLEW, dt)
+	s.aimPitch, s.aimPitchVel = smoothDamp(s.aimPitch, goalPitch, s.aimPitchVel, smooth, AIM_SLEW, dt)
 
 	-- Sprint: the server sets the base walk speed (injuries, slows); a change this script did not make is the
 	-- server's, and becomes the new base.
@@ -862,6 +893,8 @@ local function start()
 		yaw = GUARD_YAW,
 		aimYaw = GUARD_YAW,
 		aimPitch = GUARD_PITCH,
+		aimYawVel = 0,
+		aimPitchVel = 0,
 		pitch = GUARD_PITCH,
 		swingMouse = false,
 		swingPad = false,

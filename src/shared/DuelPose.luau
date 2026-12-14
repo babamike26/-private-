@@ -377,7 +377,8 @@ function DuelPose.handPoint(
 	bladeLength: number,
 	pitch: number?
 ): Vector3
-	local lift = HAND_LIFT * math.clamp(((pitch or 0) - HAND_LIFT_FROM) / (HAND_LIFT_FULL - HAND_LIFT_FROM), 0, 1)
+	local t = math.clamp(((pitch or 0) - HAND_LIFT_FROM) / (HAND_LIFT_FULL - HAND_LIFT_FROM), 0, 1)
+	local lift = HAND_LIFT * t * t * (3 - 2 * t) -- eased in and out
 	local centre =
 		basis:PointToWorldSpace(Vector3.new(HANDS_CENTRE.X, shoulderRest.Y + HANDS_CENTRE.Y + lift, HANDS_CENTRE.Z))
 	return tipPos - unit(tipPos - centre, basis.LookVector) * bladeLength

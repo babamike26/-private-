@@ -4,7 +4,7 @@
 --
 -- Two-handed weapons (Jon, 2026-12-14, from a longsword reference sheet): a long hilt, the right hand under the
 -- guard and the left hand lower down by the pommel. The right hand is welded to the hilt; the left hand is
--- pulled to it ("PD_OffHandPull") and lets go for a shove. Spears and shields are still out.
+-- pulled to it ("PD_OffHandPull"). Pole weapons (spear, trident) and the flail were added later that day.
 --
 -- Every weapon is built with its grip at the origin and the blade pointing along +Y.
 -- One part per weapon is the "Edge": the only part that deals damage. It carries the weapon's mass, so a heavy
@@ -28,7 +28,8 @@ export type Def = {
 	Weight: number, -- damage multiplier
 	Mass: number, -- physical mass of the Edge part
 	Reach: number, -- grip to tip, studs (used to validate hits)
-	DamageType: string, -- "Sharp" (cuts: wears joints down fast) or "Blunt" (heavy knockback, can break a joint in one hit)
+	DamageType: string, -- "Sharp" (cuts: wears joints down fast), "Blunt" (heavy knockback, can break a joint in one hit) or "Pierce" (weak cuts, strong thrusts)
+	OffGrip: number?, -- studs between the hands on the shaft (default OFF_GRIP); pole weapons hold wider
 }
 
 export type Rig = {
@@ -48,6 +49,12 @@ export type Rig = {
 Weapons.Pool = {
 	{ Id = "Longsword", Name = "Longsword", Weight = 1.0, Mass = 4, Reach = 4.8, DamageType = "Sharp" },
 	{ Id = "Mace", Name = "War mace", Weight = 1.35, Mass = 5, Reach = 4.5, DamageType = "Blunt" },
+	-- Pole weapons: long reach, strong thrusts, weak cuts. Held with the hands wide apart.
+	{ Id = "Spear", Name = "Spear", Weight = 0.8, Mass = 2.5, Reach = 6.9, DamageType = "Pierce", OffGrip = 1.5 },
+	{ Id = "Trident", Name = "Trident", Weight = 0.95, Mass = 3.5, Reach = 6.3, DamageType = "Pierce", OffGrip = 1.5 },
+	-- Flail: the spiked ball hangs from the handle on a chain (a rope constraint), so it whips round faster than
+	-- the hand moves, hits hard when timed, and is hard to parry with.
+	{ Id = "Flail", Name = "Flail", Weight = 1.2, Mass = 4, Reach = 4.8, DamageType = "Blunt" },
 } :: { Def }
 
 -- Arm strength. Tune these first if swings feel too floaty (raise) or too twitchy (lower).
@@ -61,6 +68,7 @@ local GRIP_TILT = math.rad(45) -- blade tilt from the line of the arm towards th
 local OFF_GRIP = 0.85 -- the left hand holds the hilt this far below the right hand (towards the pommel)
 local OFF_HAND_FORCE = 2600 -- how hard the left hand is held to the hilt
 local PROBE_MARGIN = 0.3 -- studs round the edge that count as touching it
+local FLAIL_CHAIN = 1.5 -- studs of chain between the flail's handle and its ball
 
 local STEEL = Color3.fromRGB(196, 200, 206)
 local BRONZE = Color3.fromRGB(176, 124, 58)
@@ -139,11 +147,17 @@ local function weldTo(part0: BasePart, part1: BasePart, c0: CFrame, c1: CFrame, 
 	return w
 end
 
--- Welds every other part of a model to its main part, keeping their current offsets.
-local function weldModel(model: Model, main: BasePart)
+-- Welds every other part of a model to its main part, keeping their current offsets. Parts marked PD_OnEdge
+-- are welded to the edge instead, and an edge marked PD_Loose is not welded at all (the flail's ball: it hangs
+-- from the handle on a chain).
+local function weldModel(model: Model, main: BasePart, edge: BasePart)
 	for _, d in ipairs(model:GetChildren()) do
 		if d:IsA("BasePart") and d ~= main then
-			weldTo(main, d, main.CFrame:Inverse() * d.CFrame, CFrame.identity, "PD_PartWeld")
+			if d == edge and edge:GetAttribute("PD_Loose") then
+				continue
+			end
+			local to = if d ~= edge and d:GetAttribute("PD_OnEdge") then edge else main
+			weldTo(to, d, to.CFrame:Inverse() * d.CFrame, CFrame.identity, "PD_PartWeld")
 		end
 	end
 end
@@ -208,6 +222,92 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame, BasePa
 			)
 		end
 		addTrail(edge, Vector3.new(0, -0.5, 0), Vector3.new(0, 0.5, 0))
+	elseif def.Id == "Spear" then
+		-- Shaft from 2.6 below the grip to 5.2 above it, a leaf-shaped head, a bronze butt spike.
+		handle =
+			makePart(model, "Handle", Vector3.new(0.24, 7.8, 0.24), CFrame.new(0, 1.3, 0), WOOD, Enum.Material.Wood)
+		makePart(model, "Butt", Vector3.new(0.3, 0.4, 0.3), CFrame.new(0, -2.75, 0), BRONZE, Enum.Material.Metal)
+		makePart(model, "Socket", Vector3.new(0.34, 0.5, 0.34), CFrame.new(0, 5.2, 0), BRONZE, Enum.Material.Metal)
+		edge = makePart(model, "Edge", Vector3.new(0.5, 1.4, 0.14), CFrame.new(0, 6.1, 0), STEEL, Enum.Material.Metal)
+		makePart(model, "Point", Vector3.new(0.26, 0.35, 0.1), CFrame.new(0, 6.95, 0), STEEL, Enum.Material.Metal)
+		addTrail(edge, Vector3.new(0, -0.7, 0), Vector3.new(0, 0.85, 0))
+	elseif def.Id == "Trident" then
+		-- Shaft, a cross bar and three prongs. The Edge is an unseen slab over the three prongs, so any of them hits.
+		handle =
+			makePart(model, "Handle", Vector3.new(0.26, 7.0, 0.26), CFrame.new(0, 0.9, 0), WOOD, Enum.Material.Wood)
+		makePart(model, "Butt", Vector3.new(0.32, 0.35, 0.32), CFrame.new(0, -2.7, 0), BRONZE, Enum.Material.Metal)
+		makePart(model, "Bar", Vector3.new(1.5, 0.22, 0.22), CFrame.new(0, 4.5, 0), BRONZE, Enum.Material.Metal)
+		for _, x in ipairs({ -0.64, 0, 0.64 }) do
+			local long = if x == 0 then 1.9 else 1.5
+			makePart(
+				model,
+				"Prong",
+				Vector3.new(0.18, long, 0.14),
+				CFrame.new(x, 4.5 + long / 2, 0),
+				STEEL,
+				Enum.Material.Metal
+			)
+		end
+		edge = makePart(model, "Edge", Vector3.new(1.5, 1.8, 0.16), CFrame.new(0, 5.5, 0), STEEL, Enum.Material.Metal)
+		edge.Transparency = 1
+		addTrail(edge, Vector3.new(0, -0.9, 0), Vector3.new(0, 0.9, 0))
+	elseif def.Id == "Flail" then
+		-- A short two-handed handle; the spiked ball hangs from its top on a chain.
+		handle = makePart(model, "Handle", Vector3.new(0.3, 3.0, 0.3), CFrame.new(0, 0.1, 0), WOOD, Enum.Material.Wood)
+		makePart(model, "Cap", Vector3.new(0.4, 0.25, 0.4), CFrame.new(0, -1.45, 0), BRONZE, Enum.Material.Metal)
+		makePart(model, "Ring", Vector3.new(0.42, 0.2, 0.42), CFrame.new(0, 1.6, 0), BRONZE, Enum.Material.Metal)
+		edge = makePart(
+			model,
+			"Edge",
+			Vector3.new(1.15, 1.15, 1.15),
+			CFrame.new(0, 1.7 + FLAIL_CHAIN + 0.55, 0),
+			STEEL,
+			Enum.Material.DiamondPlate,
+			Enum.PartType.Ball
+		)
+		edge:SetAttribute("PD_Loose", true)
+		for n = 0, 5 do
+			-- six spikes: along each axis of the ball
+			local dir = Vector3.FromAxis(Enum.Axis:GetEnumItems()[n % 3 + 1]) * (if n < 3 then 1 else -1)
+			local spike = makePart(
+				model,
+				"Spike",
+				Vector3.new(0.16, 0.16, 0.5),
+				CFrame.lookAt(
+					edge.Position + dir * 0.7,
+					edge.Position + dir * 2,
+					if math.abs(dir.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis
+				),
+				BRONZE,
+				Enum.Material.Metal
+			)
+			spike:SetAttribute("PD_OnEdge", true)
+		end
+		local top = Instance.new("Attachment")
+		top.Name = "PD_ChainTop"
+		top.Position = Vector3.new(0, 1.6, 0)
+		top.Parent = handle
+		local ball = Instance.new("Attachment")
+		ball.Name = "PD_ChainBall"
+		ball.Position = Vector3.new(0, -0.55, 0)
+		ball.Parent = edge
+		local chain = Instance.new("RopeConstraint")
+		chain.Name = "PD_Chain"
+		chain.Attachment0 = top
+		chain.Attachment1 = ball
+		chain.Length = FLAIL_CHAIN
+		chain.Restitution = 0.1
+		chain.Visible = true
+		chain.Thickness = 0.12
+		chain.Color = BrickColor.new("Dark stone grey")
+		chain.Parent = handle
+		-- The ball does not knock against its own handle.
+		local off = Instance.new("NoCollisionConstraint")
+		off.Name = "PD_OwnHandle"
+		off.Part0 = edge
+		off.Part1 = handle
+		off.Parent = edge
+		addTrail(edge, Vector3.new(0, -0.5, 0), Vector3.new(0, 0.5, 0))
 	else -- Longsword: hilt long enough for two hands, a wide cross guard, a tapered point
 		handle = makePart(
 			model,
@@ -256,7 +356,10 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame, BasePa
 	probe.CanCollide = false
 	probe.CanQuery = false
 	model.PrimaryPart = handle
-	weldModel(model, handle)
+	if edge:GetAttribute("PD_Loose") then
+		probe:SetAttribute("PD_OnEdge", true)
+	end
+	weldModel(model, handle, edge)
 	local grip = handle.CFrame:Inverse() -- the grip (origin) in the handle's space
 	return model, handle, edge, grip, probe
 end
@@ -342,7 +445,7 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	-- own pose code can let go (a shove, a severed arm) by switching the pull off.
 	local offGrip = Instance.new("Attachment")
 	offGrip.Name = "PD_OffGrip"
-	offGrip.CFrame = grip * CFrame.new(0, -OFF_GRIP, 0)
+	offGrip.CFrame = grip * CFrame.new(0, -(def.OffGrip or OFF_GRIP), 0)
 	offGrip.Parent = handle
 	local offHand: AlignPosition? = nil
 	local leftHand = findPart(character, { "LeftHand", "Left Arm" })
