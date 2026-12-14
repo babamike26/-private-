@@ -16,6 +16,13 @@
 			"forceGame": "GladiatorDuels",
 			"qa": "docs/qa/gladiator-duels.md",
 			"attributes": {}
+		},
+		"crowd": {
+			"worktree": "%USERPROFILE%\\Documents\\roblox-game-crowd",
+			"testCopy": "test-crowd.rbxl",
+			"forceGame": "FallingTiles",
+			"qa": "docs/qa/arena-crowd.md",
+			"attributes": {}
 		}
 	}
 }
