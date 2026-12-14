@@ -20,3 +20,4 @@ Rules:
 | --- | --- | --- |
 | Naval Battle | naval-battle.md | NavalBattle |
 | Gladiator Duels | gladiator-duels.md | GladiatorDuels |
+| Arena crowd (not a mode) | arena-crowd.md | FallingTiles |
