@@ -180,9 +180,14 @@ local function makeBurner(tower)
 	local rng = Random.new()
 	local pedestal = tower:FindFirstChild("Pedestal")
 	local entries = {}
+	local lowerLadders = {} -- ladder (TrussPart) pieces below the burning floors: they come down with the collapse
 	for _, d in ipairs(tower:GetDescendants()) do
-		if d:IsA("BasePart") and d.Position.Y >= FIRE_MIN_Y and not (pedestal and d:IsDescendantOf(pedestal)) then
-			table.insert(entries, { part = d, pos = d.Position, color = d.Color, near = {} })
+		if d:IsA("BasePart") and not (pedestal and d:IsDescendantOf(pedestal)) then
+			if d.Position.Y >= FIRE_MIN_Y then
+				table.insert(entries, { part = d, pos = d.Position, color = d.Color, near = {} })
+			elseif d:IsA("TrussPart") then
+				table.insert(lowerLadders, { part = d, pos = d.Position, color = d.Color, near = {} })
+			end
 		end
 	end
 	for i, a in ipairs(entries) do
@@ -294,6 +299,16 @@ local function makeBurner(tower)
 				if i % 12 == 0 then
 					task.wait(0.05)
 				end
+			end
+			-- the ladders hung off the top of the tower: they fall with it, top pieces first
+			table.sort(lowerLadders, function(a, b)
+				return a.pos.Y > b.pos.Y
+			end)
+			for _, e in ipairs(lowerLadders) do
+				local out = Vector3.new(e.pos.X, 0, e.pos.Z)
+				out = if out.Magnitude > 1 then out.Unit else Vector3.new(rng:NextNumber(-1, 1), 0, rng:NextNumber(-1, 1)).Unit
+				crumble(e, out * rng:NextNumber(3, 8) + Vector3.new(0, -4, 0))
+				task.wait(0.08)
 			end
 		end)
 	end
