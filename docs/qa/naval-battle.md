@@ -3,34 +3,76 @@
 Setup: `tools\playtest.ps1 -Mode naval`. ForceGame = `NavalBattle`. Test copy: `test.rbxl`.
 Answer each item: number + OK or NOT OK (+ note).
 
+Test switches (ServerStorage attributes, Studio only), set with `-Attr Name=Value`:
+
+| Attribute | Value | Effect |
+| --- | --- | --- |
+| `NavalTestRole` | `Gunner` | The first player of each crew starts at a cannon (default: at the helm). |
+| `NavalTestRole` | `Marine` | The first player of each crew starts on the open deck with the sword. |
+| `NavalTestRole` | `Overboard` | The first player starts in the water near the whirlpool (kraken test). |
+| `NavalBots` | `false` | No crew bots. |
+| `NavalBotSkill` | `Easy`, `Medium`, `Hard` | Aim of the bot gunners (default `Medium`). |
+
 ## Flood
 
 1. Cameras turn toward the sluice gates; the chute water, waterfall, splash and mist appear top to bottom.
 2. The sluice gates lift; the water surface rises smoothly (no sudden jump at the end); status bar shows "flooding N%".
 3. The water stops at full height and does not spill over the arena wall.
 
-## Ships and crew
+## Ships and whirlpool
 
-4. All 4 ships spawn afloat and level; no parts float off or clip into the hull.
-5. Each player gets a role (helmsman, gunner or loader) and is placed at that station.
-6. (bots on) Empty roles are filled by bots; the status bar shows the crew counts.
-7. Ship look: wooden galley, fleet-colour stripe and sail bands, one carved ornament per fleet (Corcyra fan, Corinth stern
-   curl, Athens owl, Sparta shields).
+4. Two large galleys (Corcyra blue, Corinth red) spawn afloat and level, side by side; no parts float off.
+5. The whirlpool is in the centre: a funnel in the water, foam rings that turn, mist. The sky darkens; lightning
+   and thunder occur now and then.
+6. After the countdown the two ships circle the whirlpool. With nobody at the helm a ship sails itself.
+7. Helm: W/S change the speed round the whirlpool, A moves the ship out, D moves it in. The hint line says so.
+8. Each ship has 6 cannons, 2 masts, a lower deck (hatch ladders), side ladders to the water.
+9. (bots on) A bot stands at the helm and at each cannon that no player took. The status bar shows the crew counts.
 
-## Combat
+## Cannons
 
-8. Helmsman: the ship turns and moves with the steering keys.
-9. Gunner: click aims the cannon within its arc; a loaded cannon fires; a hit does hull damage and throws players.
-10. Loader: hold F at the crate to take a ball, hold F at an empty cannon to load it.
-11. Gunner with no loaders: R self-loads in about 5 s.
-12. Spear: a hit gives knockback, no ship damage, 3 s cooldown, no friendly fire.
-13. A ladder can be climbed by hand from the water.
-14. A ship sinks after enough cannon hits.
-15. (bots on) No ship sinks in the first 30 s; first sinks about 45 to 50 s into the battle.
+10. Seated at a cannon: the barrel and its carriage turn toward the mouse pointer, at a limited speed, inside a
+    limited arc. The barrel also moves up and down.
+11. The red landing marker shows where the shot goes. Click fires. The shot has a flash, smoke, a sound and recoil.
+12. Reload: about 10 s, automatic. The deckhand figure swabs the bore, loads the charge, rams, loads the ball,
+    rams, and the cannon runs out. The hint line counts down. The marker is grey until the cannon is loaded.
+13. Nobody has to carry cannonballs.
+
+## Damage
+
+14. A cannonball breaks the hull plank that it hits. Wreckage flies off. The ball can continue into the ship.
+15. A hole at the waterline or in the lower deck wall sprays water. The hull percentage on the ship label goes down.
+16. Lower deck: hold F at a hole on your own ship to patch it. The leak stops.
+17. Rails and deck planks break. A player can fall through a broken deck plank to the lower deck.
+18. Three hits bring a mast down. The ship is slower after that.
+19. A hit on a cannon wrecks that cannon.
+20. A flooding ship rides lower and leans toward its holed side. At hull 0% it sinks.
+21. A cannonball that hits a player throws the player, usually overboard.
+
+## Swords
+
+22. On foot each player holds a one-handed sword in the right hand. The left arm moves normally.
+23. Click swings the sword (three cuts in turn). The blade lags behind the hand (it has weight).
+24. A hit on an enemy shoves that enemy away. A faster swing shoves harder. No hit on your own crew.
+25. The sword is put away at a seat (helm, cannon) and comes back when the player stands up.
+26. Walking, jumping, climbing ladders and swimming still work with the sword out.
+
+## Water and kraken
+
+27. A player in the water is carried round and toward the centre. A warning text shows.
+28. The player can swim against the current and climb a side ladder back aboard (own ship or enemy ship).
+29. A player who reaches the pit is seized by a tentacle, lifted, dropped into the beak, crunched twice and is out.
+30. The kraken body, eyes, beak and the moving tentacles are visible in the pit.
+31. About 25 s into the battle, and at intervals after, a tentacle rises beside a ship (status bar warning), then
+    strikes the deck: rails and deck planks break there and crew in the way are thrown.
+32. A ship that goes close to the centre is struck often.
 
 ## End and cleanup
 
-16. A winning ship is announced (bot-only ships cannot win).
-17. The water drains smoothly; gates close; the cascade hides.
-18. After the round: `workspace.Arenas` is empty, all bots are gone, players are back in the lobby.
-19. Output (Claude checks the log): no errors from NavalBattle, Ship, Combat, Bots or NavalCombatClient.
+33. The round ends when one crew has nobody left, some seconds after a ship sinks, or at 4:00.
+34. The winner is announced (bots cannot win).
+35. The water drains smoothly; gates close; the cascade hides; the sky returns to normal.
+36. After the round: `workspace.Arenas` is empty, all bots are gone, players are back in the lobby, no sword
+    stays on a character.
+37. Output (Claude checks the log): no errors from NavalBattle, Ship, Cannon, Combat, Sword, Whirlpool, Kraken,
+    Bots or NavalCombatClient.
