@@ -545,11 +545,8 @@ function Kraken.start(opts: Options): Handle
 			end
 		end
 		if not target and now >= nextStrike and #ships > 0 then
-			-- otherwise: the nearer ship, most of the time
-			table.sort(ships, function(a, b)
-				return a.r < b.r
-			end)
-			target = if #ships > 1 and rng:NextNumber() < 0.3 then ships[2] else ships[1]
+			-- otherwise: either ship (the danger zone is what punishes the nearer one)
+			target = ships[rng:NextInteger(1, #ships)]
 		end
 		if target then
 			nextStrike = now + rng:NextNumber(STRIKE_GAP_MIN, STRIKE_GAP_MAX)

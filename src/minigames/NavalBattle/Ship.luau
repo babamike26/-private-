@@ -565,7 +565,7 @@ function Ship.new(
 		for j = -1, 1 do
 			if not (j == 0 and HATCHES[col]) then
 				-- planks under a mast, a cannon or the stair do not break (what stands on them would hang in the air)
-				local strong = (j == 0 and (col == 2 or col == 5 or col == 6 or col == 8 or col == 9))
+				local strong = (j == 0 and (col == 2 or col == 6 or col == 8 or col == 9 or GUN_COLUMNS[col]))
 					or (j ~= 0 and GUN_COLUMNS[col])
 				local tile = add(
 					"Part",
@@ -595,6 +595,26 @@ function Ship.new(
 			ladderWeld.Part1 = ladder
 			ladderWeld.Parent = ladder
 		end
+	end
+
+	-- lanterns under the main deck, so the lower deck (where the holes are patched) is not pitch dark
+	for _, z in ipairs({ -22, -3, 15 }) do
+		local lamp = add(
+			"Part",
+			"HoldLantern",
+			Vector3.new(0.7, 0.9, 0.7),
+			CFrame.new(3.2, 7.5, z),
+			Color3.fromRGB(255, 190, 90),
+			Enum.Material.Neon,
+			false
+		)
+		lamp.CastShadow = false
+		local glow = Instance.new("PointLight")
+		glow.Color = Color3.fromRGB(255, 185, 100)
+		glow.Range = 26
+		glow.Brightness = 1.4
+		glow.Shadows = false
+		glow.Parent = lamp
 	end
 
 	-- climbable ladders on both sides, from below the waterline to the deck, so swimmers can get back aboard
@@ -867,12 +887,13 @@ function Ship.new(
 		breaches = {},
 		-- where crew without a station start: along the middle of the main deck
 		standSpots = {
-			CFrame.new(-2.5, 12, 6),
-			CFrame.new(2.5, 12, 6),
-			CFrame.new(-2.5, 12, -18),
-			CFrame.new(2.5, 12, -18),
-			CFrame.new(0, 12, 12),
-			CFrame.new(0, 12, -30),
+			-- between the cannons, clear of the gun seats and the hatches
+			CFrame.new(-2.5, 12, 3),
+			CFrame.new(2.5, 12, 3),
+			CFrame.new(-2.5, 12, -21),
+			CFrame.new(2.5, 12, -21),
+			CFrame.new(-2.5, 12, 15),
+			CFrame.new(2.5, 12, 15),
 		},
 		debris = debris,
 		water = 0,
@@ -1296,7 +1317,10 @@ function Ship.step(ship: Ship, dt: number, now: number, center: Vector3, locked:
 	end
 
 	local throttle, steer = 0, 0
-	if not locked and ship.helm.Occupant then
+	-- a helmsman who touches the controls has the ship; an idle one leaves it to the autopilot (if there is one)
+	local manned = ship.helm.Occupant ~= nil
+		and (ship.botThrottle == nil or ship.helm.ThrottleFloat ~= 0 or ship.helm.SteerFloat ~= 0)
+	if not locked and manned then
 		throttle = ship.helm.ThrottleFloat
 		steer = ship.helm.SteerFloat
 	elseif not locked and ship.botThrottle then

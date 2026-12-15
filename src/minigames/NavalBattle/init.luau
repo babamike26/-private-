@@ -82,7 +82,8 @@ local START_GAP = 34 -- the inner ship starts this much closer in
 local FIGHT_GAP = 34 -- the autopilot keeps the ships this far apart (a broadside)
 local MIN_RADIUS = 62 -- no ship can be steered or dragged closer to the centre than this
 local SAFE_RADIUS = 88 -- the autopilot turns hard out when closer than this (the kraken strikes inside 82)
-local AUTOPILOT_HOLD = 0.6 -- share of the whirlpool's pull the autopilot steers against
+local AUTOPILOT_HOLD = 0.8 -- share of the whirlpool's pull the autopilot steers against
+local HELM_IDLE = 4 -- seconds without helm input before the autopilot takes the ship back
 local PULL_START, PULL_END = 0.3, 2.4 -- studs per second the whirlpool draws a ship inward, first to last second
 local CURRENT_START, CURRENT_END = 0.7, 1.6 -- strength of the current on swimmers, first to last second
 local CURRENT_SHIPLESS = 0.9 -- added for a crew whose ship has sunk (the sea means to have them)
@@ -686,7 +687,12 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 				end
 			end,
 			extraExclude = if botHandle then botHandle.folders else nil,
-			onBotHit = if botHandle then botHandle.onHit else nil,
+			-- a cannonball knocks a bot flat for a while; only the sword and the kraken put one overboard
+			onBotHit = if botHandle
+				then function(model: Model, _dir: Vector3, _push: number, _lift: number)
+					botHandle.stun(model)
+				end
+				else nil,
 		})
 		combat = fight
 		if botHandle then
@@ -781,11 +787,18 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			)
 		)
 
-		-- with nobody at the helm a ship sails itself: it keeps level with the enemy and a broadside apart, and
-		-- fights the whirlpool's pull only in part, so both ships are drawn slowly inward
-		local function autopilot(index: number)
+		-- with nobody at the helm (or a helmsman who has not touched the controls for a while) a ship sails itself:
+		-- it keeps level with the enemy and a broadside apart, and fights the whirlpool's pull only in part, so both
+		-- ships are drawn slowly inward
+		local lastHelmInput: { [number]: number } = {}
+		local function autopilot(index: number, now: number)
 			local ship = crews[index].ship
-			if ship.helm.Occupant or not afloat(ship) then
+			local helm = ship.helm
+			if helm.Occupant and (helm.ThrottleFloat ~= 0 or helm.SteerFloat ~= 0) then
+				lastHelmInput[index] = now
+			end
+			local manned = helm.Occupant ~= nil and now - (lastHelmInput[index] or -math.huge) < HELM_IDLE
+			if manned or not afloat(ship) then
 				ship.botThrottle = nil
 				ship.botSteer = nil
 				return
@@ -835,7 +848,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			local pull = PULL_START + (PULL_END - PULL_START) * progress
 			for index, crew in ipairs(crews) do
 				crew.ship.pull = if locked then 0 else pull
-				autopilot(index)
+				autopilot(index, now)
 				Ship.step(crew.ship, dt, now, center, locked)
 			end
 			Ship.separate(crews[1].ship, crews[2].ship)
@@ -860,7 +873,8 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 							continue
 						end
 						local pos = root.Position
-						local wet = pos.Y < waterY + IN_WATER_MARGIN
+						-- a swimmer bobs at the surface: once wet, a player stays wet until well clear of the water
+						local wet = pos.Y < waterY + IN_WATER_MARGIN + (if wasWet[player] then 2.5 else 0)
 						if wet then
 							for _, other in ipairs(crews) do
 								if Ship.contains(other.ship, pos) then

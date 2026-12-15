@@ -28,6 +28,8 @@ local CANNON_RANGE = 240
 local REMOVE_AFTER = 3 -- seconds a knocked-off bot falls before it is removed
 local HOLD_FIRE = 8 -- bot gunners don't fire for this long after the battle starts
 local STEP_ASIDE = CFrame.new(0, 0, 3) -- where a bot stands while a player uses its cannon
+local STUN_TIME = 7 -- seconds a bot lies flat after a cannonball hit
+local FLAT = CFrame.new(0, -1.4, 1.6) * CFrame.Angles(math.rad(80), 0, 0)
 
 local SKIN = Color3.fromRGB(234, 184, 146)
 local LEGS = Color3.fromRGB(60, 50, 40)
@@ -69,6 +71,7 @@ type Bot = {
 	aside: boolean,
 	nextAct: number,
 	aim: Vector3?, -- the point on the enemy ship (in its hull space) this gunner is laying on
+	downUntil: number?, -- knocked flat by a cannonball until this time
 }
 
 export type Handle = {
@@ -78,6 +81,8 @@ export type Handle = {
 	aliveCount: (index: number) -> number,
 	folders: { [number]: Instance },
 	onHit: (model: Model, dir: Vector3, push: number, lift: number) -> (),
+	-- a cannonball: the bot is knocked flat for a few seconds, not lost
+	stun: (model: Model) -> (),
 	count: () -> number,
 }
 
@@ -215,6 +220,7 @@ function Bots.start(opts: Options): Handle
 				aside = false,
 				nextAct = 0,
 				aim = nil,
+				downUntil = nil,
 			}
 			table.insert(bots, bot)
 			byModel[model] = bot
@@ -331,6 +337,11 @@ function Bots.start(opts: Options): Handle
 				if ship.sunk or not ship.root.Parent or not bot.torso.Parent then
 					remove(bot)
 					bot.model:Destroy()
+				elseif bot.downUntil then
+					if now >= bot.downUntil then
+						bot.downUntil = nil
+						bot.weld.C0 = if bot.aside then bot.home * STEP_ASIDE else bot.home
+					end
 				elseif not ship.sinking then
 					if bot.role == "Helmsman" then
 						standBy(bot, ship.helm)
@@ -364,6 +375,16 @@ function Bots.start(opts: Options): Handle
 			end
 		end
 		Debris:AddItem(model, REMOVE_AFTER)
+	end
+
+	local function stun(model: Model)
+		local bot = byModel[model]
+		if not bot or not bot.alive then
+			return
+		end
+		bot.downUntil = os.clock() + STUN_TIME
+		bot.aim = nil
+		bot.weld.C0 = bot.home * FLAT
 	end
 
 	local function aliveCount(index: number): number
@@ -405,6 +426,7 @@ function Bots.start(opts: Options): Handle
 		aliveCount = aliveCount,
 		folders = folders,
 		onHit = onHit,
+		stun = stun,
 		count = count,
 	}
 end
