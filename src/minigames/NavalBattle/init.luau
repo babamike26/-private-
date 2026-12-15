@@ -4,10 +4,9 @@
 -- Test it with ForceGame = "NavalBattle".
 --
 -- ===== The battle =====
--- Two ships, Corcyra (inside) and Corinth (outside), players split evenly; bots crew the empty stations.
--- The ships circle the whirlpool. The helm does not steer freely: W/S change the speed round the whirlpool,
--- A/D edge the ship in or out. The whirlpool's pull grows through the round. A ship with nobody at the helm
--- sails itself (autopilot below).
+-- Two ships, Corcyra and Corinth, players split evenly; bots crew the empty cannons.
+-- The ships are on rails: they sail the same circle round the whirlpool, always on opposite sides of it, and
+-- fire their starboard guns at each other across the kraken. Nobody steers (no helmsman in this version).
 -- Child modules:
 --   Ship.luau       builds and sails a galley; sections break, hull holes leak, a flooded ship sinks.
 --   Cannon.luau     one swivel cannon with its 10 second reload drill.
@@ -77,14 +76,7 @@ local START_DELAY = 5 -- seconds after boarding before the ships move and the ca
 local WATER_GRACE = 1.5 -- seconds after boarding before the water counts
 local IN_WATER_MARGIN = 1.5 -- a player whose body centre is below the surface + this counts as in the water
 local EDGE_MARGIN = 25 -- ships stay this far inside the water's edge
-local OUTER_START = 146 -- studs from the centre where the outer ship starts
-local START_GAP = 34 -- the inner ship starts this much closer in
-local FIGHT_GAP = 34 -- the autopilot keeps the ships this far apart (a broadside)
-local MIN_RADIUS = 62 -- no ship can be steered or dragged closer to the centre than this
-local SAFE_RADIUS = 88 -- the autopilot turns hard out when closer than this (the kraken strikes inside 82)
-local AUTOPILOT_HOLD = 0.8 -- share of the whirlpool's pull the autopilot steers against
-local HELM_IDLE = 4 -- seconds without helm input before the autopilot takes the ship back
-local PULL_START, PULL_END = 0.3, 2.4 -- studs per second the whirlpool draws a ship inward, first to last second
+local RAIL_RADIUS = 86 -- both ships sail a fixed circle this far from the centre, opposite each other
 local CURRENT_START, CURRENT_END = 0.7, 1.6 -- strength of the current on swimmers, first to last second
 local CURRENT_SHIPLESS = 0.9 -- added for a crew whose ship has sunk (the sea means to have them)
 local SWIM_SPEED = 15 -- studs per second a swimmer makes against the current
@@ -507,8 +499,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 
 	local useBots = Bots.enabled()
 	local limit = radius - EDGE_MARGIN
-	local outerR = math.min(OUTER_START, limit - 12)
-	local innerR = outerR - START_GAP
+	local railR = math.min(RAIL_RADIUS, limit - 12)
 	local crews: { Crew } = {}
 	local tags: { BillboardGui } = {}
 	local winners: { Player } = {}
@@ -561,14 +552,15 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 	end
 
 	local ok, err = pcall(function()
-		-- two galleys side by side, already circling: Corcyra inside, Corinth outside
+		-- two galleys on the same circle, on opposite sides of the whirlpool, starboard guns toward each other
 		local theta0 = math.random() * math.pi * 2
 		for i = 1, 2 do
 			local team = TEAMS[i]
-			local r = if i == 1 then innerR else outerR
-			local ship = Ship.new(i, team, center, theta0, r, waterY, folder, wreckage)
-			ship.rMin = MIN_RADIUS
-			ship.rMax = limit - 12
+			local ship = Ship.new(i, team, center, theta0 + (i - 1) * math.pi, railR, waterY, folder, wreckage)
+			-- on rails: the radius is fixed and nobody steers (the wheel is for show)
+			ship.rMin = railR
+			ship.rMax = railR
+			ship.helm.Disabled = true
 			ship.pull = 0
 			crews[i] = { ship = ship, team = team, players = {} }
 		end
@@ -577,13 +569,14 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			table.insert(crews[(n - 1) % 2 + 1].players, player)
 		end
 
-		-- stations: the helm, then the cannons that face the enemy, then the other cannons, then the open deck
+		-- stations: the cannons that face the enemy (starboard, across the whirlpool), the other cannons, then the
+		-- open deck. There is no helmsman: the ships sail themselves.
 		local testRole = if RunService:IsStudio() then ServerStorage:GetAttribute("NavalTestRole") else nil
 		local stations: { [Player]: Station } = {}
 		local botSlots: { Bots.CrewSlots } = {}
 		for index, crew in ipairs(crews) do
 			local ship = crew.ship
-			local engaged = if index == 1 then -1 else 1 -- Corcyra's port side faces out toward Corinth
+			local engaged = 1 -- starboard faces the whirlpool and the enemy beyond it
 			local order: { number } = {}
 			for pass = 1, 2 do
 				for g, side in ipairs(ship.sides) do
@@ -592,22 +585,17 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 					end
 				end
 			end
-			local slots: Bots.CrewSlots = { ship = ship, team = crew.team, helm = true, guns = {} }
+			local slots: Bots.CrewSlots = { ship = ship, team = crew.team, helm = false, guns = {} }
 			for g in ipairs(ship.guns) do
 				slots.guns[g] = true
 			end
 			for rawSlot, player in ipairs(crew.players) do
-				local slot = rawSlot
-				if rawSlot == 1 and testRole == "Gunner" then
-					slot = 2
-				elseif rawSlot == 1 and (testRole == "Marine" or testRole == "Overboard") then
+				local slot = rawSlot + 1
+				if rawSlot == 1 and (testRole == "Marine" or testRole == "Overboard") then
 					slot = 100
 				end
 				local station: Station
-				if slot == 1 then
-					station = { role = "Helmsman", seat = ship.helm }
-					slots.helm = false
-				elseif order[slot - 1] then
+				if order[slot - 1] then
 					local g = order[slot - 1]
 					station = { role = "Gunner", seat = ship.gunSeats[g], gunIndex = g }
 					slots.guns[g] = false
@@ -782,43 +770,29 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			string.format(
 				"battle start, radius %.0f, orbits %.0f and %.0f, terrain water %s, bots %s",
 				radius,
-				innerR,
-				outerR,
+				railR,
+				railR,
 				tostring(useTerrain),
 				tostring(useBots)
 			)
 		)
 
-		-- with nobody at the helm (or a helmsman who has not touched the controls for a while) a ship sails itself:
-		-- it keeps level with the enemy and a broadside apart, and fights the whirlpool's pull only in part, so both
-		-- ships are drawn slowly inward
-		local lastHelmInput: { [number]: number } = {}
-		local function autopilot(index: number, now: number)
+		-- on rails: each ship holds the point opposite the other (a ship that has lost a mast is slower, so the
+		-- other one waits for it)
+		local function autopilot(index: number, _now: number)
 			local ship = crews[index].ship
-			local helm = ship.helm
-			if helm.Occupant and (helm.ThrottleFloat ~= 0 or helm.SteerFloat ~= 0) then
-				lastHelmInput[index] = now
-			end
-			local manned = helm.Occupant ~= nil and now - (lastHelmInput[index] or -math.huge) < HELM_IDLE
-			if manned or not afloat(ship) then
+			if not afloat(ship) then
 				ship.botThrottle = nil
 				ship.botSteer = nil
 				return
 			end
 			local enemy = crews[3 - index].ship
-			local throttle, steer = 0, 0
+			local throttle = 0
 			if afloat(enemy) then
-				throttle = math.clamp(wrapAngle(enemy.theta - ship.theta) * enemy.r / 12, -1, 1)
-				local side = if ship.r >= enemy.r then 1 else -1
-				local wantR = enemy.r + side * FIGHT_GAP
-				steer = math.clamp((ship.r - wantR) / 8, -1, 1) -- steering right is inward
-			end
-			steer -= ship.pull / 6 * AUTOPILOT_HOLD
-			if ship.r < SAFE_RADIUS then
-				steer = math.min(steer, -0.7)
+				throttle = math.clamp(wrapAngle(enemy.theta + math.pi - ship.theta) * ship.r / 12, -1, 1)
 			end
 			ship.botThrottle = throttle
-			ship.botSteer = math.clamp(steer, -1, 1)
+			ship.botSteer = 0
 		end
 
 		-- Studio only: how long ships, combat and bots take per frame (printed every 10 s)
@@ -847,9 +821,8 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 				end
 			end
 
-			local pull = PULL_START + (PULL_END - PULL_START) * progress
 			for index, crew in ipairs(crews) do
-				crew.ship.pull = if locked then 0 else pull
+				crew.ship.pull = 0
 				autopilot(index, now)
 				Ship.step(crew.ship, dt, now, center, locked)
 			end

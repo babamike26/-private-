@@ -7,7 +7,6 @@ Test switches (ServerStorage attributes, Studio only), set with `-Attr Name=Valu
 
 | Attribute | Value | Effect |
 | --- | --- | --- |
-| `NavalTestRole` | `Gunner` | The first player of each crew starts at a cannon (default: at the helm). |
 | `NavalTestRole` | `Marine` | The first player of each crew starts on the open deck with the sword. |
 | `NavalTestRole` | `Overboard` | The first player starts in the water near the whirlpool (kraken test). |
 | `NavalBots` | `false` | No crew bots. |
@@ -21,13 +20,15 @@ Test switches (ServerStorage attributes, Studio only), set with `-Attr Name=Valu
 
 ## Ships and whirlpool
 
-4. Two large galleys (Corcyra blue, Corinth red) spawn afloat and level, side by side; no parts float off.
+4. Two large galleys (Corcyra blue, Corinth red) spawn afloat and level, on opposite sides of the whirlpool; no
+   parts float off.
 5. The whirlpool is in the centre: a funnel in the water, foam rings that turn, mist. The sky darkens; lightning
    and thunder occur now and then.
-6. After the countdown the two ships circle the whirlpool. With nobody at the helm a ship sails itself.
-7. Helm: W/S change the speed round the whirlpool, A moves the ship out, D moves it in. The hint line says so.
+6. After the countdown the two ships circle the whirlpool on a fixed track. They stay opposite each other, with
+   the kraken between them, starboard guns toward each other.
+7. No player is a helmsman. Nobody can sit at the wheel. Players start at the starboard cannons first.
 8. Each ship has 6 cannons, 2 masts, a lower deck (hatch ladders), side ladders to the water.
-9. (bots on) A bot stands at the helm and at each cannon that no player took. The status bar shows the crew counts.
+9. (bots on) A bot stands at each cannon that no player took. The status bar shows the crew counts.
 
 ## Cannons
 
