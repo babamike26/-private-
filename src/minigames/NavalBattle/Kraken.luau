@@ -561,6 +561,7 @@ function Kraken.start(opts: Options): Handle
 			if t >= E_DOWN then
 				setRise(0, JAW_IDLE)
 				emergeAt = nil
+				model:SetAttribute("Emerging", false)
 			elseif t >= 0 then
 				local y: number
 				local jaw = JAW_IDLE
@@ -585,11 +586,8 @@ function Kraken.start(opts: Options): Handle
 					emergeCue = cue
 					if cue == 1 then
 						opts.fx("Thunder", origin + Vector3.new(0, 60, 0))
-						if cameraFocus and cameraFocus:IsA("RemoteEvent") then
-							for _, player in ipairs(opts.players()) do
-								TestBots.fireClient(cameraFocus, player, origin + Vector3.new(0, 12, 0))
-							end
-						end
+						-- the clients watch the entrance from beside their own ship (NavalCombatClient)
+						model:SetAttribute("Emerging", true)
 					elseif cue == 2 then
 						for i = 0, 5 do
 							local a = i / 6 * math.pi * 2

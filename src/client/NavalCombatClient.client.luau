@@ -496,11 +496,40 @@ local function animateScenery(now: number)
 	end
 end
 
+-- The kraken's entrance: while the server marks the model "Emerging", the camera stands over the water beside
+-- the player's own ship and looks at the pit (the enemy ship is behind the beast).
+local introCamera = false
+local function entranceCamera()
+	local camera = workspace.CurrentCamera
+	local beast = krakenModel
+	local emerging = beast ~= nil and beast.Parent ~= nil and beast:GetAttribute("Emerging") == true
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local centre = beast and beast:GetAttribute("Center")
+	if emerging and camera and root and root:IsA("BasePart") and typeof(centre) == "Vector3" then
+		local flat = Vector3.new(root.Position.X - centre.X, 0, root.Position.Z - centre.Z)
+		if flat.Magnitude > 40 then
+			introCamera = true
+			camera.CameraType = Enum.CameraType.Scriptable
+			local eye = centre + flat.Unit * (flat.Magnitude - 24) + Vector3.new(0, 15, 0)
+			camera.CFrame = CFrame.lookAt(eye, centre + Vector3.new(0, 9, 0))
+			return
+		end
+	end
+	if introCamera then
+		introCamera = false
+		if camera then
+			camera.CameraType = Enum.CameraType.Custom
+		end
+	end
+end
+
 -- ===== per frame =====
 local lastAim = 0
 RunService.RenderStepped:Connect(function()
 	local now = os.clock()
 	animateScenery(now)
+	entranceCamera()
 
 	local role = player:GetAttribute("NavalRole")
 	if type(role) ~= "string" then
