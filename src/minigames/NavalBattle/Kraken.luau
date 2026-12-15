@@ -1,0 +1,578 @@
+--!strict
+-- Kraken (ModuleScript inside NavalBattle)
+-- The beast in the pit of the whirlpool.
+--
+-- The body (head dome, eyes, beak, ring of teeth) and eight idle tentacles are anchored parts. The server builds
+-- them once; NavalCombatClient sways the idle tentacles on every client (model attributes Angle, Base, SegLen,
+-- Phase; maths in ReplicatedStorage.NavalKrakenPose), so the sway costs no network traffic.
+--
+-- Three more arms are moved by the server, only while they act:
+--   2 grab arms: a swimmer the current carries to the pit is seized, lifted over the beak, dropped in and
+--     crunched, then knocked out of the round (grab()).
+--   1 strike arm: now and then it rises beside a ship (a 2 s warning) and comes down across the deck: bulwarks
+--     and deck planks break there and crew in the way are thrown off. A ship that drifts close to the pit is
+--     struck much more often.
+-- A seized player's HumanoidRootPart is anchored by the server for the few seconds of the sequence.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local KrakenPose = require(ReplicatedStorage:WaitForChild("NavalKrakenPose"))
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
+
+local Ship = require(script.Parent.Ship)
+
+local Kraken = {}
+
+Kraken.GRAB_RADIUS = 27 -- a swimmer this close to the centre is seized (if an arm is free)
+
+local DOME_RADIUS = 14
+local DOME_DEPTH = 24 -- dome centre below the water surface
+local IDLE_ARMS = 8
+local IDLE_SEGMENTS = 9
+local IDLE_SEG_LENGTH = 5.2
+local IDLE_BASE_RADIUS = 20
+local IDLE_BASE_DEPTH = 17
+local GRAB_SEGMENTS = 10
+local STRIKE_SEGMENTS = 10
+local JAW_IDLE = 0.3 -- how far shut the beak rests (0 = wide open, 1 = shut)
+
+-- the seizing of a swimmer, seconds from the grab
+local T_REACH = 0.5 -- the arm reaches the swimmer
+local T_LIFT = 2.0 -- lifted over the beak
+local T_HOLD = 2.7 -- held there, beak open
+local T_DROP = 3.1 -- dropped into the beak
+local T_DONE = 3.9 -- crunched twice; knocked out
+
+-- the strike on a ship, seconds from its start
+local S_RISE = 1.6
+local S_HANG = 2.2
+local S_SLAM = 2.5
+local S_LIE = 3.4
+local S_DONE = 4.5
+local FIRST_STRIKE = 25 -- seconds into the battle
+local STRIKE_GAP_MIN, STRIKE_GAP_MAX = 20, 28
+local DANGER_RADIUS = 82 -- a ship closer to the centre than this is struck every DANGER_GAP seconds
+local DANGER_GAP = 9
+local STRIKE_PUSH, STRIKE_LIFT = 55, 30
+
+local BODY = Color3.fromRGB(104, 28, 40)
+local BODY_DARK = Color3.fromRGB(70, 18, 30)
+local BEAK = Color3.fromRGB(38, 30, 34)
+local BONE = Color3.fromRGB(232, 224, 200)
+local GULLET = Color3.fromRGB(170, 20, 30)
+local EYE = Color3.fromRGB(255, 205, 40)
+
+export type Options = {
+	center: Vector3,
+	waterY: number,
+	folder: Instance,
+	ships: { Ship.Ship },
+	fx: (kind: string, pos: Vector3, extra: any?) -> (),
+	isAlive: (player: Player) -> boolean,
+	getRoot: (player: Player) -> BasePart?,
+	eliminate: (player: Player) -> (),
+	knockback: (player: Player, dir: Vector3, push: number, lift: number) -> (),
+	players: () -> { Player }, -- everyone still in the round
+	onGrab: (player: Player) -> (), -- before the arm takes them (drop the sword, leave the seat)
+	onTaken: (player: Player) -> (), -- after the crunch
+	onStrike: (shipIndex: number, sunk: boolean) -> (),
+	botFolders: { [number]: Instance }?,
+	onBotHit: ((model: Model, dir: Vector3, push: number, lift: number) -> ())?,
+}
+
+export type Handle = {
+	step: (dt: number, now: number, locked: boolean) -> (),
+	grab: (player: Player) -> boolean,
+	isHeld: (player: Player) -> boolean,
+	stop: () -> (),
+}
+
+type Arm = { parts: { BasePart }, dias: { number }, busy: boolean, shown: boolean }
+
+type Grab = {
+	player: Player,
+	root: BasePart,
+	humanoid: Humanoid?,
+	arm: Arm,
+	t0: number,
+	from: Vector3,
+	side: Vector3, -- flat direction from the centre toward where they were taken
+	crunches: number,
+}
+
+type Strike = { ship: Ship.Ship, z: number, t0: number, hit: boolean }
+
+local function smooth(t: number, a: number, b: number): number
+	local x = math.clamp((t - a) / (b - a), 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
+local function block(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = Enum.Material.SmoothPlastic
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+function Kraken.start(opts: Options): Handle
+	local origin = Vector3.new(opts.center.X, opts.waterY, opts.center.Z)
+	local domeCentre = origin - Vector3.new(0, DOME_DEPTH, 0)
+	local mouth = domeCentre + Vector3.new(0, DOME_RADIUS + 0.3, 0)
+	local hidden = CFrame.new(origin - Vector3.new(0, 70, 0))
+	local rng = Random.new()
+
+	local model = Instance.new("Model")
+	model.Name = "Kraken"
+	model:SetAttribute("Center", origin)
+
+	-- ===== the body =====
+	local dome = block(model, "Head", Vector3.one * DOME_RADIUS * 2, CFrame.new(domeCentre), BODY)
+	dome.Shape = Enum.PartType.Ball
+	dome.Reflectance = 0.08
+	dome.CanCollide = true
+	dome.CanQuery = true
+	local mantle = block(model, "Mantle", Vector3.one * 34, CFrame.new(domeCentre - Vector3.new(0, 20, 0)), BODY_DARK)
+	mantle.Shape = Enum.PartType.Ball
+	local throat =
+		block(model, "Throat", Vector3.new(1.2, 12, 12), CFrame.new(mouth) * CFrame.Angles(0, 0, math.pi / 2), BEAK)
+	throat.Shape = Enum.PartType.Cylinder
+	local gullet = block(
+		model,
+		"Gullet",
+		Vector3.new(1.3, 6.5, 6.5),
+		CFrame.new(mouth + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+		GULLET
+	)
+	gullet.Shape = Enum.PartType.Cylinder
+	gullet.Material = Enum.Material.Neon
+	local gulletLight = Instance.new("PointLight")
+	gulletLight.Color = GULLET
+	gulletLight.Range = 26
+	gulletLight.Brightness = 2
+	gulletLight.Parent = gullet
+	for i = 0, 13 do
+		local a = i / 14 * math.pi * 2
+		local at = mouth + Vector3.new(math.cos(a) * 5.4, 1.2, math.sin(a) * 5.4)
+		block(
+			model,
+			"Tooth",
+			Vector3.new(0.9, 2.8, 0.9),
+			CFrame.lookAt(at, at + Vector3.new(-math.sin(a), 0, math.cos(a))) * CFrame.Angles(0, 0, math.rad(-22)),
+			BONE
+		)
+	end
+	-- eyes, on the side of the head that faces the Emperor's Box (+Z)
+	for _, s in ipairs({ -1, 1 }) do
+		local dir = (CFrame.Angles(0, s * math.rad(36), 0) * CFrame.Angles(math.rad(44), 0, 0)):VectorToWorldSpace(
+			Vector3.yAxis
+		)
+		local at = domeCentre + dir * (DOME_RADIUS - 0.6)
+		local eye = block(model, "Eye", Vector3.one * 5, CFrame.new(at), EYE)
+		eye.Shape = Enum.PartType.Ball
+		eye.Material = Enum.Material.Neon
+		local light = Instance.new("PointLight")
+		light.Color = EYE
+		light.Range = 30
+		light.Brightness = 2.5
+		light.Parent = eye
+		block(
+			model,
+			"Pupil",
+			Vector3.new(0.9, 4.2, 0.6),
+			CFrame.lookAt(at + dir * 2.3, at + dir * 4, Vector3.yAxis),
+			Color3.new(0, 0, 0)
+		)
+	end
+
+	-- the beak: two plates hinged at the rim of the throat
+	local jaws: { Model } = {}
+	local function jawCf(s: number, close: number): CFrame
+		local angle = math.rad(-25 + 113 * close)
+		return CFrame.new(mouth + Vector3.new(s * 6.2, 0, 0)) * CFrame.Angles(0, 0, s * angle) * CFrame.new(0, 3.5, 0)
+	end
+	for _, s in ipairs({ -1, 1 }) do
+		local jaw = Instance.new("Model")
+		jaw.Name = "Jaw"
+		local cf = jawCf(s, JAW_IDLE)
+		local plate = block(jaw, "Plate", Vector3.new(1.4, 7, 10), cf, BEAK)
+		for _, z in ipairs({ -3.6, -1.2, 1.2, 3.6 }) do
+			block(jaw, "Fang", Vector3.new(1.7, 0.9, 0.9), cf * CFrame.new(-s * 1.3, 2.8, z), BONE)
+		end
+		jaw.PrimaryPart = plate
+		jaw.Parent = model
+		table.insert(jaws, jaw)
+	end
+	local jawClose = JAW_IDLE
+	local function setJaws(close: number)
+		if math.abs(close - jawClose) < 0.01 then
+			return
+		end
+		jawClose = close
+		for i, s in ipairs({ -1, 1 }) do
+			jaws[i]:PivotTo(jawCf(s, close))
+		end
+	end
+
+	-- ===== tentacles =====
+	local function segment(parent: Instance, name: string, dia: number, length: number): Part
+		local p = block(parent, name, Vector3.new(length, dia, dia), hidden, BODY)
+		p.Shape = Enum.PartType.Cylinder
+		p.Reflectance = 0.06
+		return p
+	end
+
+	-- idle ones: built in their t = 0 pose; the clients sway them
+	for i = 1, IDLE_ARMS do
+		local angle = (i - 0.5) / IDLE_ARMS * math.pi * 2
+		local base = origin
+			+ Vector3.new(math.cos(angle) * IDLE_BASE_RADIUS, -IDLE_BASE_DEPTH, math.sin(angle) * IDLE_BASE_RADIUS)
+		local phase = i * 1.37
+		local tentacle = Instance.new("Model")
+		tentacle.Name = "Tentacle" .. i
+		tentacle:SetAttribute("Angle", angle)
+		tentacle:SetAttribute("Base", base)
+		tentacle:SetAttribute("SegLen", IDLE_SEG_LENGTH)
+		tentacle:SetAttribute("Phase", phase)
+		local frames = KrakenPose.sway(base, angle, IDLE_SEGMENTS, IDLE_SEG_LENGTH, phase, 0)
+		for s = 1, IDLE_SEGMENTS do
+			local dia = 5.2 - (s - 1) * (3.9 / (IDLE_SEGMENTS - 1))
+			local p = segment(tentacle, "S" .. s, dia, IDLE_SEG_LENGTH * 1.3)
+			p.CFrame = frames[s]
+		end
+		tentacle.Parent = model
+	end
+
+	local function makeArm(name: string, segments: number, baseDia: number, tipDia: number): Arm
+		local holder = Instance.new("Model")
+		holder.Name = name
+		local parts: { BasePart } = {}
+		local dias: { number } = {}
+		for s = 1, segments do
+			local dia = baseDia + (tipDia - baseDia) * (s - 1) / (segments - 1)
+			parts[s] = segment(holder, "S" .. s, dia, 5)
+			dias[s] = dia
+		end
+		holder.Parent = model
+		return { parts = parts, dias = dias, busy = false, shown = false }
+	end
+
+	local function poseArm(arm: Arm, p0: Vector3, p1: Vector3, p2: Vector3)
+		local frames, lengths = KrakenPose.reach(p0, p1, p2, #arm.parts)
+		for i, part in ipairs(arm.parts) do
+			local want = math.max(0.5, lengths[i] * 1.3)
+			if math.abs(part.Size.X - want) > 0.4 then
+				part.Size = Vector3.new(want, arm.dias[i], arm.dias[i])
+			end
+			part.CFrame = frames[i]
+		end
+		arm.shown = true
+	end
+
+	local function hideArm(arm: Arm)
+		if arm.shown then
+			for _, part in ipairs(arm.parts) do
+				part.CFrame = hidden
+			end
+			arm.shown = false
+		end
+	end
+
+	local grabArms = { makeArm("GrabArm1", GRAB_SEGMENTS, 4.4, 1.6), makeArm("GrabArm2", GRAB_SEGMENTS, 4.4, 1.6) }
+	local strikeArm = makeArm("StrikeArm", STRIKE_SEGMENTS, 7.5, 2.6)
+
+	model.Parent = opts.folder
+
+	local grabs: { [Player]: Grab } = {}
+	local strike: Strike? = nil
+	local battleStart: number? = nil
+	local nextStrike = math.huge
+	local lastDanger = 0
+	local cameraFocus = ReplicatedStorage:FindFirstChild("CameraFocus")
+
+	-- ===== seizing swimmers =====
+	local function release(g: Grab)
+		g.arm.busy = false
+		hideArm(g.arm)
+		grabs[g.player] = nil
+		if g.root.Parent then
+			g.root.Anchored = false
+		end
+		if g.humanoid and g.humanoid.Parent then
+			g.humanoid.PlatformStand = false
+		end
+	end
+
+	local function grab(player: Player): boolean
+		if grabs[player] or not opts.isAlive(player) then
+			return false
+		end
+		local arm: Arm? = nil
+		for _, a in ipairs(grabArms) do
+			if not a.busy then
+				arm = a
+				break
+			end
+		end
+		local root = opts.getRoot(player)
+		if not arm or not root then
+			return false
+		end
+		opts.onGrab(player)
+		arm.busy = true
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local flat = Vector3.new(root.Position.X - origin.X, 0, root.Position.Z - origin.Z)
+		flat = if flat.Magnitude > 0.5 then flat.Unit else Vector3.xAxis
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.Anchored = true
+		if humanoid then
+			humanoid.PlatformStand = true
+		end
+		grabs[player] = {
+			player = player,
+			root = root,
+			humanoid = humanoid,
+			arm = arm,
+			t0 = os.clock(),
+			from = root.Position,
+			side = flat,
+			crunches = 0,
+		}
+		opts.fx("Roar", mouth)
+		if cameraFocus and cameraFocus:IsA("RemoteEvent") then
+			TestBots.fireClient(cameraFocus, player, mouth)
+		end
+		return true
+	end
+
+	local function stepGrab(g: Grab, now: number): number
+		local t = now - g.t0
+		if not g.root.Parent or not opts.isAlive(g.player) then
+			release(g)
+			return JAW_IDLE
+		end
+		local shoulder = origin + g.side * 13 - Vector3.new(0, 15, 0)
+		local held = mouth + Vector3.new(0, 34, 0) + g.side * 5
+		local pos: Vector3
+		local jaw = JAW_IDLE
+		if t < T_REACH then
+			pos = g.from
+		elseif t < T_LIFT then
+			local k = smooth(t, T_REACH, T_LIFT)
+			pos = g.from:Lerp(held, k) + Vector3.new(0, math.sin(k * math.pi) * 6, 0)
+			jaw = JAW_IDLE * (1 - k)
+		elseif t < T_HOLD then
+			pos = held + Vector3.new(math.sin(t * 16) * 1.2, math.cos(t * 13) * 0.8, math.cos(t * 16) * 1.2)
+			jaw = 0
+		elseif t < T_DROP then
+			local k = (t - T_HOLD) / (T_DROP - T_HOLD)
+			pos = held:Lerp(mouth + Vector3.new(0, 1.5, 0), k * k)
+			jaw = 0
+		else
+			pos = mouth + Vector3.new(0, 1.5, 0)
+			-- two bites
+			local bite = t - T_DROP
+			jaw = if bite < 0.15 then 1 elseif bite < 0.4 then 0.45 else 1
+			local due = if bite >= 0.4 then 2 else 1
+			if g.crunches < due then
+				g.crunches = due
+				opts.fx("Crunch", mouth)
+			end
+		end
+		-- dangling head down while held
+		local spin = CFrame.Angles(0, t * 2.4, 0) * CFrame.Angles(math.pi * smooth(t, T_REACH, T_REACH + 0.5), 0, 0)
+		g.root.CFrame = CFrame.new(pos) * spin
+
+		if t < T_HOLD then
+			-- the arm: out to the swimmer, then carrying them
+			local reachK = smooth(t, 0, T_REACH)
+			local tip = shoulder:Lerp(pos, reachK)
+			local bend = (shoulder + tip) / 2 + Vector3.new(0, 16 * reachK, 0) + g.side * 8
+			poseArm(g.arm, shoulder, bend, tip)
+		else
+			-- let go: the arm slides back under
+			local k = smooth(t, T_HOLD, T_DROP + 0.3)
+			local tip = held:Lerp(shoulder, k)
+			poseArm(g.arm, shoulder, (shoulder + tip) / 2 + g.side * 8 * (1 - k), tip)
+		end
+
+		if t >= T_DONE then
+			local player = g.player
+			release(g)
+			opts.eliminate(player)
+			opts.onTaken(player)
+			return JAW_IDLE
+		end
+		return jaw
+	end
+
+	-- ===== striking ships =====
+	local function afloat(): { Ship.Ship }
+		local list = {}
+		for _, ship in ipairs(opts.ships) do
+			if not ship.sinking and not ship.sunk and ship.root.Parent then
+				table.insert(list, ship)
+			end
+		end
+		return list
+	end
+
+	local function startStrike(ship: Ship.Ship, now: number)
+		strike = { ship = ship, z = rng:NextNumber(-22, 14), t0 = now, hit = false }
+		strikeArm.busy = true
+		opts.fx("Roar", ship.root.Position)
+		opts.onStrike(ship.index, false)
+	end
+
+	local function strikeImpact(s: Strike)
+		local ship = s.ship
+		local rootCf = ship.root.CFrame
+		local away = -rootCf.RightVector -- to port: away from the whirlpool
+		local sunk = Ship.smash(ship, s.z)
+		opts.fx("Crack", (rootCf * CFrame.new(0, Ship.DECK_Y + 1, s.z)).Position)
+		local function inPath(point: Vector3): boolean
+			local p = rootCf:PointToObjectSpace(point)
+			return math.abs(p.Z - s.z) < 5.5 and math.abs(p.X) < Ship.HALF_WIDTH + 1.5 and p.Y > Ship.DECK_Y - 1.5
+		end
+		for _, player in ipairs(opts.players()) do
+			local root = opts.getRoot(player)
+			if root and not grabs[player] and inPath(root.Position) then
+				opts.knockback(player, away, STRIKE_PUSH, STRIKE_LIFT)
+			end
+		end
+		local folder = opts.botFolders and opts.botFolders[ship.index]
+		if folder and opts.onBotHit then
+			for _, bot in ipairs(folder:GetChildren()) do
+				if bot:IsA("Model") and bot.PrimaryPart and inPath(bot.PrimaryPart.Position) then
+					opts.onBotHit(bot, away, STRIKE_PUSH, STRIKE_LIFT)
+				end
+			end
+		end
+		if sunk then
+			opts.onStrike(ship.index, true)
+		end
+	end
+
+	local function stepStrike(s: Strike, now: number)
+		local ship = s.ship
+		local t = now - s.t0
+		if t >= S_DONE or ship.sunk or not ship.root.Parent then
+			strike = nil
+			strikeArm.busy = false
+			hideArm(strikeArm)
+			return
+		end
+		local rootCf = ship.root.CFrame
+		local function at(x: number, y: number): Vector3
+			return (rootCf * CFrame.new(x, y, s.z)).Position
+		end
+		local base = at(15, -8) -- in the water on the whirlpool side
+		local up = at(11, 36)
+		local across = at(-12, Ship.DECK_Y + 1.6)
+		local tip: Vector3
+		local bend: Vector3
+		if t < S_RISE then
+			local k = smooth(t, 0, S_RISE)
+			tip = base:Lerp(up, k)
+			bend = (base + tip) / 2 + rootCf.RightVector * 7 * k
+		elseif t < S_HANG then
+			local sway = math.sin((t - S_RISE) * 9) * 2.5
+			tip = up + rootCf.LookVector * sway
+			bend = (base + up) / 2 + rootCf.RightVector * 7
+		elseif t < S_SLAM then
+			local k = (t - S_HANG) / (S_SLAM - S_HANG)
+			k *= k
+			tip = up:Lerp(across, k)
+			bend = ((base + up) / 2 + rootCf.RightVector * 7):Lerp(at(6, Ship.DECK_Y + 9), k)
+		elseif t < S_LIE then
+			if not s.hit then
+				s.hit = true
+				strikeImpact(s)
+			end
+			tip = across
+			bend = at(6, Ship.DECK_Y + 9 - 5 * smooth(t, S_SLAM, S_SLAM + 0.2))
+		else
+			local k = smooth(t, S_LIE, S_DONE)
+			tip = across:Lerp(base - Vector3.new(0, 12, 0), k)
+			bend = at(6, Ship.DECK_Y + 4):Lerp(base, k)
+		end
+		poseArm(strikeArm, base, bend, tip)
+	end
+
+	local function step(_dt: number, now: number, locked: boolean)
+		-- the beak: a bite wins over an open beak when two swimmers are taken at once
+		local open: number? = nil
+		local biting: number? = nil
+		for _, g in pairs(table.clone(grabs)) do
+			local want = stepGrab(g, now)
+			if want > JAW_IDLE then
+				biting = math.max(biting or 0, want)
+			else
+				open = math.min(open or JAW_IDLE, want)
+			end
+		end
+		setJaws(biting or open or JAW_IDLE)
+
+		if locked then
+			return
+		end
+		if not battleStart then
+			battleStart = now
+			nextStrike = now + FIRST_STRIKE
+		end
+		local current = strike
+		if current then
+			stepStrike(current, now)
+			return
+		end
+		-- a ship too close to the pit is struck again and again
+		local target: Ship.Ship? = nil
+		local ships = afloat()
+		for _, ship in ipairs(ships) do
+			if ship.r < DANGER_RADIUS and now - lastDanger >= DANGER_GAP then
+				target = ship
+				lastDanger = now
+				break
+			end
+		end
+		if not target and now >= nextStrike and #ships > 0 then
+			-- otherwise: the nearer ship, most of the time
+			table.sort(ships, function(a, b)
+				return a.r < b.r
+			end)
+			target = if #ships > 1 and rng:NextNumber() < 0.3 then ships[2] else ships[1]
+		end
+		if target then
+			nextStrike = now + rng:NextNumber(STRIKE_GAP_MIN, STRIKE_GAP_MAX)
+			startStrike(target, now)
+		end
+	end
+
+	local function stop()
+		for _, g in pairs(table.clone(grabs)) do
+			release(g)
+		end
+		strike = nil
+		model:Destroy()
+	end
+
+	return {
+		step = step,
+		grab = grab,
+		isHeld = function(player: Player): boolean
+			return grabs[player] ~= nil
+		end,
+		stop = stop,
+	}
+end
+
+return Kraken
