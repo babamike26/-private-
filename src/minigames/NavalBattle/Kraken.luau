@@ -48,6 +48,11 @@ local S_HANG = 2.2
 local S_SLAM = 2.5
 local S_LIE = 3.4
 local S_DONE = 4.5
+Kraken.EMERGE_TIME = 6 -- seconds the entrance takes
+local LURK_DEPTH = -55 -- how far below its resting place the beast waits before the entrance
+local EMERGE_HEIGHT = 26 -- how far above its resting place it rears up (the eyes clear the water)
+local LIMB_RISE_MAX = 6 -- the idle tentacles come up with the body only this far (their roots stay under water)
+local E_STIR, E_UP, E_ROAR, E_DOWN = 0.8, 2.6, 4.2, 6.0
 local FIRST_STRIKE = 25 -- seconds into the battle
 local STRIKE_GAP_MIN, STRIKE_GAP_MAX = 20, 28
 local DANGER_RADIUS = 82 -- a ship closer to the centre than this is struck every DANGER_GAP seconds
@@ -83,6 +88,8 @@ export type Handle = {
 	step: (dt: number, now: number, locked: boolean) -> (),
 	grab: (player: Player) -> boolean,
 	isHeld: (player: Player) -> boolean,
+	-- the entrance: from t, the beast comes up out of the whirlpool, roars and settles back (Kraken.EMERGE_TIME)
+	emerge: (at: number) -> (),
 	stop: () -> (),
 }
 
@@ -289,6 +296,34 @@ function Kraken.start(opts: Options): Handle
 	local grabArms = { makeArm("GrabArm1", GRAB_SEGMENTS, 4.4, 1.6), makeArm("GrabArm2", GRAB_SEGMENTS, 4.4, 1.6) }
 	local strikeArm = makeArm("StrikeArm", STRIKE_SEGMENTS, 7.5, 2.6)
 
+	-- ===== the entrance =====
+	-- The body (not the tentacles) is moved by the server; the idle tentacles are posed by the clients, which add
+	-- the model's "Rise" attribute to their height.
+	local bodyParts: { BasePart } = {}
+	local bodyRest: { CFrame } = {}
+	for _, child in ipairs(model:GetChildren()) do
+		if child:IsA("BasePart") then
+			table.insert(bodyParts, child)
+			table.insert(bodyRest, child.CFrame)
+		end
+	end
+	local rise = 0
+	local emergeAt: number? = nil
+	local emergeCue = 0
+	local function setRise(y: number, jaw: number)
+		rise = y
+		local lift = Vector3.new(0, y, 0)
+		for i, part in ipairs(bodyParts) do
+			part.CFrame = bodyRest[i] + lift
+		end
+		for i, s in ipairs({ -1, 1 }) do
+			jaws[i]:PivotTo(jawCf(s, jaw) + lift)
+		end
+		jawClose = if y == 0 then jaw else -1 -- -1: the next setJaws puts the beak back in place
+		model:SetAttribute("Rise", math.min(y, LIMB_RISE_MAX))
+	end
+	setRise(LURK_DEPTH, JAW_IDLE) -- out of sight until the entrance
+
 	model.Parent = opts.folder
 
 	local grabs: { [Player]: Grab } = {}
@@ -312,7 +347,7 @@ function Kraken.start(opts: Options): Handle
 	end
 
 	local function grab(player: Player): boolean
-		if grabs[player] or not opts.isAlive(player) then
+		if grabs[player] or rise ~= 0 or not opts.isAlive(player) then
 			return false
 		end
 		local arm: Arm? = nil
@@ -520,7 +555,55 @@ function Kraken.start(opts: Options): Handle
 				open = math.min(open or JAW_IDLE, want)
 			end
 		end
-		setJaws(biting or open or JAW_IDLE)
+		if rise ~= 0 then
+			-- the entrance (or, before it, lurking out of sight)
+			local t = if emergeAt then now - emergeAt else -1
+			if t >= E_DOWN then
+				setRise(0, JAW_IDLE)
+				emergeAt = nil
+			elseif t >= 0 then
+				local y: number
+				local jaw = JAW_IDLE
+				if t < E_STIR then
+					y = LURK_DEPTH
+				elseif t < E_UP then
+					local k = smooth(t, E_STIR, E_UP)
+					y = LURK_DEPTH + (EMERGE_HEIGHT - LURK_DEPTH) * k
+					jaw = JAW_IDLE * (1 - k)
+				elseif t < E_ROAR then
+					y = EMERGE_HEIGHT + math.sin(t * 9) * 0.8
+					jaw = 0
+				else
+					local k = smooth(t, E_ROAR, E_DOWN)
+					y = EMERGE_HEIGHT * (1 - k)
+					jaw = JAW_IDLE * k
+				end
+				setRise(y, jaw)
+				-- cues: the water boils, the head breaks the surface, two roars, thunder
+				local cue = if t < E_STIR then 1 elseif t < E_UP - 0.5 then 2 elseif t < E_UP + 0.9 then 3 else 4
+				if cue > emergeCue then
+					emergeCue = cue
+					if cue == 1 then
+						opts.fx("Thunder", origin + Vector3.new(0, 60, 0))
+						if cameraFocus and cameraFocus:IsA("RemoteEvent") then
+							for _, player in ipairs(opts.players()) do
+								TestBots.fireClient(cameraFocus, player, origin + Vector3.new(0, 12, 0))
+							end
+						end
+					elseif cue == 2 then
+						for i = 0, 5 do
+							local a = i / 6 * math.pi * 2
+							opts.fx("Splash", origin + Vector3.new(math.cos(a) * 16, 0, math.sin(a) * 16))
+						end
+					else
+						opts.fx("Roar", origin + Vector3.new(0, 14, 0))
+						opts.fx("Splash", origin)
+					end
+				end
+			end
+		else
+			setJaws(biting or open or JAW_IDLE)
+		end
 
 		if locked then
 			return
@@ -567,6 +650,12 @@ function Kraken.start(opts: Options): Handle
 		grab = grab,
 		isHeld = function(player: Player): boolean
 			return grabs[player] ~= nil
+		end,
+		emerge = function(at: number)
+			if rise ~= 0 then
+				emergeAt = at
+				emergeCue = 0
+			end
 		end,
 		stop = stop,
 	}

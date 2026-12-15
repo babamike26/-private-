@@ -72,7 +72,7 @@ local TEAMS: { Ship.Team } = {
 	{ name = "Corinth", color = Color3.fromRGB(210, 50, 45) },
 }
 local BATTLE_TIME = 240 -- seconds before the round ends on time
-local START_DELAY = 5 -- seconds after boarding before the ships move and the cannons work
+local START_DELAY = 7.5 -- seconds after boarding before the ships move and the cannons work
 local WATER_GRACE = 1.5 -- seconds after boarding before the water counts
 local IN_WATER_MARGIN = 1.5 -- a player whose body centre is below the surface + this counts as in the water
 local EDGE_MARGIN = 25 -- ships stay this far inside the water's edge
@@ -738,6 +738,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			onBotHit = if botHandle then botHandle.onHit else nil,
 		})
 		kraken = beast
+		beast.emerge(os.clock() + 1) -- the entrance fills the countdown before the ships move
 
 		local blades = Sword.start({
 			crewOf = fight.crewOf,
@@ -765,7 +766,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 		local endAt: number? = nil
 		local wasWet: { [Player]: boolean } = {}
 		local lastWet: { [Player]: number } = {}
-		ctx.SetStatus("Two galleys circle the maelstrom! Fire the cannons, hold the deck, stay out of the water!")
+		ctx.SetStatus("Something stirs in the maelstrom...")
 		note(
 			string.format(
 				"battle start, radius %.0f, orbits %.0f and %.0f, terrain water %s, bots %s",

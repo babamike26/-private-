@@ -403,6 +403,7 @@ local limbs: { Limb } = {}
 local sceneCenter = Vector3.zero
 local nextSceneCheck = 0
 
+local krakenModel: Instance? = nil
 local function findScenery(now: number)
 	if now < nextSceneCheck then
 		return
@@ -435,6 +436,7 @@ local function findScenery(now: number)
 		end
 	end
 	local beast = battle:FindFirstChild("Kraken")
+	krakenModel = beast
 	if beast then
 		for _, child in ipairs(beast:GetChildren()) do
 			local base = child:GetAttribute("Base")
@@ -481,9 +483,12 @@ local function animateScenery(now: number)
 		end
 	end
 	local t = workspace:GetServerTimeNow()
+	-- during its entrance the kraken (and the roots of its arms) is lower or higher than at rest
+	local riseValue = krakenModel and krakenModel:GetAttribute("Rise")
+	local lift = Vector3.new(0, if type(riseValue) == "number" then riseValue else 0, 0)
 	for _, limb in ipairs(limbs) do
 		if limb.parts[1].Parent then
-			local frames = KrakenPose.sway(limb.base, limb.angle, #limb.parts, limb.segLen, limb.phase, t)
+			local frames = KrakenPose.sway(limb.base + lift, limb.angle, #limb.parts, limb.segLen, limb.phase, t)
 			for i, part in ipairs(limb.parts) do
 				part.CFrame = frames[i]
 			end

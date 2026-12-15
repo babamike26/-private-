@@ -24,6 +24,8 @@ Test switches (ServerStorage attributes, Studio only), set with `-Attr Name=Valu
    parts float off.
 5. The whirlpool is in the centre: a funnel in the water, foam rings that turn, mist. The sky darkens; lightning
    and thunder occur now and then.
+5a. Before the ships move (about 7 s): the camera turns to the whirlpool, the water boils, the kraken rises out
+    of the pit until its eyes are above the water, opens its beak, roars twice, then sinks back to its place.
 6. After the countdown the two ships circle the whirlpool on a fixed track. They stay opposite each other, with
    the kraken between them, starboard guns toward each other.
 7. No player is a helmsman. Nobody can sit at the wheel. Players start at the starboard cannons first.
