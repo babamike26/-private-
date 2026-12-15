@@ -88,6 +88,7 @@ local PULL_START, PULL_END = 0.3, 2.4 -- studs per second the whirlpool draws a 
 local CURRENT_START, CURRENT_END = 0.7, 1.6 -- strength of the current on swimmers, first to last second
 local CURRENT_SHIPLESS = 0.9 -- added for a crew whose ship has sunk (the sea means to have them)
 local SWIM_SPEED = 15 -- studs per second a swimmer makes against the current
+local WET_HOLD = 1.2 -- seconds out of the water before a swimmer counts as out
 local CASTAWAY_TIME = 30 -- seconds the round goes on after a ship has sunk (less if nobody is in the water)
 
 local CHUTE_STEP = 0.2 -- seconds between chute segments lighting up (the water running down the stands)
@@ -775,6 +776,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 		local armed = false
 		local endAt: number? = nil
 		local wasWet: { [Player]: boolean } = {}
+		local lastWet: { [Player]: number } = {}
 		ctx.SetStatus("Two galleys circle the maelstrom! Fire the cannons, hold the deck, stay out of the water!")
 		note(
 			string.format(
@@ -882,6 +884,12 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 									break
 								end
 							end
+						end
+						-- a swimmer who pops up for a moment (a jump at the surface, a brush with a hull) is still a swimmer
+						if wet then
+							lastWet[player] = now
+						elseif wasWet[player] and now - (lastWet[player] or 0) < WET_HOLD then
+							continue
 						end
 						if wet ~= (wasWet[player] or false) then
 							wasWet[player] = wet
