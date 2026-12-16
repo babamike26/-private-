@@ -951,6 +951,7 @@ function Ship.new(
 		Cannon.setLoaded(gun, true)
 	end
 	NavalAssets.dressShip(ship.model, ship.root, team.name)
+	NavalAssets.dressMasts(ship.masts, ship.root)
 	Flotsam.markShip(ship.model)
 	Ship.updateLabel(ship)
 	return ship

@@ -12,6 +12,13 @@ for p in hull["panels"]:
     out.append('\t\t{ at = %s, mesh = "%s", broken = "%s", offset = %s, brokenOffset = %s },' % (
         f(p["part_center"]), p["mesh"], p["broken_mesh"], f(p["mesh_center_offset"]), f(p["broken_center_offset"])))
 out.append("\t},")
+masts = json.load(open(os.path.join(src, "ship", "manifest_masts.json")))
+out.append("\t-- masts: post centre (hull space) -> mesh (post, yards, crow's nest, shrouds); the sails stay as parts")
+out.append("\tmasts = {")
+for n in ("MastMain", "MastFore"):
+    g = masts["parts"][n]
+    out.append('\t\t{ at = %s, mesh = "%s", offset = %s },' % (f(g["origin"]), n, f(g["center"])))
+out.append("\t},")
 out.append("\t-- floating debris pieces (walkable = players can stand on it)")
 out.append("\tdebris = {")
 for n, g in debris["groups"].items():

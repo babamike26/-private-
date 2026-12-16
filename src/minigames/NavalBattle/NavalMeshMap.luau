@@ -894,6 +894,11 @@ return {
 			brokenOffset = Vector3.new(0, 0, 0.0621),
 		},
 	},
+	-- masts: post centre (hull space) -> mesh (post, yards, crow's nest, shrouds); the sails stay as parts
+	masts = {
+		{ at = Vector3.new(0, 26, 0), mesh = "MastMain", offset = Vector3.new(0.0006, 0.575, -8.4979) },
+		{ at = Vector3.new(0, 23, -21), mesh = "MastFore", offset = Vector3.new(0.0006, 0.575, -7.0045) },
+	},
 	-- floating debris pieces (walkable = players can stand on it)
 	debris = {
 		DebrisPlankL = { kind = "plank", walkable = true },

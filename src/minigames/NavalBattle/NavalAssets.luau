@@ -128,6 +128,36 @@ function NavalAssets.dressShip(model: Model, root: BasePart, teamName: string): 
 	return dressed
 end
 
+-- Puts the mast meshes (post, yards, crow's nest, shrouds) on the masts and hides those parts. The sails, sail
+-- bands and pennant stay as parts (they carry the team colour). Returns how many masts were dressed.
+function NavalAssets.dressMasts(masts: { { post: BasePart, parts: { BasePart } } }, root: BasePart): number
+	local folder = NavalAssets.folder()
+	if not folder then
+		return 0
+	end
+	local rootCf = root.CFrame
+	local dressed = 0
+	for _, mast in ipairs(masts) do
+		local p = rootCf:PointToObjectSpace(mast.post.Position)
+		for _, entry in ipairs(NavalMeshMap.masts) do
+			if (entry.at - p).Magnitude < MATCH_DIST then
+				local skin = cloneMesh(folder, entry.mesh)
+				if skin then
+					skinPart(mast.post, skin, rootCf * CFrame.new(entry.at + entry.offset))
+					for _, part in ipairs(mast.parts) do
+						if part.Name ~= "Sail" and part.Name ~= "SailBand" and part.Name ~= "Pennant" then
+							part.Transparency = 1
+						end
+					end
+					dressed += 1
+				end
+				break
+			end
+		end
+	end
+	return dressed
+end
+
 -- Replaces a broken section with floating debris meshes. Returns false (and spawns nothing) without the meshes,
 -- so the caller can float the part itself instead.
 function NavalAssets.spawnDebris(
