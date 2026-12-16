@@ -62,10 +62,11 @@ local UPRIGHT = CFrame.Angles(0, 0, math.pi / 2) -- a cylinder with its axis alo
 local ROD_REST = CFrame.new(2.0, 0.32, 0.6)
 local CHARGE_REST = CFrame.new(3.6, 2.25, 1.2)
 local BALL_REST = CFrame.new(3.6, 1.45, -0.6)
-local HOME = Vector3.new(2.3, 0, 2.9)
-local AT_MUZZLE = Vector3.new(1.75, 0, -1.9)
-local AT_KEG = Vector3.new(2.3, 0, 1.3)
-local AT_STACK = Vector3.new(2.3, 0, -0.5)
+-- (all on one line beside the carriage, clear of its cheeks and wheels: the gunner walks, and must not climb it)
+local HOME = Vector3.new(2.7, 0, 3.4)
+local AT_MUZZLE = Vector3.new(2.6, 0, -1.9)
+local AT_KEG = Vector3.new(2.5, 0, 1.3)
+local AT_STACK = Vector3.new(2.5, 0, -0.5)
 local FACE_OUT, FACE_GUN, FACE_STORE = 0, math.pi / 2, -math.pi / 2
 local TORSO_Y = 3 -- the gunner's body centre above the deck
 local ROD_LENGTH = 5.2
@@ -74,8 +75,8 @@ local SEAT_Z = 5.2 -- the gunner's seat, behind the carriage's recoil
 type Key = { t: number, p: Vector3, face: number }
 local WALK: { Key } = {
 	{ t = 0, p = HOME, face = FACE_OUT },
-	{ t = 0.3, p = HOME, face = FACE_OUT },
-	{ t = 1.3, p = AT_MUZZLE, face = FACE_GUN },
+	{ t = 0.7, p = HOME, face = FACE_OUT }, -- (a player gets here from the seat first, round the carriage)
+	{ t = 1.4, p = AT_MUZZLE, face = FACE_GUN },
 	{ t = 3.0, p = AT_MUZZLE, face = FACE_GUN },
 	{ t = 3.8, p = AT_KEG, face = FACE_STORE },
 	{ t = 4.1, p = AT_KEG, face = FACE_STORE },
