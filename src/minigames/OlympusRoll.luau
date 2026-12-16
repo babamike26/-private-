@@ -878,17 +878,19 @@ local function buildMountain(path: Path): Mountain
 		local a = rng:NextNumber(0, 2 * math.pi)
 		local cy = rng:NextNumber(BASE_Y + 30, Y_TOP - 4)
 		local size = rng:NextNumber(3, 9)
+		local tall = rng:NextNumber() < 0.35 -- some are tall ribs of rock running down the cliff
+		local dims = if tall
+			then Vector3.new(size * rng:NextNumber(0.5, 0.8), size * rng:NextNumber(1.6, 2.6), size * rng:NextNumber(0.5, 0.8))
+			else Vector3.new(size * rng:NextNumber(0.8, 1.5), size * rng:NextNumber(0.6, 1.2), size * rng:NextNumber(0.6, 1.1))
+		local reach = dims.Magnitude / 2 -- how far the crag can stick out from its centre, whichever way it turns
 		local r = innerRadiusAt(path, cy) - size * 0.35
 		local pos = Vector3.new(math.cos(a) * r, cy, math.sin(a) * r)
-		if clearOfRoad(pos, size * 0.75) then
+		if cy + reach < Y_TOP - 1 and clearOfRoad(pos, reach) then
 			local shade = ROCK_LOW:Lerp(ROCK_HIGH, rng:NextNumber(0.2, 1)):Lerp(ROCK_BLUE, rng:NextNumber(0, 0.5))
-			local tall = rng:NextNumber() < 0.35 -- some are tall ribs of rock running down the cliff
 			local crag = part(
 				deco,
 				"Crag",
-				if tall
-					then Vector3.new(size * rng:NextNumber(0.5, 0.8), size * rng:NextNumber(1.6, 2.6), size * rng:NextNumber(0.5, 0.8))
-					else Vector3.new(size * rng:NextNumber(0.8, 1.5), size * rng:NextNumber(0.6, 1.2), size * rng:NextNumber(0.6, 1.1)),
+				dims,
 				if tall
 					then CFrame.new(pos) * CFrame.Angles(rng:NextNumber(-0.25, 0.25), rng:NextNumber(0, 6.3), rng:NextNumber(-0.25, 0.25))
 					else CFrame.new(pos) * CFrame.Angles(rng:NextNumber(0, 6.3), rng:NextNumber(0, 6.3), rng:NextNumber(0, 6.3)),
