@@ -43,6 +43,9 @@ local DUEL_WALKSPEED = 12
 -- Ragdolled, the HumanoidRootPart is its own assembly of under 3 mass, lighter than a weapon. The weapon's pull
 -- pushes back on it (reaction force), which tossed fighters around. A heavy root keeps the stance planted.
 local ROOT_MASS = 40
+-- R15 fighters stand this much lower (share of the Humanoid's HipHeight), so the legs have room to bend into
+-- a fighting stance and to step. ReplicatedStorage.DuelPose places the feet on the ground from HipHeight.
+local CROUCH = 0.04
 
 -- Joint limits (R15 only), in degrees. Each socket gets its own limit attachments whose axes are Part0's axes
 -- (X = the body's right), so on every joint:
@@ -76,6 +79,7 @@ type Saved = {
 	walkSpeed: number,
 	jumpPower: number,
 	jumpHeight: number,
+	hipHeight: number,
 	autoRotate: boolean,
 	breakJoints: boolean,
 	requiresNeck: boolean,
@@ -152,6 +156,7 @@ function Ragdoll.Setup(character: Model): boolean
 		walkSpeed = humanoid.WalkSpeed,
 		jumpPower = humanoid.JumpPower,
 		jumpHeight = humanoid.JumpHeight,
+		hipHeight = humanoid.HipHeight,
 		autoRotate = humanoid.AutoRotate,
 		breakJoints = humanoid.BreakJointsOnDeath,
 		requiresNeck = humanoid.RequiresNeck,
@@ -189,6 +194,9 @@ function Ragdoll.Setup(character: Model): boolean
 	end
 
 	local isR15 = character:FindFirstChild("UpperTorso") ~= nil
+	if isR15 then
+		humanoid.HipHeight = s.hipHeight * (1 - CROUCH)
+	end
 	for _, joint in ipairs(Ragdoll.GetJoints(character)) do
 		local part0, part1, name = joint.part0, joint.part1, joint.name
 		local key = jointKey(name)
@@ -427,6 +435,7 @@ function Ragdoll.Teardown(character: Model)
 		humanoid.WalkSpeed = s.walkSpeed
 		humanoid.JumpPower = s.jumpPower
 		humanoid.JumpHeight = s.jumpHeight
+		humanoid.HipHeight = s.hipHeight
 		humanoid.AutoRotate = s.autoRotate
 		humanoid.BreakJointsOnDeath = s.breakJoints
 		humanoid.RequiresNeck = s.requiresNeck

@@ -20,6 +20,7 @@ local BotKitFolder = ReplicatedStorage:WaitForChild("BotKit")
 local BotKit = require(BotKitFolder)
 local BotBrain = require(BotKitFolder:WaitForChild("Brain"))
 local BotRound = require(BotKitFolder:WaitForChild("Round"))
+local DuelPose = require(ReplicatedStorage:WaitForChild("DuelPose"))
 
 local Bot = {}
 
@@ -27,9 +28,9 @@ local Bot = {}
 local YAW_LIMIT = math.rad(60)
 local AIM_SLEW = math.rad(500)
 local PITCH_MIN, PITCH_MAX = math.rad(-40), math.rad(35)
-local GUARD_YAW, GUARD_PITCH = math.rad(15), math.rad(-5)
+local GUARD_YAW, GUARD_PITCH = math.rad(8), math.rad(12)
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30)
-local HAND_DISTANCE = 2.1
+local HAND_DISTANCE = DuelPose.HAND_REACH
 local ARC_CENTRE = Vector3.new(0.25, -0.2, -0.8)
 
 -- ===== Bot behaviour =====
@@ -82,12 +83,12 @@ function Bot.enabled(): boolean
 end
 
 -- Builds the bot's character (yields while Roblox builds the body). Parented to `parent`, standing at `cf`.
-function Bot.spawn(parent: Instance, cf: CFrame, name: string): Handle?
+function Bot.spawn(parent: Instance, cf: CFrame, name: string, tunic: Color3?): Handle?
 	local description = Instance.new("HumanoidDescription")
 	description.HeadColor = SKIN
 	description.LeftArmColor = SKIN
 	description.RightArmColor = SKIN
-	description.TorsoColor = TUNIC
+	description.TorsoColor = tunic or TUNIC
 	description.LeftLegColor = LEGS
 	description.RightLegColor = LEGS
 	local ok, model = pcall(BotKit.Body.newCharacter, name, cf, parent, description)
@@ -185,6 +186,7 @@ local targetCache: {
 		weaponTarget: Attachment?,
 		facing: AlignOrientation?,
 		bladeLength: number,
+		pose: DuelPose.Pose?, -- the shared body pose (ReplicatedStorage.DuelPose)
 	},
 } =
 	{}
@@ -225,6 +227,7 @@ function Bot.newController(model: Model, root: BasePart, focus: () -> Vector3?):
 		weaponTarget = if weaponTarget and weaponTarget:IsA("Attachment") then weaponTarget else nil,
 		facing = if facing and facing:IsA("AlignOrientation") then facing else nil,
 		bladeLength = bladeLength,
+		pose = DuelPose.new(model),
 	}
 	model.Destroying:Once(function()
 		targetCache[model] = nil
@@ -287,10 +290,9 @@ function Bot.stepController(ctl: Controller, model: Model, root: BasePart, dt: n
 	local weaponTarget = cache.weaponTarget
 	if weaponTarget then
 		local sr = cache.shoulderRest
-		local shoulderPos = basis:PointToWorldSpace(sr)
 		local centre = basis:PointToWorldSpace(Vector3.new(sr.X * ARC_CENTRE.X, sr.Y + ARC_CENTRE.Y, ARC_CENTRE.Z))
 		local tipPos = centre + basis:VectorToWorldSpace(aimDir(yaw, pitch)) * (HAND_DISTANCE + cache.bladeLength)
-		local handPos = shoulderPos + (tipPos - shoulderPos).Unit * HAND_DISTANCE
+		local handPos = DuelPose.handPoint(basis, sr, tipPos, cache.bladeLength)
 		local aim = (tipPos - handPos).Unit
 		local up = basis.UpVector
 		if math.abs(aim:Dot(up)) > 0.97 then
@@ -300,7 +302,22 @@ function Bot.stepController(ctl: Controller, model: Model, root: BasePart, dt: n
 		weaponTarget.CFrame = root.CFrame:ToObjectSpace(goal)
 	end
 
-	-- Muscles (R15 walk cycle and guard arm, same as the client)
+	-- Muscles: the shared pose (stance, stepping feet, arm shape, head), the same as a player's client uses
+	local pose = cache.pose
+	if pose then
+		DuelPose.step(pose, dt, {
+			basis = basis,
+			yaw = yaw,
+			pitch = pitch,
+			blocking = ctl.blocking,
+			lunge = 0,
+			shoveLift = nil,
+			shoveElbow = 0,
+			focus = focus,
+		})
+		return
+	end
+	-- Fallback if the shared pose could not use this rig: the simple walk cycle
 	local vel = root.AssemblyLinearVelocity
 	local speed = Vector3.new(vel.X, 0, vel.Z).Magnitude
 	local moving = math.clamp(speed / 12, 0, 1)

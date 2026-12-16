@@ -4,28 +4,39 @@
 -- Test it with the ServerStorage attribute ForceGame = "GladiatorDuels".
 --
 -- ===== The game =====
--- Bracket of 1v1 duels. Players are paired up at random; every duel of a round runs at the same time, each in
+-- Bracket of 1v1 duels for up to 20 fighters. Bot gladiators (Bot.luau, built on BotKit) fill the bracket up to
+-- DuelsFill fighters (ServerStorage attribute, default 20; 0 = players only), and fight each other and the
+-- players. Once every player is out the game ends (DuelsWatchBots = true lets the bots fight on, for testing).
+-- A player who is out watches the rest: the server marks them PD_Spectate and lists each duel (PD_Duel cards in
+-- the round folder); their client flies the camera round a duel and lets them switch.
+-- Fighters are paired up at random; every duel of a round runs at the same time, each in
 -- its own sand ring on the arena floor. Duel winners go through to the next round (an odd player out gets a
 -- bye) until one champion is left. With 20 players that is 5 rounds.
--- Solo (1 player): a practice duel against a bot gladiator (Bot.luau, built on BotKit). Beat it to win.
--- With bots off (ServerStorage DuelsBots = false or Bots = false) it is a training post: knock it out in time.
+-- DuelsFill = 2 with one player is a long practice duel against one bot. With bots off (ServerStorage
+-- DuelsBots = false or Bots = false) a lone player gets a training post: knock it out in time.
 --
 -- Win a duel by knockout (opponent's health to 0) or ring-out (opponent leaves the ring).
 -- At the time limit the fighter with more health wins (tie: the one nearer the ring centre).
 -- Duel losers are knocked out of the round with ctx.Eliminate. The champion is the round's winner.
 --
 -- ===== The fighting =====
--- Both fighters in a duel get the same random one-handed weapon (Weapons.luau): gladius or mace.
+-- Both fighters in a duel get the same random two-handed weapon (Weapons.luau): longsword or war mace.
 -- (Spears, shields and two-handed weapons are out for now, 2026-12-13.)
 -- Bodies are active ragdolls (Ragdoll.luau). The fighter's own client (src/client/GladiatorDuelsClient)
 -- moves the weapon from mouse / touch / gamepad input with physics constraints, so a swing has weight and
 -- momentum.
 -- Hits are found here on the server, by overlapping each weapon's Edge part with the opponent's body. Damage
 -- = (edge speed - MIN_SPEED) x DAMAGE_PER_SPEED x weapon weight x body zone:
---   head x1.6, torso x1.0; arm x0.5 and a weapon-arm hit drops the weapon for DISARM_TIME;
+--   head x1.6, torso x1.0; arm x0.5 (a hit that breaks a weapon-arm joint drops the weapon for DISARM_TIME);
 --   leg x0.5 and the fighter is slowed for SLOW_TIME.
+-- Thrust (stab, client double click / X button / Thrust button): an edge moving tip first along the blade counts as a
+-- thrust (isThrust). It hits at lower speed than a swing, with its own damage (THRUST_*) and cooldown; the
+-- longsword stabs hard (Sharp Thrust x1.3), the mace only jabs (Blunt Thrust x0.7).
+-- Dodge (Ctrl / B / Dodge button) is a client-only side-step hop, and sprint (Shift / L3) a client-only speed-up.
+-- Weapons collide with the opponent's body and weapon (not their owner's body) and deflect off them; a hit is
+-- a fast edge touching the opponent (found with the weapon's probe, a little bigger than the edge).
 -- Every limb joint also has its own health (injure): a hurt joint's muscle weakens, a broken one hangs limp.
--- Hurt or broken legs slow the fighter; an injured weapon arm swings weaker. The gladius is Sharp (wears joints
+-- Hurt or broken legs slow the fighter; an injured weapon arm swings weaker. The longsword is Sharp (wears joints
 -- down fast, less knockback); the mace is Blunt (more knockback, a heavy hit breaks a joint outright).
 -- A Sharp hit on an already broken joint severs the limb there (it falls off; no blood). A severed weapon arm
 -- drops the weapon for the rest of the duel. Teardown puts limbs back after the duel.
@@ -53,15 +64,38 @@ GladiatorDuels.Description =
 	"1v1 physics sword fights! Hold the mouse button and move to swing (swipe on phone, RT + right stick on console)."
 
 -- ===== Tuning =====
-local MAX_HP = 100
+local MAX_HP = 300 -- raised from 100 (Jon, 2026-12-14) so playtest duels last longer
 local ROUND_TIME = 50 -- seconds per bracket round
-local SOLO_TIME = 60 -- seconds to knock out the training post
+local SOLO_TIME = 180 -- seconds of practice against the training post or the bot (60 until 2026-12-14)
 local COUNTDOWN = 3
 local RESULT_TIME = 3 -- seconds the result shows (and knocked-out fighters lie on the sand) after a round
 local BETWEEN_ROUNDS = 3
-local RING_RADIUS = 14
+local RING_RADIUS = 23 -- opened up from 14, then 20 (Jon, 2026-12-14)
 local RING_HEIGHT = 1.5
 local RING_SPREAD = 95 -- ring centres sit on a circle this far from the arena centre
+local FILL_TO = 20 -- bots fill the bracket up to this many fighters (ServerStorage DuelsFill overrides, 0 = none)
+local BOT_NAMES = {
+	"Maximus",
+	"Crixus",
+	"Spartacus",
+	"Flamma",
+	"Priscus",
+	"Verus",
+	"Commodus",
+	"Tetraites",
+	"Hermes",
+	"Carpophorus",
+	"Spiculus",
+	"Oenomaus",
+	"Gannicus",
+	"Marcus",
+	"Lucius",
+	"Titus",
+	"Cassius",
+	"Brutus",
+	"Felix",
+	"Nero",
+}
 local BYE_SPOT = Vector3.new(0, 0, 45) -- where a player with a bye waits (Y is measured)
 local START_GAP = 6 -- each fighter starts this far from the ring centre
 local RING_OUT_MARGIN = 1.5 -- out when the root is this far past the ring edge
@@ -73,11 +107,18 @@ local HIT_COOLDOWN = 0.45 -- seconds between two hits by the same fighter
 local SPEED_WINDOW = 0.1 -- seconds of edge positions used to measure its speed
 local REACH_MARGIN = 5 -- the edge must be within Reach + this of its owner's root
 local ZONE_MULT: { [string]: number } = { Head = 1.6, Torso = 1.0, LeftArm = 0.5, RightArm = 0.5, Leg = 0.5 }
+-- Thrust (stab): the edge moving along the blade, tip first. A thrust is slower than a swing, so it has its own
+-- damage: THRUST_BASE + (speed - THRUST_MIN_SPEED) x DAMAGE_PER_SPEED, times weapon weight and the damage type's
+-- Thrust multiplier. Its own cooldown stops a client from poking back and forth for cheap hits.
+local THRUST_MIN_SPEED = 9
+local THRUST_MAX_SPEED = 30 -- thrust speed above this adds no more thrust damage
+local THRUST_ALIGN = 0.75 -- share of the edge's speed that must be along the blade (cosine of the angle)
+local THRUST_BASE = 12
+local THRUST_COOLDOWN = 0.9
 local STAGGER_DAMAGE = 15
 local STAGGER_TIME = 0.6
 local KNOCKDOWN_DAMAGE = 30
 local KNOCKDOWN_TIME = 1.4
-local DISARM_DAMAGE = 8
 local DISARM_TIME = 2
 local SLOW_TIME = 4
 local SLOW_WALKSPEED = 7
@@ -88,6 +129,7 @@ local PARRY_HARD_SPEED = 55
 -- Joint injuries (see injure). Every limb joint has its own health. A hit damages the joint nearest the part
 -- it lands on (upper arm = shoulder, lower arm = elbow, hand = wrist; the same for hip, knee and ankle).
 local JOINT_HP = 100
+local JOINT_WEAR = 0.4 -- share of a hit's damage a joint takes (lowered with MAX_HP x3, so limbs last longer too)
 local HURT_AT = 60 -- joint health at or below this: "hurt"
 -- Stages: 0 healthy, 1 hurt, 2 broken, 3 severed (only Sharp weapons sever, see DAMAGE_TYPES.Sever).
 local STAGE_MUSCLE = { [0] = 1, [1] = 0.45, [2] = 0.04, [3] = 0 } -- muscle multiplier
@@ -113,9 +155,14 @@ local SEVER_PARTS: { [string]: { string } } = {
 -- Damage types. Joint = share of the hit (before the body-zone multiplier) that goes into the joint.
 -- Knockback scales the shove. A single Blunt hit of Fracture or more (before zones) breaks the joint outright.
 -- Sever: a hit of this much or more (before zones) on an already broken joint cuts the limb off there.
-local DAMAGE_TYPES: { [string]: { Joint: number, Knockback: number, Fracture: number?, Sever: number? } } = {
-	Sharp = { Joint = 0.9, Knockback = 0.7, Fracture = nil, Sever = 22 },
-	Blunt = { Joint = 0.6, Knockback = 1.3, Fracture = 40, Sever = nil },
+-- Thrust: damage multiplier for a thrust (a longsword stabs well; a mace only jabs; a spear or trident is made for it).
+type DamageType = { Joint: number, Knockback: number, Fracture: number?, Sever: number?, Thrust: number }
+local DAMAGE_TYPES: { [string]: DamageType } = {
+	Sharp = { Joint = 0.9, Knockback = 0.7, Fracture = nil, Sever = 22, Thrust = 1.3 },
+	Blunt = { Joint = 0.6, Knockback = 1.3, Fracture = 40, Sever = nil, Thrust = 0.7 },
+	Pierce = { Joint = 0.5, Knockback = 0.6, Fracture = nil, Sever = nil, Thrust = 1.9 },
+	Lash = { Joint = 0.2, Knockback = 0.3, Fracture = nil, Sever = nil, Thrust = 0.3 },
+	Slap = { Joint = 0.2, Knockback = 2.2, Fracture = nil, Sever = nil, Thrust = 0.5 },
 }
 local LIMB_JOINTS = {
 	"LeftShoulder",
@@ -156,6 +203,7 @@ type Fighter = {
 	Overlap: OverlapParams?,
 	Samples: { Sample },
 	NextHit: number,
+	NextThrust: number,
 	StaggerUntil: number,
 	KnockUntil: number,
 	SlowUntil: number,
@@ -297,6 +345,7 @@ local function newFighter(player: Player?, name: string, character: Model, root:
 		Overlap = nil,
 		Samples = {},
 		NextHit = 0,
+		NextThrust = 0,
 		StaggerUntil = 0,
 		KnockUntil = 0,
 		SlowUntil = 0,
@@ -340,6 +389,7 @@ end
 local PLAYER_ATTRIBUTES = {
 	"PD_Active",
 	"PD_HP",
+	"PD_MaxHP",
 	"PD_OppHP",
 	"PD_OppName",
 	"PD_OppId",
@@ -513,6 +563,9 @@ local function sever(victim: Fighter, key: string)
 		end
 	end
 	local rig = victim.Rig
+	if rig and side == "Left" and (joint == "Shoulder" or joint == "Elbow" or joint == "Wrist") then
+		Weapons.ReleaseOffHand(rig) -- the cut arm no longer holds the hilt
+	end
 	if rig and isWeaponArm(key) then
 		Weapons.Drop(rig)
 		victim.WeaponBackAt = math.huge -- never regripped this duel
@@ -521,12 +574,7 @@ end
 
 -- Damages one joint. Returns a message ("Left knee broken!") when the joint gets worse, else nil.
 -- kind decides fractures (Blunt) and severing (Sharp hits on a joint that is already broken).
-local function injure(
-	victim: Fighter,
-	key: string,
-	base: number,
-	kind: { Joint: number, Knockback: number, Fracture: number?, Sever: number? }
-): string?
+local function injure(victim: Fighter, key: string, base: number, kind: DamageType): string?
 	local old = victim.JointStage[key] or 0
 	if old >= 3 then
 		return nil
@@ -541,7 +589,7 @@ local function injure(
 		local part = if joint == "Shoulder" or joint == "Elbow" then "arm" else "leg"
 		return (string.match(key, "^%u%l+") or "") .. " " .. part .. " severed!"
 	end
-	local hp = math.max(0, (victim.JointHp[key] or JOINT_HP) - base * kind.Joint)
+	local hp = math.max(0, (victim.JointHp[key] or JOINT_HP) - base * kind.Joint * JOINT_WEAR)
 	if kind.Fracture and base >= kind.Fracture then
 		hp = 0
 	end
@@ -585,7 +633,8 @@ local function edgePoint(rig: Weapons.Rig): Vector3
 	return (e.CFrame * CFrame.new(0, e.Size.Y * 0.25, 0)).Position -- towards the tip
 end
 
-local function edgeSpeed(f: Fighter, rig: Weapons.Rig, now: number): number
+-- The edge's speed (capped at MAX_SPEED) and its average velocity over the last SPEED_WINDOW.
+local function edgeSpeed(f: Fighter, rig: Weapons.Rig, now: number): (number, Vector3)
 	local p = edgePoint(rig)
 	table.insert(f.Samples, { t = now, p = p })
 	while #f.Samples > 2 and now - f.Samples[2].t >= SPEED_WINDOW do
@@ -594,9 +643,22 @@ local function edgeSpeed(f: Fighter, rig: Weapons.Rig, now: number): number
 	local first = f.Samples[1]
 	local dt = now - first.t
 	if dt < 1 / 90 then
-		return 0
+		return 0, Vector3.zero
 	end
-	return math.min((p - first.p).Magnitude / dt, MAX_SPEED)
+	local velocity = (p - first.p) / dt
+	return math.min(velocity.Magnitude, MAX_SPEED), velocity
+end
+
+-- True when the edge is moving tip first along the blade fast enough to count as a thrust.
+local function isThrust(rig: Weapons.Rig, speed: number, velocity: Vector3): boolean
+	if speed < THRUST_MIN_SPEED or velocity.Magnitude < 1e-3 then
+		return false
+	end
+	local axis = edgePoint(rig) - rig.Grip.WorldPosition
+	if axis.Magnitude < 0.1 then
+		return false
+	end
+	return velocity.Unit:Dot(axis.Unit) >= THRUST_ALIGN
 end
 
 local function shove(f: Fighter, velocity: Vector3, remote: RemoteEvent)
@@ -619,6 +681,7 @@ local function applyHit(
 	zone: string,
 	part: BasePart,
 	speed: number,
+	thrust: boolean,
 	at: Vector3,
 	now: number,
 	remote: RemoteEvent,
@@ -626,13 +689,21 @@ local function applyHit(
 )
 	local rig = attacker.Rig :: Weapons.Rig
 	local kind = DAMAGE_TYPES[rig.Def.DamageType] or DAMAGE_TYPES.Sharp
-	local base = math.min((speed - MIN_SPEED) * DAMAGE_PER_SPEED * rig.Def.Weight, MAX_HIT) -- before body zones
-	local damage = (speed - MIN_SPEED) * DAMAGE_PER_SPEED * rig.Def.Weight * (ZONE_MULT[zone] or 0)
-	damage = math.floor(math.min(damage, MAX_HIT) + 0.5)
+	local raw = math.max(0, speed - MIN_SPEED) * DAMAGE_PER_SPEED * rig.Def.Weight
+	if thrust then
+		-- A thrust never does less than the same speed as a swing would.
+		local push = math.min(speed, THRUST_MAX_SPEED) - THRUST_MIN_SPEED
+		raw = math.max(raw, (THRUST_BASE + push * DAMAGE_PER_SPEED) * rig.Def.Weight * kind.Thrust)
+	end
+	local base = math.min(raw, MAX_HIT) -- before body zones
+	local damage = math.floor(math.min(raw * (ZONE_MULT[zone] or 0), MAX_HIT) + 0.5)
 	if damage < 1 then
 		return
 	end
 	attacker.NextHit = now + HIT_COOLDOWN
+	if thrust then
+		attacker.NextThrust = now + THRUST_COOLDOWN
+	end
 	victim.Hp = math.max(0, victim.Hp - damage)
 	playSound(at, HIT_SOUND, 0.6 + damage / 60, fx)
 
@@ -642,10 +713,12 @@ local function applyHit(
 	shove(victim, away * damage * KNOCKBACK * kind.Knockback + Vector3.new(0, damage * 0.2, 0), remote)
 
 	-- Joint injury (players and bots; the training post has no joints)
+	local brokeWeaponArm = false
 	local key = if victim.IsDummy then nil else jointOf(part)
 	if key then
 		local message = injure(victim, key, base, kind)
 		if message then
+			brokeWeaponArm = isWeaponArm(key) and victim.JointStage[key] == 2
 			for _, f in ipairs({ attacker, victim }) do
 				if f.Player then
 					remote:FireClient(f.Player, "Injury", part.Position, message, f == victim)
@@ -655,7 +728,9 @@ local function applyHit(
 	end
 
 	local vrig = victim.Rig
-	if zone == "RightArm" and damage >= DISARM_DAMAGE and vrig and victim.WeaponBackAt == 0 then
+	-- Disarm: only when this hit broke a joint of the weapon arm. (Until 2026-12-14 any weapon-arm hit of
+	-- DISARM_DAMAGE or more did it; with both hands on the hilt in front of the body that was most hits.)
+	if brokeWeaponArm and vrig and victim.WeaponBackAt == 0 then
 		Weapons.Drop(vrig)
 		victim.WeaponBackAt = now + DISARM_TIME
 	elseif zone == "Leg" then
@@ -669,7 +744,7 @@ local function applyHit(
 
 	for _, f in ipairs({ attacker, victim }) do
 		if f.Player then
-			remote:FireClient(f.Player, "Hit", at, damage, zone, f == victim)
+			remote:FireClient(f.Player, "Hit", at, damage, zone, f == victim, thrust)
 		end
 	end
 
@@ -685,11 +760,12 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 	if not victim or not rig or attacker.IsDummy then
 		return
 	end
-	local speed = edgeSpeed(attacker, rig, now)
+	local speed, velocity = edgeSpeed(attacker, rig, now)
 	if now < attacker.NextHit or attacker.KO or now < attacker.KnockUntil or attacker.WeaponBackAt > 0 then
 		return
 	end
-	if speed < MIN_SPEED then
+	local thrust = now >= attacker.NextThrust and isThrust(rig, speed, velocity)
+	if speed < MIN_SPEED and not thrust then
 		return
 	end
 	if (rig.Edge.Position - attacker.Root.Position).Magnitude > rig.Def.Reach + REACH_MARGIN then
@@ -702,7 +778,8 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 		overlap.FilterDescendantsInstances = { victim.Character }
 		attacker.Overlap = overlap
 	end
-	local touched = workspace:GetPartsInPart(rig.Edge, overlap)
+	-- The edge collides with the opponent, so it rarely gets inside them: the probe is a little bigger.
+	local touched = workspace:GetPartsInPart(rig.Probe, overlap)
 	if #touched == 0 then
 		return
 	end
@@ -740,7 +817,7 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 		return
 	end
 	if bestPart then
-		applyHit(duel, attacker, victim, best, bestPart, speed, at, now, remote, fx)
+		applyHit(duel, attacker, victim, best, bestPart, speed, thrust, at, now, remote, fx)
 	end
 end
 
@@ -935,6 +1012,7 @@ local function setupDuel(ctx: any, duel: Duel, fightAt: number): boolean
 		f.Rig = Weapons.Equip(f.Character, duel.Def)
 		giveOwnership(f)
 		local opp = f.Opponent :: Fighter
+		player:SetAttribute("PD_MaxHP", MAX_HP)
 		player:SetAttribute("PD_HP", f.Hp)
 		player:SetAttribute("PD_OppHP", opp.Hp)
 		player:SetAttribute("PD_OppName", opp.Name)
@@ -957,86 +1035,168 @@ local function formatTime(seconds: number): string
 	return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
 end
 
--- Runs one round of the bracket. Returns the players who go through (winners and the bye).
+-- One place in the bracket: a player, or a bot (Player = nil). A bot gets a new body every round.
+type Entrant = { Player: Player?, Name: string, Tunic: Color3? }
+
+-- Runs one round of the bracket. Returns the entrants who go through (winners and the bye).
 local function runRound(
 	ctx: any,
 	parent: Instance,
 	remote: RemoteEvent,
-	fighters: { Player },
+	fighters: { Entrant },
 	roundNo: number,
 	totalRounds: number,
-	allFighters: { Fighter }
-): { Player }
+	allFighters: { Fighter },
+	practice: boolean
+): { Entrant }
 	local folder = Instance.new("Folder")
 	folder.Name = "Round" .. roundNo
 	folder.Parent = parent
 
 	shuffle(fighters)
 	local solo = #fighters == 1
-	local bye: Player? = nil
+	local bye: Entrant? = nil
 	if not solo and #fighters % 2 == 1 then
-		bye = table.remove(fighters)
+		-- The bye goes to a bot if there is one, so no player sits a round out.
+		local pick = #fighters
+		for index, e in ipairs(fighters) do
+			if not e.Player then
+				pick = index
+				break
+			end
+		end
+		bye = table.remove(fighters, pick)
 	end
 	local duelCount = solo and 1 or #fighters // 2
 
-	local duels: { Duel } = {}
+	-- Rings, and who fights in each. A lone player (bots off) fights the training post.
+	local centers: { Vector3 } = {}
+	local pairsOf: { { Entrant } } = {}
 	for i = 1, duelCount do
 		local x, z = 0, 0
 		if duelCount > 1 then
 			local angle = (i - 1) * 2 * math.pi / duelCount
 			x, z = math.cos(angle) * RING_SPREAD, math.sin(angle) * RING_SPREAD
 		end
-		local center = buildRing(folder, x, z, ctx.FloorY)
-		local def = Weapons.Pool[math.random(1, #Weapons.Pool)]
+		centers[i] = buildRing(folder, x, z, ctx.FloorY)
+		pairsOf[i] = { fighters[i * 2 - 1], fighters[i * 2] }
+	end
 
-		local pa = fighters[i * 2 - 1]
-		local rootA = ctx.GetRoot(pa)
-		local a: Fighter? = nil
-		if rootA and pa.Character then
-			a = newFighter(pa, pa.DisplayName, pa.Character, rootA, 1)
-		end
-		local b: Fighter? = nil
-		local botHandle: Bot.Handle? = nil
-		if solo and Bot.enabled() then
-			botHandle = Bot.spawn(
-				folder,
-				CFrame.new(center + Vector3.xAxis * START_GAP + Vector3.new(0, 3.5, 0)),
-				"Bot Gladiator"
-			)
-		end
-		if botHandle then
-			b = newFighter(nil, "Bot Gladiator", botHandle.model, botHandle.root, 2)
-			local fb = b :: Fighter
-			fb.IsDummy = false
-			fb.IsBot = true
-			fb.Bot = botHandle
-		elseif solo then
-			local axis = Vector3.xAxis
-			local dummy = buildDummy(folder, center + axis * START_GAP)
-			b = newFighter(nil, "Training post", dummy, dummy.PrimaryPart :: BasePart, 2)
-		else
-			local pb = fighters[i * 2]
-			local rootB = ctx.GetRoot(pb)
-			if rootB and pb.Character then
-				b = newFighter(pb, pb.DisplayName, pb.Character, rootB, 2)
+	-- Bot bodies: Roblox builds each one in its own time, so all are asked for at once.
+	local handles: { [Entrant]: Bot.Handle } = {}
+	local pending = 0
+	for i = 1, duelCount do
+		for side, e in ipairs(pairsOf[i]) do
+			if not e.Player then
+				pending += 1
+				task.spawn(function()
+					local sign = if side == 1 then -1 else 1
+					local at = centers[i] + Vector3.xAxis * (START_GAP * sign) + Vector3.new(0, 3.5, 0)
+					local okSpawn, handle = pcall(Bot.spawn, folder, CFrame.new(at), e.Name, e.Tunic)
+					if okSpawn and handle then
+						handles[e] = handle
+					end
+					pending -= 1
+				end)
 			end
+		end
+	end
+	local giveUp = os.clock() + 15
+	while pending > 0 and os.clock() < giveUp do
+		task.wait(0.1)
+	end
+
+	local function fighterFor(e: Entrant?, side: number): Fighter?
+		if not e then
+			return nil
+		end
+		local player = e.Player
+		if player then
+			local root = ctx.GetRoot(player)
+			if root and player.Character then
+				return newFighter(player, e.Name, player.Character, root, side)
+			end
+			return nil
+		end
+		local handle = handles[e]
+		if not handle then
+			return nil
+		end
+		local f = newFighter(nil, e.Name, handle.model, handle.root, side)
+		f.IsDummy = false
+		f.IsBot = true
+		f.Bot = handle
+		return f
+	end
+
+	local duels: { Duel } = {}
+	local entrantOf: { [Fighter]: Entrant } = {}
+	local walkover: { Entrant } = {} -- their opponent could not be set up: straight through
+	for i = 1, duelCount do
+		local center = centers[i]
+		local def = Weapons.Pool[math.random(1, #Weapons.Pool)]
+		-- ServerStorage attribute DuelsWeapon (a weapon Id, e.g. "Flail") gives every duel that weapon: for testing.
+		local forced = game:GetService("ServerStorage"):GetAttribute("DuelsWeapon")
+		for _, list in ipairs({ Weapons.Pool, Weapons.Shelved }) do
+			for _, d in ipairs(list) do
+				if d.Id == forced then
+					def = d
+				end
+			end
+		end
+		local ea, eb = pairsOf[i][1], pairsOf[i][2]
+		local a = fighterFor(ea, 1)
+		local b = fighterFor(eb, 2)
+		if solo and a then
+			local dummy = buildDummy(folder, center + Vector3.xAxis * START_GAP)
+			b = newFighter(nil, "Training post", dummy, dummy.PrimaryPart :: BasePart, 2)
 		end
 		if a and b then
 			a.Opponent = b
 			b.Opponent = a
+			entrantOf[a] = ea
+			if eb then
+				entrantOf[b] = eb
+			end
 			table.insert(allFighters, a)
 			table.insert(allFighters, b)
 			table.insert(duels, { A = a, B = b, Center = center, Def = def, Winner = nil, Loser = nil, Reason = "" })
-		end
-		if botHandle and not (a and b) then
-			botHandle.stop()
+		else
+			for _, pair in ipairs({ { f = a, e = ea }, { f = b, e = eb } }) do
+				local f, e = pair.f, pair.e
+				if f and e then
+					table.insert(walkover, e)
+					if f.Bot then
+						f.Bot.stop()
+					end
+				end
+			end
 		end
 	end
 
-	if bye then
+	local byePlayer = bye and bye.Player
+	if bye and byePlayer then
 		local y = sandTopAt(BYE_SPOT.X, BYE_SPOT.Z, ctx.FloorY)
-		ctx.Teleport(bye, CFrame.new(BYE_SPOT.X, y + 3.5, BYE_SPOT.Z))
-		ctx.SetStatus(bye.DisplayName .. " gets a bye this round!")
+		ctx.Teleport(byePlayer, CFrame.new(BYE_SPOT.X, y + 3.5, BYE_SPOT.Z))
+		ctx.SetStatus(bye.Name .. " gets a bye this round!")
+	end
+
+	-- For spectators (eliminated players, see the client): who is fighting where.
+	local cards: { [Duel]: Configuration } = {}
+	for _, duel in ipairs(duels) do
+		local card = Instance.new("Configuration")
+		card.Name = "PD_Duel"
+		card:SetAttribute("NameA", duel.A.Name)
+		card:SetAttribute("NameB", duel.B.Name)
+		card:SetAttribute("Done", false)
+		for key, f in pairs({ RootA = duel.A, RootB = duel.B }) do
+			local ref = Instance.new("ObjectValue")
+			ref.Name = key
+			ref.Value = f.Root
+			ref.Parent = card
+		end
+		card.Parent = folder
+		cards[duel] = card
 	end
 
 	local fightAt = workspace:GetServerTimeNow() + 0.3 + COUNTDOWN
@@ -1052,7 +1212,7 @@ local function runRound(
 	local fx = Instance.new("Folder")
 	fx.Name = "Effects"
 	fx.Parent = folder
-	local limit = solo and SOLO_TIME or ROUND_TIME
+	local limit = (solo or practice) and SOLO_TIME or ROUND_TIME
 	local endAt = fightAt + limit
 	local warned = false
 	local conn = RunService.Heartbeat:Connect(function()
@@ -1067,20 +1227,18 @@ local function runRound(
 		end
 	end)
 
-	local hasBot = false
-	for _, duel in ipairs(duels) do
-		if duel.A.IsBot or duel.B.IsBot then
-			hasBot = true
-		end
-	end
-	local label = solo and (hasBot and "Practice: beat the bot gladiator!" or "Practice: knock out the training post!")
-		or string.format("Round %d of %d", roundNo, totalRounds)
+	local label = if solo
+		then "Practice: knock out the training post!"
+		elseif practice then "Practice: beat the bot gladiator!"
+		else string.format("Round %d of %d", roundNo, totalRounds)
 	while true do
 		local now = workspace:GetServerTimeNow()
 		local open = 0
 		for _, duel in ipairs(duels) do
 			if not duel.Winner then
 				open += 1
+			elseif cards[duel]:GetAttribute("Done") ~= true then
+				cards[duel]:SetAttribute("Done", true)
 			end
 		end
 		if open == 0 or now >= endAt then
@@ -1099,23 +1257,32 @@ local function runRound(
 	for _, duel in ipairs(duels) do
 		resolveOnTime(duel)
 	end
-	ctx.SetStatus(string.format("Gladiator Duels: %s is over!", solo and "practice" or ("round " .. roundNo)))
+	ctx.SetStatus(
+		string.format("Gladiator Duels: %s is over!", (solo or practice) and "practice" or ("round " .. roundNo))
+	)
 	task.wait(RESULT_TIME)
 	conn:Disconnect()
 
-	local through: { Player } = {}
+	local through: { Entrant } = {}
 	for _, duel in ipairs(duels) do
 		release(duel.A)
 		release(duel.B)
 		local winner, loser = duel.Winner, duel.Loser
 		if loser and loser.Player then
 			ctx.Eliminate(loser.Player)
+			loser.Player:SetAttribute("PD_Spectate", true) -- watches the rest of the tournament
 		end
-		if winner and winner.Player and ctx.IsAlive(winner.Player) then
-			table.insert(through, winner.Player)
+		local e = winner and entrantOf[winner]
+		if e and (not e.Player or ctx.IsAlive(e.Player)) then
+			table.insert(through, e)
 		end
 	end
-	if bye and ctx.IsAlive(bye) then
+	for _, e in ipairs(walkover) do
+		if not e.Player or ctx.IsAlive(e.Player) then
+			table.insert(through, e)
+		end
+	end
+	if bye and (not bye.Player or ctx.IsAlive(bye.Player)) then
 		table.insert(through, bye)
 	end
 	folder:Destroy()
@@ -1146,32 +1313,71 @@ function GladiatorDuels.Run(ctx: any): { Player }
 
 	local ok, err = pcall(function()
 		Weapons.SetupCollisionGroups()
-		local remaining = ctx.GetAlive()
+		local remaining: { Entrant } = {}
+		for _, p in ipairs(ctx.GetAlive()) do
+			table.insert(remaining, { Player = p, Name = p.DisplayName, Tunic = nil })
+		end
 		if #remaining == 0 then
 			return
 		end
-		local totalRounds = math.max(1, math.ceil(math.log(#remaining, 2) - 1e-9))
-		if #remaining == 1 then
-			winners = runRound(ctx, folder, remote, remaining, 1, 1, allFighters)
-			return
+		-- Bots fill the bracket up to DuelsFill fighters (ServerStorage attribute, default FILL_TO; 0 = no bots).
+		local fill = FILL_TO
+		local fillAttr = game:GetService("ServerStorage"):GetAttribute("DuelsFill")
+		if typeof(fillAttr) == "number" then
+			fill = math.clamp(math.floor(fillAttr), 0, FILL_TO)
 		end
+		if Bot.enabled() then
+			local names = table.clone(BOT_NAMES)
+			shuffle(names)
+			local n = 0
+			while #remaining < math.max(fill, 2) and n < #names do
+				n += 1
+				table.insert(remaining, {
+					Player = nil,
+					Name = names[n],
+					Tunic = Color3.fromHSV(math.random(), 0.65, 0.6),
+				})
+			end
+		end
+		local practice = #remaining <= 2
+		local watchBots = game:GetService("ServerStorage"):GetAttribute("DuelsWatchBots") == true
+		local totalRounds = math.max(1, math.ceil(math.log(#remaining, 2) - 1e-9))
 		local roundNo = 0
-		while #remaining >= 2 do
+		while #remaining >= 2 or roundNo == 0 do
 			roundNo += 1
-			remaining = runRound(ctx, folder, remote, remaining, roundNo, totalRounds, allFighters)
+			remaining = runRound(ctx, folder, remote, remaining, roundNo, totalRounds, allFighters, practice)
+			local humans = 0
+			for _, e in ipairs(remaining) do
+				if e.Player then
+					humans += 1
+				end
+			end
+			-- With every player out, the bots do not fight on (unless DuelsWatchBots is set, for testing).
+			if humans == 0 and not watchBots then
+				break
+			end
 			if #remaining >= 2 then
 				ctx.SetStatus(string.format("Gladiator Duels: %d fighters left. Next round soon...", #remaining))
 				task.wait(BETWEEN_ROUNDS)
 				local alive = {}
-				for _, p in ipairs(remaining) do
-					if ctx.IsAlive(p) and p.Parent then
-						table.insert(alive, p)
+				for _, e in ipairs(remaining) do
+					local p = e.Player
+					if not p or (ctx.IsAlive(p) and p.Parent) then
+						table.insert(alive, e)
 					end
 				end
 				remaining = alive
 			end
 		end
-		winners = remaining
+		if #remaining == 1 and not remaining[1].Player then
+			ctx.SetStatus("Gladiator Duels: " .. remaining[1].Name .. " is the champion!")
+			task.wait(RESULT_TIME)
+		end
+		for _, e in ipairs(remaining) do
+			if e.Player and #remaining == 1 then
+				table.insert(winners, e.Player)
+			end
+		end
 	end)
 	if not ok then
 		warn("Gladiator Duels error: " .. tostring(err))
@@ -1183,6 +1389,7 @@ function GladiatorDuels.Run(ctx: any): { Player }
 	end
 	for _, p in ipairs(Players:GetPlayers()) do
 		clearAttributes(p)
+		p:SetAttribute("PD_Spectate", nil)
 	end
 	task.delay(0.5, function()
 		folder:Destroy()

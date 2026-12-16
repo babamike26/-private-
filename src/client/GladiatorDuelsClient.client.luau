@@ -9,6 +9,9 @@
 --      PC: hold the left mouse button and move the mouse. Right mouse button or F: block.
 --      Phone: drag on the swing pad (right side of the screen). Block button.
 --      Console: hold RT and point the right stick. LT: block.
+--    Moves: thrust (double click / X / Thrust button), side-step dodge (Ctrl / B / Dodge; the side you are
+--    walking to, or back), sprint (hold Shift / L3). Thrust damage is judged on the server.
+--    The weapon collides with the opponent, their weapon, the ground and walls, and deflects off them.
 --    Physics limits how fast the weapon can follow, so fast aim changes become heavy swings.
 -- 2. Muscles: sets the active ragdoll's joint targets (walk cycle, guard arm, leaning into swings).
 -- 3. Facing and camera: the body turns to the opponent; the camera sits behind you, looking at them.
@@ -23,24 +26,55 @@ local UserInputService = game:GetService("UserInputService")
 local ContextActionService = game:GetService("ContextActionService")
 local Debris = game:GetService("Debris")
 
+local DuelPose = require(ReplicatedStorage:WaitForChild("DuelPose"))
+
 local player = Players.LocalPlayer
 
 local MOUSE_SENS = math.rad(0.25) -- aim radians per pixel of mouse movement
 local TOUCH_SENS = math.rad(0.35) -- aim radians per pixel of finger movement
 local STICK_RATE = 14 -- how fast the aim follows the right stick (per second)
 local RETURN_RATE = 2.5 -- how fast the aim settles back to guard when you are not swinging
-local YAW_LIMIT = math.rad(60) -- side to side: swings stay in front of the body
-local AIM_SLEW = math.rad(500) -- fastest the weapon's aim can turn, per second
-local PITCH_MIN, PITCH_MAX = math.rad(-40), math.rad(35) -- up and down: no swinging over the head
-local GUARD_YAW, GUARD_PITCH = math.rad(15), math.rad(-5)
+local YAW_LIMIT = math.rad(100) -- side to side: far enough round for a full cut from either shoulder
+local AIM_SLEW = math.rad(560) -- fastest the weapon's aim can turn, per second
+-- The aim eases towards its goal (a critically damped spring) instead of starting and stopping at full speed:
+-- seconds to cover most of the way while swinging, and while changing stance (to guard, to block).
+local AIM_SMOOTH_SWING, AIM_SMOOTH_STANCE = 0.06, 0.14
+local PITCH_MIN, PITCH_MAX = math.rad(-55), math.rad(95) -- up and down: from a low guard to over the head
+-- Strokes: while the swing button is held, a quick drag is read as a cut in that direction. The weapon first
+-- winds up on the opposite side (drag down and right: up over the left shoulder), then follows the drag through.
+-- A slow drag just moves the tip, as before. Rest the mouse for a moment and drag again for the next cut.
+local STROKE_START = 350 -- pixels per second: a drag at least this fast starts a stroke
+local STROKE_IDLE = 60 -- pixels per second: slower than this counts as resting
+local STROKE_REST = 0.1 -- seconds of rest before the next drag is a new stroke
+local STROKE_WINDUP = 0.22 -- seconds the weapon gets to reach the wind-up before it follows the drag
+local STROKE_GAIN = 2 -- during a stroke the aim moves this many times further per pixel
+local WIND_YAW = math.rad(85) -- wind-up for a sideways drag
+local WIND_HIGH = math.rad(90) -- wind-up for a downward drag: over the head
+local WIND_LOW = math.rad(50) -- wind-up for an upward drag: low, by the hip
+local GUARD_YAW, GUARD_PITCH = math.rad(8), math.rad(12) -- at rest the point is up, towards the opponent's face
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- block: blade held across the body
-local HAND_DISTANCE = 2.1 -- hand distance from the shoulder along the aim (an R15 arm reaches about 2.4)
+local HAND_DISTANCE = DuelPose.HAND_REACH -- the tip rides a sphere this much bigger than the blade is long
 -- The aim is the weapon tip's point on a sphere round the chest: a mouse swipe from left to right moves the
 -- tip along the same arc.
 local TIP_MARKER = true -- show a small dot where the tip is being pulled while swinging
 -- Centre of the swing arc, from the right shoulder: X is the share of the shoulder's sideways offset kept
 -- (0 = the middle of the chest), Y is studs below the shoulder (negative), Z is studs in front (negative).
 local ARC_CENTRE = Vector3.new(0.25, -0.2, -0.8)
+-- Thrust (stab): double click / gamepad X / the Thrust button. The hand and tip pull back, then drive forward along the aim
+-- while the body lunges. Times in seconds; reach in studs along the aim (negative = pulled back).
+local THRUST_WINDUP, THRUST_STAB, THRUST_HOLD, THRUST_RECOVER = 0.12, 0.13, 0.08, 0.25
+local THRUST_BACK, THRUST_REACH = -1.0, 1.3
+local THRUST_LUNGE = 16 -- forward speed (studs/s) added to the body when the stab starts
+local THRUST_YAW_LIMIT = math.rad(20) -- a thrust goes forward: the aim is pulled into this cone
+local THRUST_PITCH_MIN, THRUST_PITCH_MAX = math.rad(-30), math.rad(15)
+local THRUST_LEAN = math.rad(14)
+local DOUBLE_CLICK = 0.3 -- seconds between two left clicks that count as a double click
+-- Sprint: hold Shift / gamepad L3. Walk speed times this (the server still sets the base speed: injuries, slows).
+local SPRINT_MULT = 1.5
+-- Dodge (side-step): Ctrl / gamepad B / the Dodge button. A quick hop to the side you are moving to (A or D),
+-- or straight back when you are not moving sideways.
+local DODGE_SPEED = 30
+local DODGE_COOLDOWN = 0.9
 local CAM_BACK, CAM_UP, CAM_SIDE = 11, 5, 2.5
 local CAM_SMOOTH = 9
 
@@ -58,13 +92,28 @@ type Session = {
 	yaw: number,
 	aimYaw: number, -- the aim the weapon actually follows (yaw/pitch, rate-limited)
 	aimPitch: number,
+	aimYawVel: number, -- how fast the followed aim is turning (rad/s)
+	aimPitchVel: number,
 	pitch: number,
 	swingMouse: boolean,
 	swingPad: boolean,
 	swingTouch: InputObject?,
+	touchDelta: Vector2, -- finger movement since the last frame
+	swingHeld: boolean, -- the swing button was held last frame
+	idle: number, -- seconds the swing drag has been resting
+	windUntil: number, -- os.clock() until which the current stroke is winding up
+	windBuffer: Vector2, -- drag made during the wind-up, applied after it
 	touchLast: Vector3?,
 	stick: Vector2,
 	blocking: boolean,
+	thrustAt: number?, -- os.clock() when the current thrust started
+	lunged: boolean, -- the current thrust's lunge has been applied
+	requests: { [string]: boolean }, -- moves asked for (Thrust, Dodge), handled in update
+	lastClick: number, -- os.clock() of the last left click (a second one soon after is a thrust)
+	sprinting: boolean,
+	baseSpeed: number, -- the walk speed the server last set
+	setSpeed: number?, -- the walk speed this script last set
+	nextDodge: number, -- os.clock() when the next dodge is allowed
 	phase: number,
 	camCF: CFrame?,
 	connections: { RBXScriptConnection },
@@ -72,9 +121,11 @@ type Session = {
 	labels: { [string]: TextLabel },
 	bars: { [string]: Frame },
 	body: { [string]: { [string]: Frame } }, -- body diagrams: Me / Opp -> segment name -> frame
+	pose: DuelPose.Pose?, -- R15 body pose (stance, stepping feet); nil on other rigs
 }
 
 local session: Session? = nil
+local debugMoveAt = 0 -- os.clock() of the last PD_DebugMove (Studio-only test hook)
 
 -- ===== HUD =====
 local function makeLabel(parent: Instance, name: string, pos: UDim2, size: UDim2, textSize: number): TextLabel
@@ -116,11 +167,11 @@ end
 local function controlsHint(): string
 	local last = UserInputService:GetLastInputType()
 	if last == Enum.UserInputType.Touch then
-		return "Drag on the swing pad to swing. Hold Block to block."
+		return "Drag on the swing pad to swing. Thrust stabs, Dodge side-steps. Hold Block to block."
 	elseif string.find(last.Name, "Gamepad") then
-		return "Hold RT and point the right stick to swing. LT blocks."
+		return "Hold RT and point the right stick to swing. X thrusts, B dodges, L3 sprints. LT blocks."
 	end
-	return "Hold left mouse and move the mouse to swing. Right mouse or F blocks."
+	return "Hold left mouse and drag to cut that way. Double click: thrust. Ctrl: dodge. Shift: sprint. Right mouse or F blocks."
 end
 
 -- ===== Body diagram (limb health) =====
@@ -294,6 +345,37 @@ local function buildHud(s: Session)
 				end
 			end)
 		)
+
+		-- Move buttons in a row left of Block. A press is queued in s.requests and started in update.
+		local moves = {
+			{ name = "Thrust", x = -245, color = Color3.fromRGB(176, 124, 58) },
+			{ name = "Dodge", x = -320, color = Color3.fromRGB(70, 130, 90) },
+		}
+		for _, move in ipairs(moves) do
+			local button = Instance.new("TextButton")
+			button.Name = move.name
+			button.AnchorPoint = Vector2.new(1, 1)
+			button.Position = UDim2.new(1, move.x, 1, -40)
+			button.Size = UDim2.fromOffset(70, 70)
+			button.BackgroundColor3 = move.color
+			button.BackgroundTransparency = 0.3
+			button.Text = move.name
+			button.Font = Enum.Font.GothamBold
+			button.TextSize = 14
+			button.TextColor3 = Color3.new(1, 1, 1)
+			button.Parent = gui
+			local buttonRound = Instance.new("UICorner")
+			buttonRound.CornerRadius = UDim.new(1, 0)
+			buttonRound.Parent = button
+			table.insert(
+				s.connections,
+				button.InputBegan:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.Touch then
+						s.requests[move.name] = true
+					end
+				end)
+			)
+		end
 	end
 end
 
@@ -336,11 +418,129 @@ local function aimDir(yaw: number, pitch: number): Vector3
 	return (CFrame.Angles(0, -yaw, 0) * CFrame.Angles(pitch, 0, 0)).LookVector
 end
 
+-- Eases `current` towards `goal` like a critically damped spring: no jump in speed at the start or the end.
+-- `time` is roughly how long most of the way takes; `maxSpeed` caps the rate. Returns the new value and speed.
+local function smoothDamp(
+	current: number,
+	goal: number,
+	velocity: number,
+	time: number,
+	maxSpeed: number,
+	dt: number
+): (number, number)
+	local omega = 2 / math.max(time, 1e-3)
+	local x = omega * dt
+	local decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x)
+	local reach = maxSpeed * time
+	local change = math.clamp(current - goal, -reach, reach)
+	local temp = (velocity + omega * change) * dt
+	local newVelocity = (velocity - omega * temp) * decay
+	local value = current - change + (change + temp) * decay
+	-- never overshoot the goal
+	if (goal - current > 0) == (value > goal) then
+		value = goal
+		newVelocity = 0
+	end
+	return value, newVelocity
+end
+
+-- One frame of swing drag (`d` in pixels, X right, Y down). A quick drag after a rest starts a stroke: the aim
+-- jumps to the wind-up on the opposite side, and the drag made meanwhile is applied once the weapon is there.
+local function drag(s: Session, d: Vector2, sens: number, dt: number)
+	local now = os.clock()
+	if not s.swingHeld then
+		s.swingHeld = true
+		s.idle = STROKE_REST
+		s.windUntil = 0
+	end
+	local speed = d.Magnitude / math.max(dt, 1e-3)
+	if speed < STROKE_IDLE then
+		s.idle += dt
+	elseif s.idle >= STROKE_REST and speed >= STROKE_START then
+		local dir = d.Unit
+		s.idle = 0
+		s.yaw = -dir.X * WIND_YAW
+		s.pitch = GUARD_PITCH * (1 - math.abs(dir.Y)) + dir.Y * (if dir.Y > 0 then WIND_HIGH else WIND_LOW)
+		s.windUntil = now + STROKE_WINDUP
+		s.windBuffer = Vector2.zero
+	elseif speed >= STROKE_START then
+		s.idle = 0
+	end
+	if now < s.windUntil then
+		s.windBuffer += d
+		return
+	end
+	local gain = if s.windUntil > 0 then STROKE_GAIN else 1
+	d = (d + s.windBuffer) * gain
+	s.windBuffer = Vector2.zero
+	if s.idle >= STROKE_REST * 3 then
+		s.windUntil = 0 -- a long rest ends the stroke: back to fine aim
+	end
+	s.yaw += d.X * sens
+	s.pitch -= d.Y * sens
+end
+
 local function setTarget(s: Session, joint: string, rot: CFrame)
 	local t = s.targets[joint]
 	if t then
 		t.att.CFrame = t.c0 * rot
 	end
+end
+
+-- How far the current thrust has moved the hand and tip along the aim (studs), or nil when not thrusting.
+-- Wind-up eases back, the stab drives forward fast, a short hold, then an eased return to the guard.
+local function thrustReach(s: Session): number?
+	local at = s.thrustAt
+	if not at then
+		return nil
+	end
+	local t = os.clock() - at
+	if t < THRUST_WINDUP then
+		return THRUST_BACK * math.sin(t / THRUST_WINDUP * math.pi / 2)
+	end
+	t -= THRUST_WINDUP
+	if t < THRUST_STAB then
+		return THRUST_BACK + (THRUST_REACH - THRUST_BACK) * (t / THRUST_STAB)
+	end
+	t -= THRUST_STAB
+	if t < THRUST_HOLD then
+		return THRUST_REACH
+	end
+	t -= THRUST_HOLD
+	if t < THRUST_RECOVER then
+		return THRUST_REACH * (1 - t / THRUST_RECOVER)
+	end
+	s.thrustAt = nil
+	return nil
+end
+
+local function startThrust(s: Session)
+	if s.thrustAt or s.blocking or s.humanoid.PlatformStand then
+		return
+	end
+	s.thrustAt = os.clock()
+	s.lunged = false
+end
+
+-- Adds a velocity to every loose body part (each ragdoll limb is its own assembly), like a server Shove.
+local function pushBody(s: Session, velocity: Vector3)
+	for _, part in ipairs(s.character:GetDescendants()) do
+		if part:IsA("BasePart") and part.AssemblyRootPart == part and not part.Anchored then
+			part.AssemblyLinearVelocity += velocity
+		end
+	end
+end
+
+-- Side-step: a hop to the side the player is walking towards (relative to facing), or back if not sideways.
+local function dodge(s: Session, basis: CFrame)
+	local now = os.clock()
+	if now < s.nextDodge or s.humanoid.PlatformStand or s.humanoid.FloorMaterial == Enum.Material.Air then
+		return
+	end
+	s.nextDodge = now + DODGE_COOLDOWN
+	local move = basis:VectorToObjectSpace(s.humanoid.MoveDirection)
+	local dir = if math.abs(move.X) > 0.3 then Vector3.new(math.sign(move.X), 0, 0) else Vector3.new(0, 0, 1)
+	pushBody(s, basis:VectorToWorldSpace(dir) * DODGE_SPEED + Vector3.new(0, 6, 0))
 end
 
 local function opponentFocus(): Vector3?
@@ -389,12 +589,20 @@ local function update(s: Session, dt: number)
 		s.swingMouse = false
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
+	-- Studio-only test hook: the workspace attribute PD_DebugStroke (Vector2, screen direction: X right, Y down)
+	-- makes a fast drag that way for half a second, every 1.6 seconds.
+	local debugStroke = if RunService:IsStudio() then workspace:GetAttribute("PD_DebugStroke") else nil
 	if s.swingMouse then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
-		local d = UserInputService:GetMouseDelta()
-		s.yaw += d.X * MOUSE_SENS
-		s.pitch -= d.Y * MOUSE_SENS
+		drag(s, UserInputService:GetMouseDelta(), MOUSE_SENS, dt)
+	elseif s.swingTouch then
+		drag(s, s.touchDelta, TOUCH_SENS, dt)
+	elseif typeof(debugStroke) == "Vector2" and debugStroke.Magnitude > 0 and os.clock() % 1.6 < 0.5 then
+		drag(s, debugStroke.Unit * 1500 * dt, MOUSE_SENS, dt)
+	else
+		s.swingHeld = false
 	end
+	s.touchDelta = Vector2.zero
 	if s.swingPad then
 		local a = 1 - math.exp(-STICK_RATE * dt)
 		s.yaw += (s.stick.X * YAW_LIMIT - s.yaw) * a
@@ -402,10 +610,23 @@ local function update(s: Session, dt: number)
 	end
 	-- Studio-only test hook: a server-set player attribute PD_DebugAim (Vector2, degrees) holds the aim there.
 	local debugAim = if RunService:IsStudio() then player:GetAttribute("PD_DebugAim") else nil
+	-- The workspace attribute PD_DebugSweep (number: sweeps per second) swings the aim in a figure of eight.
+	local debugSweep = if RunService:IsStudio() then workspace:GetAttribute("PD_DebugSweep") else nil
+	if type(debugSweep) == "number" and debugSweep > 0 then
+		local t = os.clock() * debugSweep * math.pi * 2
+		debugAim = Vector2.new(55 * math.sin(t), 35 * math.sin(t * 2))
+	end
 	if typeof(debugAim) == "Vector2" then
 		s.yaw, s.pitch = math.rad(debugAim.X), math.rad(debugAim.Y)
 	end
-	local swinging = s.swingMouse or s.swingPad or s.swingTouch ~= nil or debugAim ~= nil
+	-- Studio-only test hook: the workspace attribute PD_DebugWalk (Vector3 in the facing frame: X right,
+	-- Z back) walks the fighter that way and back again, 1.2 s each, to check the stepping without holding keys.
+	local debugWalk = if RunService:IsStudio() then workspace:GetAttribute("PD_DebugWalk") else nil
+	if typeof(debugWalk) == "Vector3" and debugWalk.Magnitude > 0 then
+		local there = os.clock() % 2.4 < 1.2
+		s.humanoid:Move(basis:VectorToWorldSpace(if there then debugWalk else -debugWalk))
+	end
+	local swinging = s.swingMouse or s.swingPad or s.swingTouch ~= nil or debugAim ~= nil or s.swingHeld
 	if not swinging and not s.blocking then
 		local a = 1 - math.exp(-RETURN_RATE * dt)
 		s.yaw += (GUARD_YAW - s.yaw) * a
@@ -416,28 +637,73 @@ local function update(s: Session, dt: number)
 	s.pitch = math.clamp(s.pitch, PITCH_MIN, PITCH_MAX)
 	local goalYaw, goalPitch = s.yaw, s.pitch
 	if s.blocking then
+		s.thrustAt = nil -- blocking cancels a thrust
 		goalYaw, goalPitch = BLOCK_YAW, BLOCK_PITCH
+	end
+	-- Studio-only test hook: the workspace attribute PD_DebugMove ("Thrust" or "Dodge") does that
+	-- move every 2 seconds.
+	local debugMove = if RunService:IsStudio() then workspace:GetAttribute("PD_DebugMove") else nil
+	if type(debugMove) == "string" and os.clock() - debugMoveAt > 2 then
+		debugMoveAt = os.clock()
+		s.requests[debugMove] = true
+	end
+	-- Moves pressed since the last frame (keys, gamepad buttons and phone buttons all queue here).
+	if s.requests.Thrust then
+		startThrust(s)
+	end
+	if s.requests.Dodge then
+		dodge(s, basis)
+	end
+	table.clear(s.requests)
+	local reach = thrustReach(s)
+	if reach then
+		goalYaw = math.clamp(goalYaw, -THRUST_YAW_LIMIT, THRUST_YAW_LIMIT)
+		goalPitch = math.clamp(goalPitch, THRUST_PITCH_MIN, THRUST_PITCH_MAX)
+		if not s.lunged and os.clock() - (s.thrustAt :: number) >= THRUST_WINDUP then
+			s.lunged = true
+			if not s.humanoid.PlatformStand then
+				pushBody(s, look * THRUST_LUNGE)
+			end
+		end
 	end
 	-- The aim the weapon follows turns at most AIM_SLEW rad/s, so a flick becomes a fast swing the weapon can
 	-- keep up with, instead of a jump that lets the blade's momentum carry it round the head.
-	local step = AIM_SLEW * dt
-	s.aimYaw += math.clamp(goalYaw - s.aimYaw, -step, step)
-	s.aimPitch += math.clamp(goalPitch - s.aimPitch, -step, step)
+	local smooth = if swinging and not s.blocking then AIM_SMOOTH_SWING else AIM_SMOOTH_STANCE
+	s.aimYaw, s.aimYawVel = smoothDamp(s.aimYaw, goalYaw, s.aimYawVel, smooth, AIM_SLEW, dt)
+	s.aimPitch, s.aimPitchVel = smoothDamp(s.aimPitch, goalPitch, s.aimPitchVel, smooth, AIM_SLEW, dt)
+
+	-- Sprint: the server sets the base walk speed (injuries, slows); a change this script did not make is the
+	-- server's, and becomes the new base.
+	local humanoid = s.humanoid
+	if s.setSpeed == nil or math.abs(humanoid.WalkSpeed - s.setSpeed) > 0.01 then
+		s.baseSpeed = humanoid.WalkSpeed
+	end
+	local walkSpeed = s.baseSpeed * (if s.sprinting and not s.blocking then SPRINT_MULT else 1)
+	if humanoid.WalkSpeed ~= walkSpeed then
+		humanoid.WalkSpeed = walkSpeed
+	end
+	s.setSpeed = walkSpeed
 	local yaw, pitch = s.aimYaw, s.aimPitch
 
 	-- Weapon targets
-	-- The shoulder point is fixed relative to the root (measured once at the start). Using the live, swaying
-	-- shoulder would make the target chase the body, and the body chase the target.
-	local shoulderPos = basis:PointToWorldSpace(s.shoulderRest)
+	-- Everything is measured from points fixed to the root (the shoulder was measured once at the start). Using
+	-- the live, swaying body would make the target chase the body, and the body chase the target.
 	if s.weaponTarget then
 		-- The aim picks the tip point on a sphere round the chest (ARC_CENTRE, in front of the body). The hand
-		-- sits on the line from the shoulder to that point and the blade points from the hand to it, so the tip
+		-- sits close to the body, on the line from the belt to that point (DuelPose.handPoint), and the blade
+		-- points from the hand to it, so the tip
 		-- follows the mouse's arc and the sphere's centre keeps it in front of the face, never behind the head.
 		local centre = basis:PointToWorldSpace(
 			Vector3.new(s.shoulderRest.X * ARC_CENTRE.X, s.shoulderRest.Y + ARC_CENTRE.Y, ARC_CENTRE.Z)
 		)
-		local tipPos = centre + basis:VectorToWorldSpace(aimDir(yaw, pitch)) * (HAND_DISTANCE + s.bladeLength)
-		local handPos = shoulderPos + (tipPos - shoulderPos).Unit * HAND_DISTANCE
+		local aimWorld = basis:VectorToWorldSpace(aimDir(yaw, pitch))
+		local tipPos = centre + aimWorld * (HAND_DISTANCE + s.bladeLength)
+		local handPos = DuelPose.handPoint(basis, s.shoulderRest, tipPos, s.bladeLength, pitch)
+		if reach then
+			-- Thrust: hand and tip move together along the aim, so the blade drives in point first.
+			tipPos += aimWorld * reach
+			handPos += aimWorld * reach
+		end
 		local aim = (tipPos - handPos).Unit
 		local up = basis.UpVector
 		if math.abs(aim:Dot(up)) > 0.97 then
@@ -449,7 +715,7 @@ local function update(s: Session, dt: number)
 		local marker = s.marker
 		if marker then
 			marker.Position = tipPos
-			marker.Transparency = swinging and 0.35 or 1
+			marker.Transparency = (swinging or reach ~= nil) and 0.35 or 1
 		end
 	end
 
@@ -462,8 +728,23 @@ local function update(s: Session, dt: number)
 	local swingL = math.sin(s.phase) * stride
 	local kneeL = math.max(0, math.cos(s.phase)) * stride * 1.3
 	local kneeR = math.max(0, -math.cos(s.phase)) * stride * 1.3
-	if s.isR15 then
-		setTarget(s, "Root", CFrame.Angles(-math.rad(8) * moving, 0, 0))
+	local pose = s.pose
+	if pose then
+		-- R15: the shared pose (stance, stepping feet, arm shape, head). See ReplicatedStorage.DuelPose.
+		DuelPose.step(pose, dt, {
+			basis = basis,
+			yaw = yaw,
+			pitch = pitch,
+			blocking = s.blocking,
+			lunge = if reach then math.max(0, reach) / THRUST_REACH else 0,
+			shoveLift = nil,
+			shoveElbow = 0,
+			focus = focus,
+		})
+	elseif s.isR15 then
+		-- R15 rig the shared pose could not use (a joint is missing): the simple walk cycle.
+		local lean = if reach then THRUST_LEAN * math.max(0, reach) / THRUST_REACH else 0
+		setTarget(s, "Root", CFrame.Angles(-math.rad(8) * moving - lean, 0, 0))
 		setTarget(s, "Waist", CFrame.Angles(0, -yaw * 0.3, 0))
 		setTarget(s, "LeftHip", CFrame.Angles(swingL + math.rad(8), 0, 0))
 		setTarget(s, "RightHip", CFrame.Angles(-swingL + math.rad(8), 0, 0))
@@ -471,14 +752,17 @@ local function update(s: Session, dt: number)
 		setTarget(s, "RightKnee", CFrame.Angles(-kneeR - math.rad(12), 0, 0))
 		setTarget(s, "RightElbow", CFrame.Angles(math.rad(25), 0, 0))
 		-- Free left arm: fist up in a guard, swinging against the weapon arm for balance; higher when blocking.
-		local guardLift = s.blocking and math.rad(70) or math.rad(40)
-		setTarget(s, "LeftShoulder", CFrame.Angles(0, yaw * 0.25, 0) * CFrame.Angles(guardLift, 0, 0))
-		setTarget(s, "LeftElbow", CFrame.Angles(math.rad(85), 0, 0))
+		do
+			local guardLift = s.blocking and math.rad(70) or math.rad(40)
+			setTarget(s, "LeftShoulder", CFrame.Angles(0, yaw * 0.25, 0) * CFrame.Angles(guardLift, 0, 0))
+			setTarget(s, "LeftElbow", CFrame.Angles(math.rad(85), 0, 0))
+		end
 	else
 		-- R6: legs only swing (the classic rig has no knees or elbows)
 		setTarget(s, "LeftHip", CFrame.Angles(0, 0, -swingL))
 		setTarget(s, "RightHip", CFrame.Angles(0, 0, -swingL))
-		setTarget(s, "LeftShoulder", CFrame.Angles(0, 0, s.blocking and -math.rad(70) or -math.rad(30)))
+		local r6Lift = if s.blocking then -math.rad(70) else -math.rad(30)
+		setTarget(s, "LeftShoulder", CFrame.Angles(0, 0, r6Lift))
 	end
 
 	-- Camera: behind you, looking past you at the opponent
@@ -490,6 +774,13 @@ local function update(s: Session, dt: number)
 		local right = look:Cross(Vector3.yAxis)
 		local pos = root.Position - look * CAM_BACK + Vector3.new(0, CAM_UP, 0) + right * CAM_SIDE
 		local goal = CFrame.lookAt(pos, myHead:Lerp(target, 0.6))
+		-- Studio-only test hook: the workspace attribute PD_DebugCam (Vector3: right, up, back from your own
+		-- fighter) moves the camera there, looking at the space between the fighters (to check poses side on).
+		local debugCam = if RunService:IsStudio() then workspace:GetAttribute("PD_DebugCam") else nil
+		if typeof(debugCam) == "Vector3" then
+			local from = root.Position + right * debugCam.X + Vector3.new(0, debugCam.Y, 0) - look * debugCam.Z
+			goal = CFrame.lookAt(from, root.Position + look * 2.5)
+		end
 		local current = s.camCF or goal
 		current = current:Lerp(goal, 1 - math.exp(-CAM_SMOOTH * dt))
 		s.camCF = current
@@ -499,16 +790,18 @@ local function update(s: Session, dt: number)
 	-- HUD
 	local hp = player:GetAttribute("PD_HP")
 	local oppHp = player:GetAttribute("PD_OppHP")
+	local maxHpAttr = player:GetAttribute("PD_MaxHP")
+	local maxHp = if typeof(maxHpAttr) == "number" and maxHpAttr > 0 then maxHpAttr else 100
 	if typeof(hp) == "number" then
-		s.bars.Me.Size = UDim2.fromScale(math.clamp(hp / 100, 0, 1), 1)
+		s.bars.Me.Size = UDim2.fromScale(math.clamp(hp / maxHp, 0, 1), 1)
 	end
 	if typeof(oppHp) == "number" then
-		s.bars.Opp.Size = UDim2.fromScale(math.clamp(oppHp / 100, 0, 1), 1)
+		s.bars.Opp.Size = UDim2.fromScale(math.clamp(oppHp / maxHp, 0, 1), 1)
 	end
 	s.labels.OppName.Text = tostring(player:GetAttribute("PD_OppName") or "")
 	if s.body.Me then
-		updateBody(s.body.Me, "PD_J_", hp)
-		updateBody(s.body.Opp, "PD_OJ_", oppHp)
+		updateBody(s.body.Me, "PD_J_", if typeof(hp) == "number" then hp / maxHp * 100 else hp)
+		updateBody(s.body.Opp, "PD_OJ_", if typeof(oppHp) == "number" then oppHp / maxHp * 100 else oppHp)
 	end
 	s.labels.Weapon.Text = tostring(player:GetAttribute("PD_Weapon") or "")
 	local result = player:GetAttribute("PD_Result")
@@ -538,6 +831,12 @@ local function stop()
 	ContextActionService:UnbindAction("PD_Block")
 	ContextActionService:UnbindAction("PD_PadSwing")
 	ContextActionService:UnbindAction("PD_Stick")
+	ContextActionService:UnbindAction("PD_Thrust")
+	ContextActionService:UnbindAction("PD_Sprint")
+	if s.setSpeed and s.humanoid.Parent then
+		s.humanoid.WalkSpeed = s.baseSpeed
+	end
+	ContextActionService:UnbindAction("PD_Dodge")
 	for _, c in ipairs(s.connections) do
 		c:Disconnect()
 	end
@@ -594,13 +893,28 @@ local function start()
 		yaw = GUARD_YAW,
 		aimYaw = GUARD_YAW,
 		aimPitch = GUARD_PITCH,
+		aimYawVel = 0,
+		aimPitchVel = 0,
 		pitch = GUARD_PITCH,
 		swingMouse = false,
 		swingPad = false,
 		swingTouch = nil,
+		touchDelta = Vector2.zero,
+		swingHeld = false,
+		idle = 1,
+		windUntil = 0,
+		windBuffer = Vector2.zero,
 		touchLast = nil,
 		stick = Vector2.zero,
 		blocking = false,
+		thrustAt = nil,
+		lunged = false,
+		requests = {},
+		lastClick = 0,
+		sprinting = false,
+		baseSpeed = humanoid.WalkSpeed,
+		setSpeed = nil,
+		nextDodge = 0,
 		phase = 0,
 		camCF = nil,
 		connections = {},
@@ -608,6 +922,7 @@ local function start()
 		labels = {},
 		bars = {},
 		body = {},
+		pose = nil,
 	}
 
 	-- Joints: Motor6Ds on classic rigs, AnimationConstraints on rigs with the avatar joint upgrade.
@@ -669,6 +984,7 @@ local function start()
 		marker.Parent = workspace.CurrentCamera
 		s.marker = marker
 	end
+	s.pose = DuelPose.new(character)
 	session = s
 	buildHud(s)
 
@@ -678,6 +994,14 @@ local function start()
 		UserInputService.InputBegan:Connect(function(input, processed)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 and not processed then
 				s.swingMouse = true
+				-- A double click is a thrust.
+				local now = os.clock()
+				if now - s.lastClick <= DOUBLE_CLICK then
+					s.requests.Thrust = true
+					s.lastClick = 0
+				else
+					s.lastClick = now
+				end
 			end
 		end)
 	)
@@ -699,8 +1023,7 @@ local function start()
 			if touch == s.swingTouch and s.touchLast then
 				local d = touch.Position - s.touchLast
 				s.touchLast = touch.Position
-				s.yaw += d.X * TOUCH_SENS
-				s.pitch -= d.Y * TOUCH_SENS
+				s.touchDelta += Vector2.new(d.X, d.Y)
 			end
 		end)
 	)
@@ -733,6 +1056,25 @@ local function start()
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, 3000, Enum.KeyCode.Thumbstick2)
+	-- Moves: queued here, started in update (see s.requests).
+	for move, keys in
+		{
+			Thrust = { Enum.KeyCode.ButtonX },
+			Dodge = { Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl, Enum.KeyCode.ButtonB },
+		}
+	do
+		ContextActionService:BindActionAtPriority("PD_" .. move, function(_, inputState)
+			if inputState == Enum.UserInputState.Begin then
+				s.requests[move] = true
+			end
+			return Enum.ContextActionResult.Sink
+		end, false, 3000, table.unpack(keys))
+	end
+
+	ContextActionService:BindActionAtPriority("PD_Sprint", function(_, inputState)
+		s.sprinting = inputState == Enum.UserInputState.Begin
+		return Enum.ContextActionResult.Sink
+	end, false, 3000, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3)
 
 	RunService:BindToRenderStep("GladiatorDuels", Enum.RenderPriority.Camera.Value + 1, function(dt)
 		if session == s then
@@ -750,7 +1092,7 @@ player:GetAttributeChangedSignal("PD_Active"):Connect(function()
 end)
 
 -- ===== Server events (shoves, hit numbers) =====
-local function onEvent(kind: string, a: any, b: any, c: any, d: any)
+local function onEvent(kind: string, a: any, b: any, c: any, d: any, e: any)
 	local s = session
 	if kind == "Shove" and s and typeof(a) == "Vector3" then
 		-- Push every loose body part (each ragdoll limb is its own assembly).
@@ -763,7 +1105,7 @@ local function onEvent(kind: string, a: any, b: any, c: any, d: any)
 		local victim = d == true
 		popText(
 			a,
-			tostring(b) .. (c == "Head" and "!" or ""),
+			(e == true and "Stab " or "") .. tostring(b) .. (c == "Head" and "!" or ""),
 			victim and Color3.fromRGB(255, 80, 60) or Color3.fromRGB(255, 255, 255)
 		)
 	elseif kind == "Parry" and typeof(a) == "Vector3" then
@@ -841,3 +1183,183 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 end)
+
+-- ===== Spectating (out of the tournament) =====
+-- The server marks an eliminated player PD_Spectate and lists every running duel as a "PD_Duel" card in
+-- workspace.Arenas.GladiatorDuels (names, the two root parts, Done). The camera circles one duel; a click, tap,
+-- E / Q or R1 / L1 switches duel, and a finished duel is left for one still going.
+local SPECTATE_DISTANCE, SPECTATE_HEIGHT = 24, 11
+local SPECTATE_TURN = math.rad(12) -- camera orbit speed, per second
+
+local spectating = false
+local spectateIndex = 1
+local spectateAngle = 0
+local spectateGui: ScreenGui? = nil
+local spectateLabel: TextLabel? = nil
+local spectateConn: RBXScriptConnection? = nil
+
+local function duelCards(): { Configuration }
+	local out: { Configuration } = {}
+	local arenas = workspace:FindFirstChild("Arenas")
+	local folder = arenas and arenas:FindFirstChild("GladiatorDuels")
+	if folder then
+		for _, d in ipairs(folder:GetDescendants()) do
+			if d:IsA("Configuration") and d.Name == "PD_Duel" then
+				table.insert(out, d)
+			end
+		end
+	end
+	return out
+end
+
+local function cardRoots(card: Configuration): (BasePart?, BasePart?)
+	local a, b = card:FindFirstChild("RootA"), card:FindFirstChild("RootB")
+	local ra = if a and a:IsA("ObjectValue") then a.Value else nil
+	local rb = if b and b:IsA("ObjectValue") then b.Value else nil
+	return if ra and ra:IsA("BasePart") and ra.Parent then ra else nil,
+		if rb and rb:IsA("BasePart") and rb.Parent then rb else nil
+end
+
+local function spectateStep(dt: number)
+	local camera = workspace.CurrentCamera
+	local label = spectateLabel
+	if not camera or session then
+		return
+	end
+	local cards = duelCards()
+	-- Prefer duels still going; with none, show the last ones until the round folder goes.
+	local live: { Configuration } = {}
+	for _, card in ipairs(cards) do
+		if card:GetAttribute("Done") ~= true then
+			table.insert(live, card)
+		end
+	end
+	local list = if #live > 0 then live else cards
+	spectateAngle += SPECTATE_TURN * dt
+	camera.CameraType = Enum.CameraType.Scriptable
+	if #list == 0 then
+		-- Between rounds: the whole arena from above.
+		local eye = Vector3.new(math.cos(spectateAngle) * 150, 90, math.sin(spectateAngle) * 150)
+		camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(eye, Vector3.new(0, 0, 0)), math.min(1, dt * 3))
+		if label then
+			label.Text = "Spectating. Next round soon..."
+		end
+		return
+	end
+	spectateIndex = (spectateIndex - 1) % #list + 1
+	local card = list[spectateIndex]
+	local ra, rb = cardRoots(card)
+	local focus: Vector3
+	if ra and rb then
+		focus = (ra.Position + rb.Position) / 2
+	elseif ra or rb then
+		focus = ((ra or rb) :: BasePart).Position
+	else
+		spectateIndex += 1
+		return
+	end
+	local eye = focus
+		+ Vector3.new(
+			math.cos(spectateAngle) * SPECTATE_DISTANCE,
+			SPECTATE_HEIGHT,
+			math.sin(spectateAngle) * SPECTATE_DISTANCE
+		)
+	camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(eye, focus + Vector3.new(0, 1, 0)), math.min(1, dt * 6))
+	if label then
+		label.Text = string.format(
+			"Spectating %d of %d: %s vs %s%s\nClick, tap or E / Q to switch",
+			spectateIndex,
+			#list,
+			tostring(card:GetAttribute("NameA")),
+			tostring(card:GetAttribute("NameB")),
+			if card:GetAttribute("Done") == true then " (over)" else ""
+		)
+	end
+end
+
+local function stopSpectating()
+	if not spectating then
+		return
+	end
+	spectating = false
+	RunService:UnbindFromRenderStep("GladiatorDuelsSpectate")
+	ContextActionService:UnbindAction("PD_SpectateNext")
+	ContextActionService:UnbindAction("PD_SpectatePrev")
+	if spectateConn then
+		spectateConn:Disconnect()
+		spectateConn = nil
+	end
+	if spectateGui then
+		spectateGui:Destroy()
+		spectateGui = nil
+		spectateLabel = nil
+	end
+	local camera = workspace.CurrentCamera
+	if camera and not session then
+		camera.CameraType = Enum.CameraType.Custom
+	end
+end
+
+local function startSpectating()
+	if spectating then
+		return
+	end
+	spectating = true
+	spectateIndex = 1
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "GladiatorDuelsSpectate"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	local label = Instance.new("TextLabel")
+	label.AnchorPoint = Vector2.new(0.5, 1)
+	label.Position = UDim2.new(0.5, 0, 1, -30)
+	label.Size = UDim2.fromOffset(520, 56)
+	label.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+	label.BackgroundTransparency = 0.35
+	label.TextColor3 = Color3.fromRGB(255, 255, 255)
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 18
+	label.Text = "Spectating"
+	label.Parent = gui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = label
+	gui.Parent = player:WaitForChild("PlayerGui")
+	spectateGui = gui
+	spectateLabel = label
+
+	spectateConn = UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
+			spectateIndex += 1
+		end
+	end)
+	ContextActionService:BindActionAtPriority("PD_SpectateNext", function(_, inputState)
+		if inputState == Enum.UserInputState.Begin then
+			spectateIndex += 1
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, 3000, Enum.KeyCode.E, Enum.KeyCode.ButtonR1)
+	ContextActionService:BindActionAtPriority("PD_SpectatePrev", function(_, inputState)
+		if inputState == Enum.UserInputState.Begin then
+			spectateIndex -= 1
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, 3000, Enum.KeyCode.Q, Enum.KeyCode.ButtonL1)
+	RunService:BindToRenderStep("GladiatorDuelsSpectate", Enum.RenderPriority.Camera.Value + 2, spectateStep)
+end
+
+local function spectateChanged()
+	if player:GetAttribute("PD_Spectate") == true then
+		startSpectating()
+	else
+		stopSpectating()
+	end
+end
+player:GetAttributeChangedSignal("PD_Spectate"):Connect(spectateChanged)
+spectateChanged()

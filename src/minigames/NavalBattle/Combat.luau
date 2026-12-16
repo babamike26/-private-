@@ -1,27 +1,31 @@
 --!strict
 -- Combat (ModuleScript inside NavalBattle)
--- Phase 2: cannons, cannonball loading and throwing spears. Everything is decided on the server.
+-- Swivel cannons and their cannonballs. Everything is decided on the server.
 --
--- Gunners sit at the port or starboard cannon. NavalCombatClient (StarterPlayerScripts) sends an aim
--- direction when they click; the server checks the seat, the crew and that the cannon is loaded, clamps the
--- aim into the cannon's arc and simulates the cannonball (a server-moved anchored ball, spherecast each frame).
--- Loaders take a ball from the crate (ProximityPrompt), carry it (visible in the hand) and load a cannon at its
--- prompt. A crew with no loaders left lets its gunners load from the seat, but slower.
--- Loaders also carry a Spear tool: click throws it (knockback, no ship damage).
--- A cannonball does CANNON_DAMAGE to another ship and knocks a player hard, usually overboard.
+-- Gunners sit at a cannon. NavalCombatClient (StarterPlayerScripts) sends the direction they aim at a few
+-- times a second; the server turns the cannon toward it at a fixed swivel speed, inside the cannon's arc.
+-- A click fires along the bore as it points on the server at that moment (not where the click was).
+-- After a shot the gunner reloads (Cannon.luau, 10 s): the player's character leaves the seat and is walked
+-- through the drill (muzzle, powder keg, muzzle, shot rack, muzzle), then sits down again at the loaded gun.
+-- A player who walks away from the gun gives it up; the drill still ends by itself.
+-- A cannonball is a server-moved anchored ball (spherecast each frame). It breaks the ship section it hits and
+-- can fly on through the hull (Ship.hitPart), and it knocks a player hard, usually overboard.
 --
 -- RemoteEvent ReplicatedStorage.NavalCombat (made here if missing), client -> server:
---   ("Fire", aim: Vector3)   seated gunner fires the cannon in front of them
---   ("Spear", aim: Vector3)  loader throws the equipped spear
---   ("SelfLoad")             seated gunner starts loading from the seat (only when the crew has no loaders)
--- server -> clients: ("Boom" | "Splash" | "Hit" | "Crack", position: Vector3) for effects only.
--- Player attributes the client reads: NavalRole, NavalShip, NavalGun (side), NavalLoaded, NavalSelfLoad,
--- NavalCarry, NavalReloadEnd (server time). All are removed when the battle ends.
+--   ("Aim", direction: Vector3)   seated gunner: turn my cannon toward this direction
+--   ("Fire")                      seated gunner: fire it
+-- server -> clients, for effects only: (kind: string, position: Vector3, extra: any?)
+--   "Boom" (extra = bore direction), "Splash", "Crack" (extra = the ball's direction), "Hit", and the kinds
+--   init.luau and Kraken.luau send.
+-- Player attributes the client reads: NavalRole, NavalShip, NavalGun (cannon number), NavalLoaded,
+-- NavalReloadEnd (server time). All are removed when the battle ends.
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 
+local Cannon = require(script.Parent.Cannon)
 local Ship = require(script.Parent.Ship)
 
 local Combat = {}
@@ -30,39 +34,37 @@ Combat.REMOTE_NAME = "NavalCombat"
 
 local CANNON_SPEED = 130 -- studs per second at the muzzle
 local CANNON_GRAVITY = 70 -- lighter than real gravity so shots carry across the arena
-local CANNON_RADIUS = 1.2 -- hit radius of a cannonball
-local CANNON_DAMAGE = 15 -- hull points per hit on another ship
+local CANNON_RADIUS = 1.1 -- hit radius of a cannonball
 local CANNON_KNOCK = 80 -- sideways speed given to a player hit by a cannonball
 local CANNON_LIFT = 45 -- upward speed given to a player hit by a cannonball
-local CANNON_COOL = 1.5 -- seconds after a shot before the cannon takes a new ball
-local ARC_YAW = math.rad(55) -- a cannon turns this far left or right of straight out
-local PITCH_MIN = math.rad(-8)
+local ARC_YAW = math.rad(60) -- a cannon swivels this far left or right of straight out
+local PITCH_MIN = math.rad(-10)
 local PITCH_MAX = math.rad(35)
-local SELF_LOAD_TIME = 5 -- seconds for a gunner to load alone
-
-local SPEAR_SPEED = 100
-local SPEAR_GRAVITY = 35
-local SPEAR_RADIUS = 0.8
-local SPEAR_COOLDOWN = 3
-local SPEAR_KNOCK = 60
-local SPEAR_LIFT = 35
+local SWIVEL_RATE = math.rad(75) -- how fast a cannon turns, per second
+local ELEVATE_RATE = math.rad(45)
+local HOLD_LEVEL_UNTIL = 9.2 -- during the reload drill the barrel is held straight and level until this time
+local BOT_AIM_TOLERANCE = math.rad(2.5) -- a bot fires once its cannon points this close to its aim
+local DRILL_REACH = 13 -- a reloading player farther than this from the gun has left it
+local BUSY_ATTRIBUTE = "NavalBusy" -- on a gun seat: a player is reloading this gun (its bot stays aside)
+local MAX_PIERCE = 2 -- sections one ball can break and fly through
+local PIERCE_KEEP = 0.6 -- share of its speed a ball keeps after breaking a section
+local SINK_DEPTH = 7 -- a ball is removed this far under the surface
+local WATER_DRAG = 3 -- how fast a ball slows under water
 
 local KNOCK_TIME = 0.25 -- seconds the knockback push lasts
-local PROJECTILE_LIFE = 5 -- seconds before a projectile that hit nothing is removed
-local MAX_PROJECTILES = 16 -- oldest is removed past this (keeps phones happy)
-local MIN_EVENT_GAP = 0.1 -- seconds between remote events from one player
+local PROJECTILE_LIFE = 6 -- seconds before a projectile that hit nothing is removed
+local MAX_PROJECTILES = 24 -- oldest is removed past this (keeps phones happy)
+local MIN_AIM_GAP = 0.04 -- seconds between aim events from one player
+local MIN_FIRE_GAP = 0.2
 
 local IRON = Color3.fromRGB(40, 40, 45)
-local SPEAR_WOOD = Color3.fromRGB(120, 84, 48)
-local BRONZE = Color3.fromRGB(176, 120, 52)
 
-local ATTRIBUTES =
-	{ "NavalRole", "NavalShip", "NavalGun", "NavalLoaded", "NavalSelfLoad", "NavalCarry", "NavalReloadEnd" }
+local ATTRIBUTES = { "NavalRole", "NavalShip", "NavalGun", "NavalLoaded", "NavalReloadEnd" }
 
 export type CrewInfo = {
 	ship: Ship.Ship,
 	players: { Player },
-	roles: { [Player]: string }, -- "Helmsman" | "Gunner" | "Loader"
+	roles: { [Player]: string }, -- "Helmsman" | "Gunner" | "Marine"
 }
 
 export type Options = {
@@ -71,60 +73,57 @@ export type Options = {
 	folder: Instance,
 	isAlive: (Player) -> boolean,
 	unseat: (Player) -> (),
-	onSunk: (target: number, by: number) -> (),
+	-- something worth a line in the status bar: "sunk", "mast" or "gun" on ship `target`, by crew `by`
+	onEvent: (kind: string, target: number, by: number) -> (),
 	-- crew bots (Bots.luau); all optional
-	botLoaders: ((index: number) -> number)?, -- bot loaders still aboard ship `index`
 	extraExclude: { [number]: Instance }?, -- per crew: things its own projectiles pass through (its bots)
 	onBotHit: ((model: Model, dir: Vector3, push: number, lift: number) -> ())?,
 }
 
 -- what bots can do; mirrors the checks a player goes through
 export type BotApi = {
-	gun: (index: number, gunIndex: number) -> (boolean, boolean), -- loaded, ready for a new ball
+	gun: (index: number, gunIndex: number) -> (boolean, boolean), -- usable, loaded
+	-- turns the cannon toward `aim`; fires (and returns true) once it is loaded and points there
 	fire: (index: number, gunIndex: number, aim: Vector3) -> boolean,
-	load: (index: number, gunIndex: number) -> boolean,
-	spear: (index: number, from: Vector3, aim: Vector3) -> (),
 	isLocked: () -> boolean,
-	loadersLeft: (index: number) -> number, -- player and bot loaders still in the crew
 }
 
 export type Handle = {
 	step: (dt: number, now: number, locked: boolean) -> (),
 	stop: () -> (),
 	bot: BotApi,
+	knockback: (player: Player, dir: Vector3, push: number, lift: number) -> (),
+	fx: (kind: string, pos: Vector3, extra: any?) -> (),
+	crewOf: (player: Player) -> number?,
 }
 
 Combat.CANNON_SPEED = CANNON_SPEED
 Combat.CANNON_GRAVITY = CANNON_GRAVITY
-Combat.SPEAR_SPEED = SPEAR_SPEED
-Combat.SPEAR_GRAVITY = SPEAR_GRAVITY
 Combat.ARC_YAW = ARC_YAW
-Combat.SELF_LOAD_TIME = SELF_LOAD_TIME
-Combat.CANNON_COOL = CANNON_COOL
-Combat.SPEAR_COOLDOWN = SPEAR_COOLDOWN
+Combat.RELOAD_TIME = Cannon.RELOAD_TIME
 
-type Cannon = {
+type Piece = {
 	crewIndex: number,
 	ship: Ship.Ship,
-	seat: Seat,
-	barrel: BasePart,
-	side: number,
+	gun: Cannon.Gun,
 	loaded: boolean,
-	firedAt: number,
-	selfLoadEnd: number?,
-	selfLoader: Player?,
-	prompt: ProximityPrompt?,
+	reloadStart: number?,
+	reloadEnd: number?, -- server time, for the gunner's screen
+	wantYaw: number,
+	wantPitch: number,
+	operator: Player?, -- the player who fired and is now reloading
+	drillStep: number,
+	nextMove: number,
 }
 
 type Projectile = {
 	part: BasePart,
 	pos: Vector3,
 	vel: Vector3,
-	gravity: number,
-	radius: number,
 	born: number,
-	kind: string, -- "ball" | "spear"
 	crewIndex: number,
+	pierced: number,
+	wet: boolean,
 	params: RaycastParams,
 }
 
@@ -151,22 +150,6 @@ local function validAim(v: any): Vector3?
 	return v / m
 end
 
--- keeps an aim direction inside the cannon's arc: ARC_YAW either way of straight out, PITCH_MIN..PITCH_MAX
-local function clampAim(cannon: Cannon, aim: Vector3): Vector3
-	local right = cannon.ship.root.CFrame.RightVector
-	local out = Vector3.new(right.X, 0, right.Z)
-	out = if out.Magnitude > 0.01 then out.Unit * cannon.side else Vector3.xAxis * cannon.side
-	local flat = Vector3.new(aim.X, 0, aim.Z)
-	local yaw = 0
-	if flat.Magnitude > 0.01 then
-		yaw = math.atan2(out:Cross(flat).Y, out:Dot(flat))
-	end
-	yaw = math.clamp(yaw, -ARC_YAW, ARC_YAW)
-	local pitch = math.clamp(math.asin(math.clamp(aim.Y, -1, 1)), PITCH_MIN, PITCH_MAX)
-	local dirFlat = CFrame.fromAxisAngle(Vector3.yAxis, yaw):VectorToWorldSpace(out)
-	return dirFlat * math.cos(pitch) + Vector3.yAxis * math.sin(pitch)
-end
-
 local function getRemote(): RemoteEvent
 	local existing = ReplicatedStorage:FindFirstChild(Combat.REMOTE_NAME)
 	if existing and existing:IsA("RemoteEvent") then
@@ -178,99 +161,36 @@ local function getRemote(): RemoteEvent
 	return remote
 end
 
-local function makeSpear(): Tool
-	local tool = Instance.new("Tool")
-	tool.Name = "Spear"
-	tool.CanBeDropped = false
-	tool.RequiresHandle = true
-	tool.ToolTip = "Click to throw"
-	tool:SetAttribute("NavalSpear", true)
-	local handle = Instance.new("Part")
-	handle.Name = "Handle"
-	handle.Size = Vector3.new(0.3, 0.3, 5)
-	handle.Color = SPEAR_WOOD
-	handle.Material = Enum.Material.Wood
-	handle.CanCollide = false
-	handle.Massless = true
-	handle.Parent = tool
-	local tip = Instance.new("WedgePart")
-	tip.Name = "Tip"
-	tip.Size = Vector3.new(0.3, 0.5, 0.8)
-	tip.Color = BRONZE
-	tip.Material = Enum.Material.Metal
-	tip.CanCollide = false
-	tip.Massless = true
-	tip.CFrame = handle.CFrame * CFrame.new(0, 0, -2.9) * CFrame.Angles(0, math.pi, 0)
-	tip.Parent = tool
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = handle
-	weld.Part1 = tip
-	weld.Parent = tip
-	-- held point-forward over the shoulder
-	tool.Grip = CFrame.new(0, 0, 0.5)
-	return tool
-end
-
 function Combat.start(opts: Options): Handle
 	local remote = getRemote()
 	remote:SetAttribute("CannonSpeed", CANNON_SPEED)
 	remote:SetAttribute("CannonGravity", CANNON_GRAVITY)
-	remote:SetAttribute("SpearSpeed", SPEAR_SPEED)
-	remote:SetAttribute("SpearGravity", SPEAR_GRAVITY)
-	remote:SetAttribute("ArcYaw", math.deg(ARC_YAW))
-	remote:SetAttribute("PitchMin", math.deg(PITCH_MIN))
-	remote:SetAttribute("PitchMax", math.deg(PITCH_MAX))
 	remote:SetAttribute("WaterY", opts.waterY)
+	remote:SetAttribute("MuzzleLength", Cannon.MUZZLE)
 
 	local projectileFolder = Instance.new("Folder")
 	projectileFolder.Name = "Projectiles"
 	projectileFolder.Parent = opts.folder
 
 	local crewOf: { [Player]: number } = {}
-	local roleOf: { [Player]: string } = {}
-	local cannons: { Cannon } = {}
-	local cannonBySeat: { [BasePart]: Cannon } = {}
-	local cannonsByCrew: { [number]: { Cannon } } = {}
-	local carried: { [Player]: BasePart } = {}
-	local spears: { [Player]: Tool } = {}
-	local lastSpear: { [Player]: number } = {}
-	local lastEvent: { [Player]: number } = {}
+	local pieces: { Piece } = {}
+	local pieceBySeat: { [BasePart]: Piece } = {}
+	local piecesByCrew: { [number]: { Piece } } = {}
+	local lastAim: { [Player]: number } = {}
+	local lastFire: { [Player]: number } = {}
 	local projectiles: { Projectile } = {}
 	local connections: { RBXScriptConnection } = {}
 	local locked = true
 	local nextAttr = 0
 
-	local function fx(kind: string, pos: Vector3)
-		remote:FireAllClients(kind, pos)
+	local function fx(kind: string, pos: Vector3, extra: any?)
+		remote:FireAllClients(kind, pos, extra)
 	end
 
 	local function setAttr(player: Player, name: string, value: any)
 		if player:GetAttribute(name) ~= value then
 			player:SetAttribute(name, value)
 		end
-	end
-
-	local function shipOf(player: Player): Ship.Ship?
-		local index = crewOf[player]
-		local crew = index and opts.crews[index]
-		return crew and crew.ship
-	end
-
-	local function equipSpear(player: Player)
-		local tool = spears[player]
-		local humanoid = getHumanoid(player)
-		if tool and humanoid and humanoid.Health > 0 and tool.Parent then
-			humanoid:EquipTool(tool)
-		end
-	end
-
-	local function dropCarried(player: Player)
-		local ball = carried[player]
-		if ball then
-			ball:Destroy()
-			carried[player] = nil
-		end
-		setAttr(player, "NavalCarry", nil)
 	end
 
 	-- ===== projectiles =====
@@ -281,38 +201,43 @@ function Combat.start(opts: Options): Handle
 		end
 	end
 
-	local function launch(kind: string, from: Vector3, dir: Vector3, crewIndex: number, exclude: { Instance })
+	local function launch(from: Vector3, dir: Vector3, crewIndex: number, exclude: { Instance })
 		if #projectiles >= MAX_PROJECTILES then
 			removeProjectile(1)
 		end
-		local part: BasePart
-		if kind == "ball" then
-			local ball = Instance.new("Part")
-			ball.Shape = Enum.PartType.Ball
-			ball.Size = Vector3.one * 1.2
-			ball.Color = IRON
-			ball.Material = Enum.Material.Metal
-			part = ball
-		else
-			local spear = Instance.new("Part")
-			spear.Size = Vector3.new(0.3, 0.3, 5)
-			spear.Color = SPEAR_WOOD
-			spear.Material = Enum.Material.Wood
-			part = spear
-		end
-		part.Name = if kind == "ball" then "Cannonball" else "ThrownSpear"
-		part.Anchored = true
-		part.CanCollide = false
-		part.CanTouch = false
-		part.CanQuery = false
-		part.CastShadow = false
-		part.CFrame = CFrame.lookAt(from, from + dir)
-		part.Parent = projectileFolder
+		local ball = Instance.new("Part")
+		ball.Name = "Cannonball"
+		ball.Shape = Enum.PartType.Ball
+		ball.Size = Vector3.one * 1.2
+		ball.Color = IRON
+		ball.Material = Enum.Material.Metal
+		ball.Anchored = true
+		ball.CanCollide = false
+		ball.CanTouch = false
+		ball.CanQuery = false
+		ball.CastShadow = false
+		ball.CFrame = CFrame.new(from)
+		-- a smoke trail, so shots can be followed by eye
+		local a0 = Instance.new("Attachment")
+		a0.Position = Vector3.new(0, 0.45, 0)
+		a0.Parent = ball
+		local a1 = Instance.new("Attachment")
+		a1.Position = Vector3.new(0, -0.45, 0)
+		a1.Parent = ball
+		local trail = Instance.new("Trail")
+		trail.Attachment0 = a0
+		trail.Attachment1 = a1
+		trail.Lifetime = 0.35
+		trail.Color = ColorSequence.new(Color3.fromRGB(200, 200, 200))
+		trail.Transparency = NumberSequence.new(0.5, 1)
+		trail.Parent = ball
+		ball.Parent = projectileFolder
 
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		local skip = table.clone(exclude)
 		table.insert(skip, projectileFolder)
+		table.insert(skip, opts.crews[crewIndex].ship.debris)
 		local extra = opts.extraExclude and opts.extraExclude[crewIndex]
 		if extra then
 			table.insert(skip, extra)
@@ -320,16 +245,14 @@ function Combat.start(opts: Options): Handle
 		params.FilterDescendantsInstances = skip
 		params.IgnoreWater = true
 
-		local speed = if kind == "ball" then CANNON_SPEED else SPEAR_SPEED
 		table.insert(projectiles, {
-			part = part,
+			part = ball,
 			pos = from,
-			vel = dir * speed,
-			gravity = if kind == "ball" then CANNON_GRAVITY else SPEAR_GRAVITY,
-			radius = if kind == "ball" then CANNON_RADIUS else SPEAR_RADIUS,
+			vel = dir * CANNON_SPEED,
 			born = os.clock(),
-			kind = kind,
 			crewIndex = crewIndex,
+			pierced = 0,
+			wet = false,
 			params = params,
 		})
 	end
@@ -359,165 +282,186 @@ function Combat.start(opts: Options): Handle
 		Debris:AddItem(attachment, KNOCK_TIME)
 	end
 
-	local function onHit(p: Projectile, result: RaycastResult)
+	-- what a hit instance belongs to: a player's character, a crew bot or a ship
+	local function ownerOf(inst: Instance): (string?, any)
+		local node: Instance? = inst
+		while node and node ~= workspace do
+			if node:IsA("Model") then
+				local player = TestBots.playerFromCharacter(node)
+				if player then
+					return "player", player
+				end
+				if type(node:GetAttribute("NavalBotCrew")) == "number" then
+					return "bot", node
+				end
+				local index = node:GetAttribute("NavalShip")
+				if type(index) == "number" then
+					return "ship", index
+				end
+			end
+			node = node.Parent
+		end
+		return nil, nil
+	end
+
+	-- returns true if the ball is spent
+	local function onHit(p: Projectile, result: RaycastResult): boolean
 		local inst = result.Instance
-		local model = inst:FindFirstAncestorWhichIsA("Model")
-		local player = model and TestBots.playerFromCharacter(model)
-		if player then
-			if opts.isAlive(player) and crewOf[player] ~= p.crewIndex then
-				if p.kind == "ball" then
-					knockback(player, p.vel, CANNON_KNOCK, CANNON_LIFT)
-				else
-					knockback(player, p.vel, SPEAR_KNOCK, SPEAR_LIFT)
-				end
+		local kind, who = ownerOf(inst)
+		if kind == "player" then
+			if opts.isAlive(who) and crewOf[who] ~= p.crewIndex then
+				knockback(who, p.vel, CANNON_KNOCK, CANNON_LIFT)
 				fx("Hit", result.Position)
 			end
-			return
-		end
-		local botCrew = model and model:GetAttribute("NavalBotCrew")
-		if model and type(botCrew) == "number" then
-			if botCrew ~= p.crewIndex and opts.onBotHit then
-				if p.kind == "ball" then
-					opts.onBotHit(model, p.vel, CANNON_KNOCK, CANNON_LIFT)
-				else
-					opts.onBotHit(model, p.vel, SPEAR_KNOCK, SPEAR_LIFT)
-				end
+			return true
+		elseif kind == "bot" then
+			local model = who :: Model
+			if model:GetAttribute("NavalBotCrew") ~= p.crewIndex and opts.onBotHit then
+				opts.onBotHit(model, p.vel, CANNON_KNOCK, CANNON_LIFT)
 				fx("Hit", result.Position)
 			end
-			return
-		end
-		local index = model and model:GetAttribute("NavalShip")
-		if type(index) == "number" and index ~= p.crewIndex then
+			return true
+		elseif kind == "ship" then
+			local index = who :: number
 			local crew = opts.crews[index]
-			if crew and p.kind == "ball" then
-				fx("Crack", result.Position)
-				if Ship.damage(crew.ship, CANNON_DAMAGE) then
-					opts.onSunk(index, p.crewIndex)
-				end
-				return
+			fx("Crack", result.Position, if p.vel.Magnitude > 0.01 then p.vel.Unit else nil)
+			if not crew or index == p.crewIndex or not inst:IsA("BasePart") then
+				return true
 			end
+			local outcome = Ship.hitPart(crew.ship, inst, p.vel)
+			if outcome == "sunk" or outcome == "mast" or outcome == "gun" then
+				opts.onEvent(outcome, index, p.crewIndex)
+			end
+			if outcome == "pierce" and p.pierced < MAX_PIERCE then
+				p.pierced += 1
+				p.vel *= PIERCE_KEEP
+				p.pos = result.Position
+				return false
+			end
+			return true
 		end
-		fx(if p.kind == "ball" then "Crack" else "Hit", result.Position)
+		fx("Crack", result.Position)
+		return true
 	end
 
 	local function stepProjectiles(dt: number, now: number)
 		for i = #projectiles, 1, -1 do
 			local p = projectiles[i]
-			local newVel = p.vel - Vector3.new(0, p.gravity * dt, 0)
+			local newVel = p.vel - Vector3.new(0, CANNON_GRAVITY * dt, 0)
+			if p.wet then
+				newVel *= math.max(0, 1 - WATER_DRAG * dt)
+			end
 			local delta = (p.vel + newVel) * 0.5 * dt
-			local result = workspace:Spherecast(p.pos, p.radius, delta, p.params)
+			local result = if delta.Magnitude > 1e-4
+				then workspace:Spherecast(p.pos, CANNON_RADIUS, delta, p.params)
+				else nil
 			if result then
-				onHit(p, result)
-				removeProjectile(i)
+				if onHit(p, result) then
+					removeProjectile(i)
+				end
 			else
 				p.pos += delta
 				p.vel = newVel
-				if p.pos.Y <= opts.waterY then
+				if not p.wet and p.pos.Y <= opts.waterY then
+					-- into the sea: a splash, then it sinks on for a moment (it can still hole a hull below the waterline)
+					p.wet = true
 					fx("Splash", Vector3.new(p.pos.X, opts.waterY, p.pos.Z))
-					removeProjectile(i)
-				elseif now - p.born > PROJECTILE_LIFE then
+				end
+				if p.pos.Y < opts.waterY - SINK_DEPTH or now - p.born > PROJECTILE_LIFE then
 					removeProjectile(i)
 				else
-					p.part.CFrame = CFrame.lookAt(p.pos, p.pos + newVel)
+					p.part.CFrame = CFrame.new(p.pos)
 				end
 			end
 		end
 	end
 
-	-- ===== actions =====
-	local function seatedCannon(player: Player): Cannon?
+	-- ===== cannons =====
+	local function setWant(piece: Piece, dir: Vector3)
+		local yaw, pitch = Cannon.anglesFor(piece.gun, dir)
+		piece.wantYaw = math.clamp(yaw, -ARC_YAW, ARC_YAW)
+		piece.wantPitch = math.clamp(pitch, PITCH_MIN, PITCH_MAX)
+	end
+
+	local function usable(piece: Piece?): boolean
+		return piece ~= nil
+			and not piece.gun.destroyed
+			and not piece.ship.sinking
+			and not piece.ship.sunk
+			and piece.ship.root.Parent ~= nil
+	end
+
+	-- the gun a player is reloading (they are on their feet, so they have no seat to find it by)
+	local drilling: { [Player]: Piece } = {}
+
+	local function endDrill(piece: Piece)
+		local player = piece.operator
+		if not player then
+			return
+		end
+		piece.operator = nil
+		if drilling[player] == piece then
+			drilling[player] = nil
+		end
+		local seat = piece.gun.seat
+		if seat.Parent then
+			seat.Disabled = false
+			seat:SetAttribute(BUSY_ATTRIBUTE, nil)
+		end
+	end
+
+	local function firePiece(piece: Piece, shooter: Player?)
+		local dir, from = Cannon.bore(piece.gun)
+		piece.loaded = false
+		piece.reloadStart = os.clock()
+		piece.reloadEnd = workspace:GetServerTimeNow() + Cannon.RELOAD_TIME
+		Cannon.setLoaded(piece.gun, false)
+		local exclude: { Instance } = { piece.ship.model }
+		local character = shooter and shooter.Character
+		if character then
+			table.insert(exclude, character)
+		end
+		launch(from, dir, piece.crewIndex, exclude)
+		fx("Boom", from, dir)
+		if shooter then
+			-- the gunner gets up and reloads; the seat is kept for them
+			piece.operator = shooter
+			piece.drillStep = 0
+			piece.nextMove = 0
+			drilling[shooter] = piece
+			opts.unseat(shooter)
+			piece.gun.seat.Disabled = true
+			piece.gun.seat:SetAttribute(BUSY_ATTRIBUTE, true)
+		end
+	end
+
+	-- The reloading player's body frame in gun space, or nil if they have left the gun (dead, taken by the
+	-- kraken, overboard, walked off or sat down somewhere else).
+	local function operatorBody(piece: Piece): (CFrame?, Humanoid?)
+		local player = piece.operator
+		if not player or not opts.isAlive(player) then
+			return nil, nil
+		end
+		local humanoid = getHumanoid(player)
+		local root = getRoot(player)
+		if not humanoid or not root or humanoid.SeatPart or root.Anchored then
+			return nil, nil
+		end
+		local body = (piece.ship.root.CFrame * piece.gun.mount):ToObjectSpace(root.CFrame)
+		if body.Position.Magnitude > DRILL_REACH then
+			return nil, nil
+		end
+		return body, humanoid
+	end
+
+	local function seatedPiece(player: Player): Piece?
 		local humanoid = getHumanoid(player)
 		local seat = humanoid and humanoid.SeatPart
-		local cannon = seat and cannonBySeat[seat]
-		if cannon and cannon.crewIndex == crewOf[player] and not cannon.ship.sinking then
-			return cannon
+		local piece = seat and pieceBySeat[seat]
+		if piece and piece.crewIndex == crewOf[player] and usable(piece) then
+			return piece
 		end
 		return nil
-	end
-
-	local function fire(player: Player, aim: Vector3)
-		local cannon = seatedCannon(player)
-		if not cannon or not cannon.loaded then
-			return
-		end
-		local dir = clampAim(cannon, aim)
-		cannon.loaded = false
-		cannon.firedAt = os.clock()
-		local from = cannon.barrel.Position + Vector3.new(dir.X, 0, dir.Z).Unit * 2.2
-		local exclude: { Instance } = { cannon.ship.model }
-		if player.Character then
-			table.insert(exclude, player.Character)
-		end
-		launch("ball", from, dir, cannon.crewIndex, exclude)
-		fx("Boom", from)
-	end
-
-	local function loadersLeft(index: number): number
-		local count = 0
-		local crew = opts.crews[index]
-		for _, player in ipairs(crew.players) do
-			if roleOf[player] == "Loader" and opts.isAlive(player) then
-				count += 1
-			end
-		end
-		if opts.botLoaders then
-			count += opts.botLoaders(index)
-		end
-		return count
-	end
-
-	local function selfLoad(player: Player)
-		local cannon = seatedCannon(player)
-		if
-			not cannon
-			or cannon.loaded
-			or cannon.selfLoadEnd
-			or os.clock() - cannon.firedAt < CANNON_COOL
-			or loadersLeft(cannon.crewIndex) > 0
-		then
-			return
-		end
-		cannon.selfLoadEnd = os.clock() + SELF_LOAD_TIME
-		cannon.selfLoader = player
-		setAttr(player, "NavalReloadEnd", workspace:GetServerTimeNow() + SELF_LOAD_TIME)
-	end
-
-	local function throwSpear(player: Player, aim: Vector3)
-		local character = player.Character
-		local tool = spears[player]
-		local head = character and character:FindFirstChild("Head")
-		if
-			not (tool and character and tool.Parent == character and head and head:IsA("BasePart"))
-			or carried[player]
-			or roleOf[player] ~= "Loader"
-		then
-			return
-		end
-		local now = os.clock()
-		if lastSpear[player] and now - lastSpear[player] < SPEAR_COOLDOWN then
-			return
-		end
-		lastSpear[player] = now
-		local from = head.Position + Vector3.new(0, 1, 0) + aim * 2
-		local ship = shipOf(player)
-		local exclude: { Instance } = { character }
-		if ship then
-			table.insert(exclude, ship.model)
-		end
-		launch("spear", from, aim, crewOf[player], exclude)
-		-- the spear in the hand disappears until it's ready again
-		local handle = tool:FindFirstChild("Handle")
-		local tip = tool:FindFirstChild("Tip")
-		for _, part in ipairs({ handle, tip }) do
-			if part and part:IsA("BasePart") then
-				part.Transparency = 1
-				task.delay(SPEAR_COOLDOWN, function()
-					if part.Parent then
-						part.Transparency = 0
-					end
-				end)
-			end
-		end
 	end
 
 	table.insert(
@@ -527,149 +471,60 @@ function Combat.start(opts: Options): Handle
 				return
 			end
 			local now = os.clock()
-			if lastEvent[player] and now - lastEvent[player] < MIN_EVENT_GAP then
-				return
-			end
-			lastEvent[player] = now
-			if action == "Fire" then
-				local dir = validAim(aim)
-				if dir then
-					fire(player, dir)
+			if action == "Aim" then
+				if lastAim[player] and now - lastAim[player] < MIN_AIM_GAP then
+					return
 				end
-			elseif action == "Spear" then
+				lastAim[player] = now
 				local dir = validAim(aim)
-				if dir then
-					throwSpear(player, dir)
+				local piece = seatedPiece(player)
+				if dir and piece then
+					setWant(piece, dir)
 				end
-			elseif action == "SelfLoad" then
-				selfLoad(player)
+			elseif action == "Fire" then
+				if lastFire[player] and now - lastFire[player] < MIN_FIRE_GAP then
+					return
+				end
+				lastFire[player] = now
+				local piece = seatedPiece(player)
+				if piece and piece.loaded then
+					firePiece(piece, player)
+				end
 			end
 		end)
 	)
 
-	-- ===== crews, prompts and tools =====
+	-- ===== crews =====
 	for index, crew in ipairs(opts.crews) do
 		for _, player in ipairs(crew.players) do
 			crewOf[player] = index
-			local role = crew.roles[player] or "Loader"
-			roleOf[player] = role
-			player:SetAttribute("NavalRole", role)
+			player:SetAttribute("NavalRole", crew.roles[player] or "Marine")
 			player:SetAttribute("NavalShip", index)
-			if role == "Loader" then
-				local tool = makeSpear()
-				local backpack = player:FindFirstChildOfClass("Backpack")
-				tool.Parent = backpack or player.Character
-				spears[player] = tool
-				equipSpear(player)
-			end
 		end
-
 		local ship = crew.ship
-		for i, seat in ipairs(ship.gunSeats) do
-			local cannon: Cannon = {
+		piecesByCrew[index] = {}
+		for _, gun in ipairs(ship.guns) do
+			local piece: Piece = {
 				crewIndex = index,
 				ship = ship,
-				seat = seat,
-				barrel = ship.barrels[i],
-				side = ship.sides[i],
+				gun = gun,
 				loaded = true, -- each cannon starts with a ball in it
-				firedAt = -math.huge,
-				selfLoadEnd = nil,
-				selfLoader = nil,
-				prompt = nil,
+				reloadStart = nil,
+				reloadEnd = nil,
+				wantYaw = 0,
+				wantPitch = 0,
+				operator = nil,
+				drillStep = 0,
+				nextMove = 0,
 			}
-			table.insert(cannons, cannon)
-			cannonBySeat[seat] = cannon
-			cannonsByCrew[index] = cannonsByCrew[index] or {}
-			table.insert(cannonsByCrew[index], cannon)
-
-			local prompt = Instance.new("ProximityPrompt")
-			prompt.Name = "LoadPrompt"
-			prompt.ActionText = "Load cannon"
-			prompt.ObjectText = "Cannon"
-			prompt.HoldDuration = 0.6
-			prompt.MaxActivationDistance = 9
-			prompt.RequiresLineOfSight = false
-			prompt.KeyboardKeyCode = Enum.KeyCode.F
-			prompt:SetAttribute("NavalShip", index)
-			prompt:SetAttribute("NavalFor", "Carry")
-			prompt.Parent = cannon.barrel
-			cannon.prompt = prompt
-			table.insert(
-				connections,
-				prompt.Triggered:Connect(function(player: Player)
-					if
-						locked
-						or crewOf[player] ~= index
-						or not carried[player]
-						or cannon.loaded
-						or ship.sinking
-						or not opts.isAlive(player)
-						or os.clock() - cannon.firedAt < CANNON_COOL
-					then
-						return
-					end
-					dropCarried(player)
-					cannon.loaded = true
-					equipSpear(player)
-				end)
-			)
+			table.insert(pieces, piece)
+			pieceBySeat[gun.seat] = piece
+			table.insert(piecesByCrew[index], piece)
 		end
-
-		local cratePrompt = Instance.new("ProximityPrompt")
-		cratePrompt.Name = "CratePrompt"
-		cratePrompt.ActionText = "Take cannonball"
-		cratePrompt.ObjectText = "Cannonballs"
-		cratePrompt.HoldDuration = 0.3
-		cratePrompt.MaxActivationDistance = 9
-		cratePrompt.RequiresLineOfSight = false
-		cratePrompt.KeyboardKeyCode = Enum.KeyCode.F
-		cratePrompt:SetAttribute("NavalShip", index)
-		cratePrompt:SetAttribute("NavalFor", "Loader")
-		cratePrompt.Parent = ship.crate
-		table.insert(
-			connections,
-			cratePrompt.Triggered:Connect(function(player: Player)
-				if
-					locked
-					or crewOf[player] ~= index
-					or roleOf[player] ~= "Loader"
-					or carried[player]
-					or ship.sinking
-					or not opts.isAlive(player)
-				then
-					return
-				end
-				local character = player.Character
-				local hand = character
-					and (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm"))
-				if not (hand and hand:IsA("BasePart")) then
-					return
-				end
-				local humanoid = getHumanoid(player)
-				if humanoid then
-					humanoid:UnequipTools()
-				end
-				local ball = Instance.new("Part")
-				ball.Name = "CarriedCannonball"
-				ball.Shape = Enum.PartType.Ball
-				ball.Size = Vector3.one * 1.1
-				ball.Color = IRON
-				ball.Material = Enum.Material.Metal
-				ball.CanCollide = false
-				ball.CanTouch = false
-				ball.CanQuery = false
-				ball.Massless = true
-				ball.CFrame = hand.CFrame * CFrame.new(0, -hand.Size.Y / 2 - 0.4, 0)
-				ball.Parent = character
-				local weld = Instance.new("WeldConstraint")
-				weld.Part0 = hand
-				weld.Part1 = ball
-				weld.Parent = ball
-				carried[player] = ball
-				setAttr(player, "NavalCarry", true)
-			end)
-		)
+		-- holes are patched by the ship's own living crew only
+		ship.canPatch = function(player: Player): boolean
+			return not locked and crewOf[player] == index and opts.isAlive(player)
+		end
 	end
 
 	-- ===== per frame =====
@@ -677,45 +532,86 @@ function Combat.start(opts: Options): Handle
 		locked = isLocked
 		stepProjectiles(dt, now)
 
-		for _, cannon in ipairs(cannons) do
-			local prompt = cannon.prompt
-			if prompt and prompt:GetAttribute("NavalLoaded") ~= cannon.loaded then
-				prompt:SetAttribute("NavalLoaded", cannon.loaded) -- the client hides Load on loaded cannons
-			end
-			local finish = cannon.selfLoadEnd
-			if finish then
-				local loader = cannon.selfLoader
-				local humanoid = loader and getHumanoid(loader)
-				if not (humanoid and humanoid.SeatPart == cannon.seat) or cannon.ship.sinking then
-					cannon.selfLoadEnd = nil
-					cannon.selfLoader = nil
-					if loader then
-						setAttr(loader, "NavalReloadEnd", nil)
+		for _, piece in ipairs(pieces) do
+			if usable(piece) then
+				local gun = piece.gun
+				local moved = false
+				local wantYaw, wantPitch = piece.wantYaw, piece.wantPitch
+				local start = piece.reloadStart
+				if start then
+					local t = now - start
+					local body, humanoid = operatorBody(piece)
+					if piece.operator and not body and t > 0.7 then -- (the first moment: still getting up)
+						endDrill(piece) -- they left: the gun finishes by itself and is free for anyone
 					end
-				elseif now >= finish then
-					cannon.loaded = true
-					cannon.selfLoadEnd = nil
-					cannon.selfLoader = nil
-					if loader then
-						setAttr(loader, "NavalReloadEnd", nil)
+					if t >= Cannon.RELOAD_TIME then
+						piece.reloadStart = nil
+						piece.reloadEnd = nil
+						piece.loaded = true
+						Cannon.restPose(gun)
+						Cannon.setLoaded(gun, true)
+						endDrill(piece)
+						-- back to the seat, ready to fire
+						if humanoid and gun.seat.Parent and not gun.seat.Occupant then
+							gun.seat:Sit(humanoid)
+						end
+					else
+						Cannon.reloadPose(gun, t, body)
+						if body and humanoid then
+							local stepIndex, spot = Cannon.drillTarget(t)
+							if stepIndex ~= piece.drillStep and RunService:IsStudio() then
+								print(
+									string.format(
+										"Naval Battle: reload step %d at %.1f s, gunner at (%.1f, %.1f, %.1f) in gun space",
+										stepIndex,
+										t,
+										body.Position.X,
+										body.Position.Y,
+										body.Position.Z
+									)
+								)
+							end
+							-- Walk to the step's place. The deck moves, so the goal (a world point) is renewed a few
+							-- times a second; a goal is dropped once the gunner is there, so they stand still to work.
+							local away = Vector3.new(spot.X - body.Position.X, 0, spot.Z - body.Position.Z).Magnitude
+							if stepIndex ~= piece.drillStep or (away > 1 and now >= piece.nextMove) then
+								piece.drillStep = stepIndex
+								piece.nextMove = now + 0.15
+								local goal = piece.ship.root.CFrame * gun.mount * CFrame.new(spot.X, 3, spot.Z)
+								humanoid:MoveTo(goal.Position)
+							end
+						end
+						if t < HOLD_LEVEL_UNTIL then
+							wantYaw, wantPitch = 0, 0
+						end
 					end
+					moved = true
 				end
+				local dYaw = math.clamp(wantYaw - gun.yaw, -SWIVEL_RATE * dt, SWIVEL_RATE * dt)
+				local dPitch = math.clamp(wantPitch - gun.pitch, -ELEVATE_RATE * dt, ELEVATE_RATE * dt)
+				if dYaw ~= 0 or dPitch ~= 0 then
+					gun.yaw += dYaw
+					gun.pitch += dPitch
+					moved = true
+				end
+				if moved then
+					Cannon.pose(gun)
+				end
+			elseif piece.operator then
+				endDrill(piece) -- the gun is wrecked or the ship is going down
 			end
 		end
 
 		-- what each crew member's screen should show (a few times a second is plenty)
 		if now >= nextAttr then
 			nextAttr = now + 0.2
-			for index, crew in ipairs(opts.crews) do
-				local noLoaders = loadersLeft(index) == 0
+			for _, crew in ipairs(opts.crews) do
 				for _, player in ipairs(crew.players) do
 					if opts.isAlive(player) then
-						local cannon = seatedCannon(player)
-						setAttr(player, "NavalGun", if cannon then cannon.side else nil)
-						setAttr(player, "NavalLoaded", if cannon then cannon.loaded else nil)
-						setAttr(player, "NavalSelfLoad", if cannon then noLoaders else nil)
-					else
-						dropCarried(player)
+						local piece = seatedPiece(player) or drilling[player]
+						setAttr(player, "NavalGun", if piece then piece.gun.index else nil)
+						setAttr(player, "NavalLoaded", if piece then piece.loaded else nil)
+						setAttr(player, "NavalReloadEnd", if piece then piece.reloadEnd else nil)
 					end
 				end
 			end
@@ -731,12 +627,10 @@ function Combat.start(opts: Options): Handle
 			removeProjectile(i)
 		end
 		projectileFolder:Destroy()
+		for _, crew in ipairs(opts.crews) do
+			crew.ship.canPatch = nil
+		end
 		for player in pairs(crewOf) do
-			dropCarried(player)
-			local tool = spears[player]
-			if tool then
-				tool:Destroy()
-			end
 			for _, name in ipairs(ATTRIBUTES) do
 				player:SetAttribute(name, nil)
 			end
@@ -744,63 +638,52 @@ function Combat.start(opts: Options): Handle
 	end
 
 	-- ===== bots (Bots.luau calls these on the server; same rules as players) =====
-	local function botCannon(index: number, gunIndex: number): Cannon?
-		local list = cannonsByCrew[index]
+	local function botPiece(index: number, gunIndex: number): Piece?
+		local list = piecesByCrew[index]
 		return list and list[gunIndex]
 	end
 
 	local bot: BotApi = {
 		gun = function(index: number, gunIndex: number): (boolean, boolean)
-			local cannon = botCannon(index, gunIndex)
-			if not cannon or cannon.ship.sinking then
+			local piece = botPiece(index, gunIndex)
+			if not piece or not usable(piece) then
 				return false, false
 			end
-			return cannon.loaded, not cannon.loaded and os.clock() - cannon.firedAt >= CANNON_COOL
+			return true, piece.loaded
 		end,
 		fire = function(index: number, gunIndex: number, aim: Vector3): boolean
-			local cannon = botCannon(index, gunIndex)
+			local piece = botPiece(index, gunIndex)
 			local dir = validAim(aim)
 			-- a player sitting at this cannon has it, not the bot
-			if locked or not cannon or not dir or not cannon.loaded or cannon.ship.sinking or cannon.seat.Occupant then
+			if locked or not piece or not dir or not usable(piece) or piece.gun.seat.Occupant or piece.operator then
 				return false
 			end
-			local shot = clampAim(cannon, dir)
-			cannon.loaded = false
-			cannon.firedAt = os.clock()
-			local from = cannon.barrel.Position + Vector3.new(shot.X, 0, shot.Z).Unit * 2.2
-			launch("ball", from, shot, index, { cannon.ship.model })
-			fx("Boom", from)
-			return true
-		end,
-		load = function(index: number, gunIndex: number): boolean
-			local cannon = botCannon(index, gunIndex)
+			setWant(piece, dir)
 			if
-				locked
-				or not cannon
-				or cannon.loaded
-				or cannon.ship.sinking
-				or os.clock() - cannon.firedAt < CANNON_COOL
+				piece.loaded
+				and math.abs(piece.gun.yaw - piece.wantYaw) < BOT_AIM_TOLERANCE
+				and math.abs(piece.gun.pitch - piece.wantPitch) < BOT_AIM_TOLERANCE
 			then
-				return false
+				firePiece(piece, nil)
+				return true
 			end
-			cannon.loaded = true
-			return true
-		end,
-		spear = function(index: number, from: Vector3, aim: Vector3)
-			local dir = validAim(aim)
-			local crew = opts.crews[index]
-			if locked or not dir or not crew or crew.ship.sinking then
-				return
-			end
-			launch("spear", from, dir, index, { crew.ship.model })
+			return false
 		end,
 		isLocked = function(): boolean
 			return locked
 		end,
-		loadersLeft = loadersLeft,
 	}
 
-	return { step = step, stop = stop, bot = bot }
+	return {
+		step = step,
+		stop = stop,
+		bot = bot,
+		knockback = knockback,
+		fx = fx,
+		crewOf = function(player: Player): number?
+			return crewOf[player]
+		end,
+	}
 end
 
 return Combat

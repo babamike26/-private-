@@ -1,17 +1,26 @@
 --!strict
 -- NavalBattle (ModuleScript in ServerStorage > MiniGames)
--- Phase 2: the flood, then up to 4 ships with crews of 5 that steer, ram, fire cannons and throw spears.
--- Combat.luau runs the cannons, loading and spears; NavalCombatClient (src/client) is the player side.
+-- Phase 3: the flood, then two large galleys that circle a whirlpool with a kraken in its pit.
 -- Test it with ForceGame = "NavalBattle".
 --
 -- ===== The battle =====
--- Ships: clamp(ceil(players / 5), 2, 4), players split evenly. Roles in order: Helmsman (sits at the helm,
--- W/S speed, A/D steer), Port gunner, Starboard gunner, Loader, Loader.
--- Ramming: a ship that drives into another deals damage by closing speed (more with the bronze ram).
--- At 0 hull points a ship sinks. Players can swim (terrain water) and climb the ladders back aboard,
--- but SWIM_TIME seconds in the water knocks them out.
--- The last crew with players left wins. At the time limit, the crew with the most players left wins (tie: no one).
--- Ship.luau (child module) builds and sails the ships.
+-- Two ships, Corcyra and Corinth, players split evenly; bots crew the empty cannons.
+-- The ships are on rails: they sail the same circle round the whirlpool, always on opposite sides of it, and
+-- fire their starboard guns (three each; there are none to port) at each other across the kraken. Nobody steers
+-- (no helmsman in this version). Crew without a cannon are deckhands: they patch the hull from the lower deck.
+-- Child modules:
+--   Ship.luau       builds and sails a galley; sections break, hull holes leak, a flooded ship sinks.
+--   Cannon.luau     one swivel cannon with its 10 second reload drill (the gunner walks it).
+--   Combat.luau     aiming, firing, cannonballs. NavalCombatClient (src/client) is the player side.
+--   Whirlpool.luau  the funnel in the water, the current and the storm.
+--   Kraken.luau     seizes swimmers who reach the pit and eats them; strikes the ships with an arm.
+--   Bots.luau       crew bots at the cannons.
+-- In the water the current carries a swimmer round and inward. Ladders on the hulls lead back aboard.
+-- Whoever reaches the pit is the kraken's and is out.
+-- The round ends when one crew has nobody left, a short time after a ship has sunk, or at the time limit.
+-- Winner: the crew with players left whose ship is afloat (then most players, then the drier hull).
+-- Studio test switch: ServerStorage attribute NavalTestRole = "Gunner" | "Marine" | "Overboard" changes where
+-- the first player of each crew starts ("Overboard": the first player starts in the water near the whirlpool).
 --
 -- ===== History: the naumachia =====
 -- A naumachia was a staged sea battle put on as a show. Augustus dug a huge basin across the Tiber for one
@@ -49,47 +58,29 @@ local TweenService = game:GetService("TweenService")
 
 local Combat = require(script.Combat)
 local Bots = require(script.Bots)
+local Kraken = require(script.Kraken)
 local Ship = require(script.Ship)
+local Whirlpool = require(script.Whirlpool)
 
 local NavalBattle = {}
 NavalBattle.Name = "Naval Battle"
-NavalBattle.Description = "The Colosseum floods! Crew your ship and sink the other fleets."
+NavalBattle.Description = "The Colosseum floods! Two galleys fight round a whirlpool, and something lives in it."
 
 local TEAMS: { Ship.Team } = {
 	{ name = "Corcyra", color = Color3.fromRGB(45, 110, 220) },
 	{ name = "Corinth", color = Color3.fromRGB(210, 50, 45) },
-	{ name = "Athens", color = Color3.fromRGB(235, 190, 60) },
-	{ name = "Sparta", color = Color3.fromRGB(60, 160, 80) },
 }
-local CREW_SIZE = 5
-local MIN_SHIPS = 2
-local MAX_SHIPS = 4
-local ROLE_NAMES = { "Helmsman", "Port gunner", "Starboard gunner", "Loader", "Loader" }
--- Studio-only test switch: ServerStorage attribute NavalTestRole = "Gunner" or "Loader" gives the first player of
--- every crew that role (so loading and spears can be tested with 1-2 players). Ignored in live servers.
-local function roleSlot(slot: number): number
-	if slot == 1 and RunService:IsStudio() then
-		local test = ServerStorage:GetAttribute("NavalTestRole")
-		if test == "Gunner" then
-			return 2
-		elseif test == "Loader" then
-			return 4
-		end
-	end
-	return slot
-end
-local BATTLE_TIME = 180 -- seconds before the round ends on time
-local START_DELAY = 4 -- seconds after boarding before the helms work
-local WATER_GRACE = 1.5 -- seconds after boarding before the swim timer starts
-local SWIM_TIME = 15 -- seconds a player can stay in the water before being knocked out (resets back aboard)
+local BATTLE_TIME = 240 -- seconds before the round ends on time
+local START_DELAY = 7.5 -- seconds after boarding before the ships move and the cannons work
+local WATER_GRACE = 1.5 -- seconds after boarding before the water counts
 local IN_WATER_MARGIN = 1.5 -- a player whose body centre is below the surface + this counts as in the water
-local SPAWN_RING = 120 -- studs from the arena centre where ships start
-local EDGE_MARGIN = 25 -- ships are pushed back this far inside the water's edge
-local RAM_MIN_SPEED = 5 -- closing speed (studs/s) below which a bump does no damage
-local RAM_DAMAGE = 3 -- damage per stud/s of closing speed when the bronze ram hits
-local BUMP_DAMAGE = 1.5 -- damage per stud/s when any other part of the ship hits
-local RAM_SELF_DAMAGE = 0.4 -- the rammer takes this much per stud/s
-local RAM_COOLDOWN = 1 -- seconds between damage from the same ship pair
+local EDGE_MARGIN = 25 -- ships stay this far inside the water's edge
+local RAIL_RADIUS = 86 -- both ships sail a fixed circle this far from the centre, opposite each other
+local CURRENT_START, CURRENT_END = 0.7, 1.6 -- strength of the current on swimmers, first to last second
+local CURRENT_SHIPLESS = 0.9 -- added for a crew whose ship has sunk (the sea means to have them)
+local SWIM_SPEED = 15 -- studs per second a swimmer makes against the current
+local WET_HOLD = 1.2 -- seconds out of the water before a swimmer counts as out
+local CASTAWAY_TIME = 30 -- seconds the round goes on after a ship has sunk (less if nobody is in the water)
 
 local CHUTE_STEP = 0.2 -- seconds between chute segments lighting up (the water running down the stands)
 local FADE_TIME = 0.5 -- seconds for a water part to fade in or out
@@ -374,7 +365,7 @@ local function animateLevel(
 end
 
 -- ===== the battle =====
-type Crew = { ship: Ship.Ship, team: Ship.Team, players: { Player }, velocity: Vector3 }
+type Crew = { ship: Ship.Ship, team: Ship.Team, players: { Player } }
 
 local function getHumanoid(player: Player): Humanoid?
 	local character = player.Character
@@ -430,9 +421,25 @@ local function aliveIn(ctx: any, crew: Crew): { Player }
 	return list
 end
 
-local function runBattle(ctx: any, center: Vector3, waterY: number, radius: number, swimLimit: number): { Player }
-	-- per-player swim timer, shown only to that player under the status bar
-	local swimTime: { [Player]: number } = {}
+local function afloat(ship: Ship.Ship): boolean
+	return not ship.sinking and not ship.sunk and ship.root.Parent ~= nil
+end
+
+local function wrapAngle(a: number): number
+	return (a + math.pi) % (2 * math.pi) - math.pi
+end
+
+-- Studio only: lines the automated playtest reads back from the log
+local function note(text: string)
+	if RunService:IsStudio() then
+		print("Naval Battle: " .. text)
+	end
+end
+
+type Station = { role: string, seat: BasePart?, gunIndex: number?, spot: CFrame? }
+
+local function runBattle(ctx: any, center: Vector3, waterY: number, radius: number, useTerrain: boolean): { Player }
+	-- a line of text shown only to one player, under the status bar (the swimmer's warning)
 	local swimGuis: { [Player]: ScreenGui } = {}
 	local function setSwimText(player: Player, text: string?)
 		local gui = swimGuis[player]
@@ -455,7 +462,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			label.Name = "Text"
 			label.AnchorPoint = Vector2.new(0.5, 0)
 			label.Position = UDim2.new(0.5, 0, 0, 70)
-			label.Size = UDim2.fromOffset(320, 40)
+			label.Size = UDim2.fromOffset(420, 40)
 			label.BackgroundColor3 = Color3.fromRGB(20, 40, 70)
 			label.BackgroundTransparency = 0.3
 			label.TextColor3 = Color3.fromRGB(255, 220, 90)
@@ -467,7 +474,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			gui = newGui
 		end
 		local label = (gui :: ScreenGui):FindFirstChild("Text")
-		if label and label:IsA("TextLabel") then
+		if label and label:IsA("TextLabel") and label.Text ~= text then
 			label.Text = text
 		end
 	end
@@ -476,6 +483,9 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 	local folder = Instance.new("Folder")
 	folder.Name = "NavalBattle"
 	folder.Parent = arenas or workspace
+	local wreckage = Instance.new("Folder")
+	wreckage.Name = "Wreckage"
+	wreckage.Parent = folder
 
 	local players: { Player } = {}
 	for _, player in ipairs(ctx.GetAlive()) do
@@ -486,50 +496,125 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 		players[i], players[j] = players[j], players[i]
 	end
 
-	-- with crew bots on, all 4 ships always sail (bots fill the empty roles)
 	local useBots = Bots.enabled()
-	local shipCount = if useBots then MAX_SHIPS else math.clamp(math.ceil(#players / CREW_SIZE), MIN_SHIPS, MAX_SHIPS)
 	local limit = radius - EDGE_MARGIN
-	local ring = math.min(SPAWN_RING, limit - 20)
+	local railR = math.min(RAIL_RADIUS, limit - 12)
 	local crews: { Crew } = {}
 	local tags: { BillboardGui } = {}
-	local connections: { RBXScriptConnection } = {}
 	local winners: { Player } = {}
 	local combat: Combat.Handle? = nil
 	local bots: Bots.Handle? = nil
+	local whirlpool: Whirlpool.Handle? = nil
+	local kraken: Kraken.Handle? = nil
+
+	-- the current's hold on each swimmer: a flat push that leaves rising and sinking to the swimmer
+	local vortex: { [Player]: { attachment: Attachment, push: LinearVelocity } } = {}
+	local function freeFromCurrent(player: Player)
+		local v = vortex[player]
+		if v then
+			v.push:Destroy()
+			v.attachment:Destroy()
+			vortex[player] = nil
+		end
+	end
+	local function carry(player: Player, root: BasePart, velocity: Vector3)
+		local v = vortex[player]
+		if not v or not v.push.Parent then
+			freeFromCurrent(player)
+			local attachment = Instance.new("Attachment")
+			attachment.Name = "NavalVortex"
+			attachment.Parent = root
+			local push = Instance.new("LinearVelocity")
+			push.Name = "NavalVortex"
+			push.Attachment0 = attachment
+			push.RelativeTo = Enum.ActuatorRelativeTo.World
+			push.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+			push.PrimaryTangentAxis = Vector3.xAxis
+			push.SecondaryTangentAxis = Vector3.zAxis
+			push.MaxForce = math.max(root.AssemblyMass, 10) * 220
+			push.Parent = root
+			v = { attachment = attachment, push = push }
+			vortex[player] = v
+		end
+		(v :: any).push.PlaneVelocity = Vector2.new(velocity.X, velocity.Z)
+	end
+
+	local function knockOut(player: Player)
+		freeFromCurrent(player)
+		setSwimText(player, nil)
+		unseat(player)
+		ctx.Eliminate(player)
+	end
 
 	local ok, err = pcall(function()
-		-- ships on a ring, bows toward the centre
-		for i = 1, shipCount do
-			local angle = (i - 1) / shipCount * math.pi * 2 + math.pi / 4
-			local pos = center + Vector3.new(math.cos(angle) * ring, 0, math.sin(angle) * ring)
-			local cf = CFrame.lookAt(pos, Vector3.new(center.X, pos.Y, center.Z))
+		-- two galleys on the same circle, on opposite sides of the whirlpool, starboard guns toward each other
+		local theta0 = math.random() * math.pi * 2
+		for i = 1, 2 do
 			local team = TEAMS[i]
-			crews[i] =
-				{ ship = Ship.new(i, team, cf, waterY, folder), team = team, players = {}, velocity = Vector3.zero }
+			local ship = Ship.new(i, team, center, theta0 + (i - 1) * math.pi, railR, waterY, folder, wreckage)
+			-- on rails: the radius is fixed and nobody steers (the wheel is for show)
+			ship.rMin = railR
+			ship.rMax = railR
+			ship.helm.Disabled = true
+			ship.pull = 0
+			crews[i] = { ship = ship, team = team, players = {} }
 		end
 
-		-- players split evenly: 1st to ship 1, 2nd to ship 2, ...
 		for n, player in ipairs(players) do
-			table.insert(crews[(n - 1) % shipCount + 1].players, player)
+			table.insert(crews[(n - 1) % 2 + 1].players, player)
 		end
 
-		-- board: helmsman and gunners sit at their stations, loaders stand on deck
+		-- stations: the cannons that face the enemy (starboard, across the whirlpool), the other cannons, then the
+		-- open deck. There is no helmsman: the ships sail themselves.
+		local testRole = if RunService:IsStudio() then ServerStorage:GetAttribute("NavalTestRole") else nil
+		local stations: { [Player]: Station } = {}
+		local botSlots: { Bots.CrewSlots } = {}
+		for index, crew in ipairs(crews) do
+			local ship = crew.ship
+			local engaged = 1 -- starboard faces the whirlpool and the enemy beyond it
+			local order: { number } = {}
+			for pass = 1, 2 do
+				for g, side in ipairs(ship.sides) do
+					if (side == engaged) == (pass == 1) then
+						table.insert(order, g)
+					end
+				end
+			end
+			local slots: Bots.CrewSlots = { ship = ship, team = crew.team, helm = false, guns = {} }
+			for g in ipairs(ship.guns) do
+				slots.guns[g] = true
+			end
+			for rawSlot, player in ipairs(crew.players) do
+				local slot = rawSlot + 1
+				if rawSlot == 1 and (testRole == "Marine" or testRole == "Overboard") then
+					slot = 100
+				end
+				local station: Station
+				if order[slot - 1] then
+					local g = order[slot - 1]
+					station = { role = "Gunner", seat = ship.gunSeats[g], gunIndex = g }
+					slots.guns[g] = false
+				else
+					local spots = ship.standSpots
+					station = { role = "Deckhand", spot = spots[(rawSlot - 1) % #spots + 1] }
+				end
+				stations[player] = station
+			end
+			botSlots[index] = slots
+		end
+
+		-- board
 		for _, crew in ipairs(crews) do
 			local ship = crew.ship
-			for rawSlot, player in ipairs(crew.players) do
-				local slot = roleSlot(rawSlot)
-				local role = ROLE_NAMES[slot] or "Loader"
-				local seat: BasePart? = if slot == 1
-					then ship.helm
-					elseif slot <= 3 then ship.gunSeats[slot - 1]
-					else nil
+			for _, player in ipairs(crew.players) do
+				local station = stations[player]
+				local seat = station.seat
 				local spot = if seat
 					then seat.CFrame + Vector3.new(0, 3, 0)
-					else ship.root.CFrame * ship.standSpots[(slot - 4) % #ship.standSpots + 1]
+					else ship.root.CFrame * (station.spot or ship.standSpots[1])
 				if getHumanoid(player) then
 					ctx.Teleport(player, spot)
-					local tag = addRoleTag(player, role, crew.team)
+					local tag = addRoleTag(player, station.role, crew.team)
 					if tag then
 						table.insert(tags, tag)
 					end
@@ -548,49 +633,26 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 		end
 
 		local nextStatus = 0
+		local function announce(text: string)
+			ctx.SetStatus(text)
+			nextStatus = os.clock() + 3
+			note(text)
+		end
 
-		-- cannons, loading and spears (Combat.luau)
+		if useBots then
+			bots = Bots.start({ crews = botSlots, folder = folder })
+		end
+		local botHandle = bots
+
 		local infos: { Combat.CrewInfo } = {}
 		for index, crew in ipairs(crews) do
 			local roles: { [Player]: string } = {}
-			for rawSlot, player in ipairs(crew.players) do
-				local slot = roleSlot(rawSlot)
-				roles[player] = if slot == 1 then "Helmsman" elseif slot <= 3 then "Gunner" else "Loader"
+			for _, player in ipairs(crew.players) do
+				roles[player] = stations[player].role
 			end
 			infos[index] = { ship = crew.ship, players = crew.players, roles = roles }
 		end
-
-		-- crew bots in every role no player took
-		if useBots then
-			local slots: { Bots.CrewSlots } = {}
-			for index, crew in ipairs(crews) do
-				local occupied: { [number]: boolean } = {}
-				for rawSlot in ipairs(crew.players) do
-					occupied[roleSlot(rawSlot)] = true
-				end
-				slots[index] = { ship = crew.ship, team = crew.team, occupied = occupied }
-			end
-			bots = Bots.start({
-				crews = slots,
-				center = center,
-				limit = limit,
-				folder = folder,
-				playerTargets = function(): { Bots.Target }
-					local list: { Bots.Target } = {}
-					for index, crew in ipairs(crews) do
-						for _, player in ipairs(crew.players) do
-							local root = ctx.IsAlive(player) and ctx.GetRoot(player)
-							if root then
-								table.insert(list, { root = root, crew = index })
-							end
-						end
-					end
-					return list
-				end,
-			})
-		end
-		local botHandle = bots
-		combat = Combat.start({
+		local fight = Combat.start({
 			crews = infos,
 			waterY = waterY,
 			folder = folder,
@@ -598,67 +660,77 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 				return ctx.IsAlive(player)
 			end,
 			unseat = unseat,
-			onSunk = function(target: number, by: number)
-				ctx.SetStatus(crews[by].team.name .. " sank " .. crews[target].team.name .. " with cannon fire!")
-				nextStatus = os.clock() + 3
+			onEvent = function(kind: string, target: number, by: number)
+				local victim, shooter = crews[target].team.name, crews[by].team.name
+				if kind == "sunk" then
+					announce(shooter .. " holed " .. victim .. " below the waterline. " .. victim .. " is going down!")
+				elseif kind == "mast" then
+					announce(victim .. " has lost a mast!")
+				elseif kind == "gun" then
+					announce(shooter .. " wrecked one of " .. victim .. "'s cannons!")
+				end
 			end,
-			botLoaders = if botHandle then botHandle.loaders else nil,
 			extraExclude = if botHandle then botHandle.folders else nil,
-			onBotHit = if botHandle then botHandle.onHit else nil,
+			-- a cannonball knocks a bot flat for a while; only the kraken puts one overboard
+			onBotHit = if botHandle
+				then function(model: Model, _dir: Vector3, _push: number, _lift: number)
+					botHandle.stun(model)
+				end
+				else nil,
 		})
-		if botHandle and combat then
-			botHandle.attach(combat.bot)
+		combat = fight
+		if botHandle then
+			botHandle.attach(fight.bot)
 		end
 
-		-- ramming: the ship that drives into another deals damage by its own speed toward it
-		local lastHit: { [string]: number } = {}
-		local function onTouch(crew: Crew, myPart: BasePart, other: BasePart)
-			local model = other:FindFirstAncestorWhichIsA("Model")
-			local index = model and model:GetAttribute("NavalShip")
-			if type(index) ~= "number" or index == crew.ship.index then
-				return
-			end
-			local target = crews[index]
-			if not target or crew.ship.sinking or target.ship.sinking then
-				return
-			end
-			local now = os.clock()
-			local key = crew.ship.index .. ">" .. target.ship.index
-			if lastHit[key] and now - lastHit[key] < RAM_COOLDOWN then
-				return
-			end
-			local dir = target.ship.root.Position - crew.ship.root.Position
-			dir = Vector3.new(dir.X, 0, dir.Z)
-			if dir.Magnitude < 0.1 then
-				return
-			end
-			local speedToward = crew.velocity:Dot(dir.Unit)
-			if speedToward < RAM_MIN_SPEED then
-				return
-			end
-			lastHit[key] = now
-			local perSpeed = if myPart.Name == "Ram" or myPart.Name == "Bow" then RAM_DAMAGE else BUMP_DAMAGE
-			if Ship.damage(target.ship, speedToward * perSpeed) then
-				ctx.SetStatus(
-					crew.team.name .. " rammed " .. target.team.name .. ". " .. target.team.name .. " is sinking!"
-				)
-				nextStatus = now + 3
-			end
-			if Ship.damage(crew.ship, speedToward * RAM_SELF_DAMAGE) then
-				ctx.SetStatus(crew.team.name .. " is sinking!")
-				nextStatus = now + 3
-			end
+		local pool = Whirlpool.start(center, waterY, radius, folder, useTerrain, fight.fx)
+		whirlpool = pool
+
+		local ships: { Ship.Ship } = {}
+		for index, crew in ipairs(crews) do
+			ships[index] = crew.ship
 		end
-		for _, crew in ipairs(crews) do
-			for _, part in ipairs(crew.ship.collisionParts) do
-				table.insert(
-					connections,
-					part.Touched:Connect(function(other)
-						onTouch(crew, part, other)
-					end)
-				)
-			end
-		end
+		local beast: Kraken.Handle
+		beast = Kraken.start({
+			center = center,
+			waterY = waterY,
+			folder = folder,
+			ships = ships,
+			fx = fight.fx,
+			isAlive = function(player: Player): boolean
+				return ctx.IsAlive(player)
+			end,
+			getRoot = function(player: Player): BasePart?
+				return ctx.GetRoot(player)
+			end,
+			eliminate = knockOut,
+			knockback = fight.knockback,
+			players = function(): { Player }
+				return ctx.GetAlive()
+			end,
+			onGrab = function(player: Player)
+				freeFromCurrent(player)
+				unseat(player)
+				setSwimText(player, "The kraken has you!")
+				announce("The kraken has seized " .. tostring(player.Name) .. "!")
+			end,
+			onTaken = function(player: Player)
+				setSwimText(player, nil)
+				note("kraken ate " .. tostring(player.Name))
+			end,
+			onStrike = function(shipIndex: number, sunk: boolean)
+				local name = crews[shipIndex].team.name
+				if sunk then
+					announce("The kraken has broken " .. name .. " apart!")
+				else
+					announce("The kraken rises beside " .. name .. "! Clear the deck!")
+				end
+			end,
+			botFolders = if botHandle then botHandle.folders else nil,
+			onBotHit = if botHandle then botHandle.onHit else nil,
+		})
+		kraken = beast
+		beast.emerge(os.clock() + 1) -- the entrance fills the countdown before the ships move
 
 		local crewed = 0
 		for _, crew in ipairs(crews) do
@@ -670,7 +742,39 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 
 		local boardTime = os.clock()
 		local startTime = boardTime + START_DELAY
-		ctx.SetStatus("Man your ships! Helmsman steers, gunners fire, loaders carry cannonballs and throw spears!")
+		local armed = false
+		local endAt: number? = nil
+		local wasWet: { [Player]: boolean } = {}
+		local lastWet: { [Player]: number } = {}
+		ctx.SetStatus("Something stirs in the maelstrom...")
+		note(
+			string.format(
+				"battle start, radius %.0f, orbits %.0f and %.0f, terrain water %s, bots %s",
+				radius,
+				railR,
+				railR,
+				tostring(useTerrain),
+				tostring(useBots)
+			)
+		)
+
+		-- on rails: each ship holds the point opposite the other (a ship that has lost a mast is slower, so the
+		-- other one waits for it)
+		local function autopilot(index: number, _now: number)
+			local ship = crews[index].ship
+			if not afloat(ship) then
+				ship.botThrottle = nil
+				ship.botSteer = nil
+				return
+			end
+			local enemy = crews[3 - index].ship
+			local throttle = 0
+			if afloat(enemy) then
+				throttle = math.clamp(wrapAngle(enemy.theta + math.pi - ship.theta) * ship.r / 12, -1, 1)
+			end
+			ship.botThrottle = throttle
+			ship.botSteer = 0
+		end
 
 		-- Studio only: how long ships, combat and bots take per frame (printed every 10 s)
 		local measure = RunService:IsStudio()
@@ -680,19 +784,102 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			local dt = RunService.Heartbeat:Wait()
 			local now = os.clock()
 			local workStart = os.clock()
+			local locked = now < startTime
+			local progress = math.clamp((now - startTime) / BATTLE_TIME, 0, 1)
 
-			for _, crew in ipairs(crews) do
-				if crew.ship.root.Parent then
-					crew.velocity = crew.ship.root.AssemblyLinearVelocity
+			if not armed and now - boardTime > 1 then
+				armed = true
+				if testRole == "Overboard" and players[1] then
+					-- test hook: the first player starts in the water, in the whirlpool's reach
+					local a = math.random() * math.pi * 2
+					ctx.Teleport(
+						players[1],
+						CFrame.new(center.X + math.cos(a) * 72, waterY + 4, center.Z + math.sin(a) * 72)
+					)
 				end
-				Ship.step(crew.ship, dt, now, center, limit, now < startTime)
 			end
-			if combat then
-				combat.step(dt, now, now < startTime)
+
+			for index, crew in ipairs(crews) do
+				crew.ship.pull = 0
+				autopilot(index, now)
+				Ship.step(crew.ship, dt, now, center, locked)
 			end
+			Ship.separate(crews[1].ship, crews[2].ship)
+			fight.step(dt, now, locked)
 			if botHandle then
 				botHandle.step(now)
 			end
+			beast.step(dt, now, locked)
+			pool.step(now)
+
+			-- the water: the current carries swimmers round and inward; the kraken takes whoever reaches the pit
+			if now - boardTime > WATER_GRACE then
+				for _, crew in ipairs(crews) do
+					local shipless = not afloat(crew.ship)
+					local strength = CURRENT_START
+						+ (CURRENT_END - CURRENT_START) * progress
+						+ (if shipless then CURRENT_SHIPLESS else 0)
+					for _, player in ipairs(crew.players) do
+						local root = ctx.IsAlive(player) and ctx.GetRoot(player)
+						if not root or beast.isHeld(player) then
+							continue
+						end
+						local pos = root.Position
+						-- a swimmer bobs at the surface: once wet, a player stays wet until well clear of the water
+						local wet = pos.Y < waterY + IN_WATER_MARGIN + (if wasWet[player] then 2.5 else 0)
+						if wet then
+							for _, other in ipairs(crews) do
+								if Ship.contains(other.ship, pos) then
+									wet = false
+									break
+								end
+							end
+						end
+						-- a swimmer who pops up for a moment (a jump at the surface, a brush with a hull) is still a swimmer
+						if wet then
+							lastWet[player] = now
+						elseif wasWet[player] and now - (lastWet[player] or 0) < WET_HOLD then
+							continue
+						end
+						if wet ~= (wasWet[player] or false) then
+							wasWet[player] = wet
+							note(tostring(player.Name) .. (if wet then " is in the water" else " is out of the water"))
+						end
+						if not wet then
+							if vortex[player] then
+								freeFromCurrent(player)
+								setSwimText(player, nil)
+							end
+							continue
+						end
+						if not useTerrain then
+							knockOut(player) -- no real water to swim in
+							continue
+						end
+						local flat = Vector3.new(pos.X - center.X, 0, pos.Z - center.Z)
+						if flat.Magnitude < Kraken.GRAB_RADIUS then
+							if beast.grab(player) then
+								continue
+							end
+						end
+						local humanoid = getHumanoid(player)
+						if humanoid and humanoid:GetState() == Enum.HumanoidStateType.Climbing then
+							freeFromCurrent(player) -- on a ladder: the ship has them
+							setSwimText(player, nil)
+							continue
+						end
+						local swim = if humanoid then humanoid.MoveDirection * SWIM_SPEED else Vector3.zero
+						carry(player, root, pool.flow(pos, strength) + swim)
+						setSwimText(
+							player,
+							if flat.Magnitude < Whirlpool.RIM + 15
+								then "The maelstrom has you!"
+								else "The current is dragging you in! Swim for a ladder!"
+						)
+					end
+				end
+			end
+
 			if measure then
 				local took = os.clock() - workStart
 				perfSum += took
@@ -701,61 +888,62 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 				if now >= perfNext then
 					print(
 						string.format(
-							"Naval Battle perf: %d bots, ships+combat+bots %.2f ms avg, %.2f ms max per frame",
+							"Naval Battle perf: %d bots, round loop %.2f ms avg, %.2f ms max per frame; "
+								.. "%s r %.0f water %.0f, %s r %.0f water %.0f",
 							if botHandle then botHandle.count() else 0,
 							perfSum / math.max(perfFrames, 1) * 1000,
-							perfMax * 1000
+							perfMax * 1000,
+							crews[1].team.name,
+							crews[1].ship.r,
+							crews[1].ship.water,
+							crews[2].team.name,
+							crews[2].ship.r,
+							crews[2].ship.water
 						)
 					)
 					perfSum, perfMax, perfFrames, perfNext = 0, 0, 0, now + 10
 				end
 			end
 
-			-- players in the water have swimLimit seconds to get back aboard (the timer resets once they do)
-			if now - boardTime > WATER_GRACE then
-				for _, player in ipairs(ctx.GetAlive()) do
-					local root = ctx.GetRoot(player)
-					if root and root.Position.Y < waterY + IN_WATER_MARGIN then
-						local t = (swimTime[player] or 0) + dt
-						swimTime[player] = t
-						if t >= swimLimit then
-							setSwimText(player, nil)
-							unseat(player)
-							ctx.Eliminate(player)
-						else
-							setSwimText(player, string.format("Swim back aboard! %ds", math.ceil(swimLimit - t)))
-						end
-					elseif swimTime[player] then
-						swimTime[player] = nil
-						setSwimText(player, nil)
-					end
-				end
-			end
-
-			local crewsLeft = 0
+			-- the end
+			local crewsLeft, shipsLeft, castaways = 0, 0, 0
 			for _, crew in ipairs(crews) do
-				if #aliveIn(ctx, crew) > 0 then
+				local alive = #aliveIn(ctx, crew)
+				if alive > 0 then
 					crewsLeft += 1
 				end
+				if afloat(crew.ship) then
+					shipsLeft += 1
+				else
+					castaways += alive
+				end
 			end
-			if lastManStanding and crewsLeft <= 1 then
-				break
-			elseif #ctx.GetAlive() == 0 then
+			if #ctx.GetAlive() == 0 or (lastManStanding and crewsLeft <= 1) then
 				break
 			end
 			if now - startTime >= BATTLE_TIME then
 				break
 			end
+			if shipsLeft <= 1 then
+				-- one ship (or none) is left: the sea gets a little time to take the crew in the water
+				endAt = endAt or now + CASTAWAY_TIME
+				if now >= endAt or (castaways == 0 and now >= endAt - CASTAWAY_TIME + 5) then
+					break
+				end
+			end
 
-			if now >= nextStatus and now >= startTime then
+			if now >= nextStatus and not locked then
 				nextStatus = now + 0.5
 				local parts = {}
 				for index, crew in ipairs(crews) do
-					local hp = if crew.ship.sinking then "sinking" else tostring(math.ceil(crew.ship.hp))
+					local ship = crew.ship
+					local hull = if afloat(ship)
+						then string.format("hull %d%%", math.max(0, math.ceil(Ship.MAX_WATER - ship.water)))
+						else "SUNK"
 					local botCount = if botHandle then botHandle.aliveCount(index) else 0
 					local crewText = tostring(#aliveIn(ctx, crew))
 						.. (if botCount > 0 then "+" .. botCount .. " bots" else "")
-					table.insert(parts, string.format("%s %s (%s)", crew.team.name, hp, crewText))
+					table.insert(parts, string.format("%s %s (%s)", crew.team.name, hull, crewText))
 				end
 				local left = math.max(0, BATTLE_TIME - (now - startTime))
 				table.insert(parts, string.format("%d:%02d", math.floor(left / 60), math.floor(left % 60)))
@@ -763,23 +951,30 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			end
 		end
 
-		-- the crew with the most players left wins; a tie means no winner
+		-- the winner: a crew with someone left, first by a ship still afloat, then by heads, then by the drier hull
 		local best: Crew? = nil
-		local bestCount = 0
+		local bestScore = -1
 		local tie = false
 		for _, crew in ipairs(crews) do
 			local count = #aliveIn(ctx, crew)
-			if count > bestCount then
-				best, bestCount, tie = crew, count, false
-			elseif count == bestCount and count > 0 then
-				tie = true
+			if count > 0 then
+				local score = (if afloat(crew.ship) then 1000 else 0)
+					+ count * 10
+					+ (Ship.MAX_WATER - crew.ship.water) / Ship.MAX_WATER * 9
+				if score > bestScore then
+					best, bestScore, tie = crew, score, false
+				elseif score == bestScore then
+					tie = true
+				end
 			end
 		end
 		if best and not tie then
 			winners = aliveIn(ctx, best)
 			ctx.SetStatus(best.team.name .. " rules the waves!")
+			note(best.team.name .. " wins")
 		else
-			ctx.SetStatus("No fleet won the sea battle!")
+			ctx.SetStatus("The sea took them all!")
+			note("no winner")
 		end
 		task.wait(2)
 	end)
@@ -787,21 +982,21 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 		warn("Naval Battle battle error: " .. tostring(err))
 	end
 
-	-- remove ships before the game loop moves players (seated players would drag a ship along)
-	for _, connection in ipairs(connections) do
-		connection:Disconnect()
-	end
-	if combat then
-		local stopped, stopErr = pcall(combat.stop)
-		if not stopped then
-			warn("Naval Battle combat cleanup error: " .. tostring(stopErr))
+	-- remove everything before the game loop moves players (seated players would drag a ship along)
+	local function close(name: string, fn: (() -> ())?)
+		if fn then
+			local stopped, stopErr = pcall(fn)
+			if not stopped then
+				warn("Naval Battle " .. name .. " cleanup error: " .. tostring(stopErr))
+			end
 		end
 	end
-	if bots then
-		local stopped, stopErr = pcall(bots.stop)
-		if not stopped then
-			warn("Naval Battle bot cleanup error: " .. tostring(stopErr))
-		end
+	close("kraken", kraken and kraken.stop)
+	close("combat", combat and combat.stop)
+	close("bots", bots and bots.stop)
+	close("whirlpool", whirlpool and whirlpool.stop)
+	for player in pairs(table.clone(vortex)) do
+		freeFromCurrent(player)
 	end
 	for _, player in ipairs(players) do
 		unseat(player)
@@ -966,7 +1161,7 @@ function NavalBattle.Run(ctx: any): { Player }
 
 		-- 4. the sea battle
 		-- without terrain water nobody can swim, so falling in is out at once
-		winners = runBattle(ctx, center, level, waterRadius, if useTerrain then SWIM_TIME else 0)
+		winners = runBattle(ctx, center, level, waterRadius, useTerrain)
 	end)
 	if not ok then
 		warn("Naval Battle error: " .. tostring(err))
