@@ -1,11 +1,13 @@
 --!strict
 -- OlympusRoll (ModuleScript in ServerStorage > MiniGames)
 -- Mount Olympus Ball Roll. Everyone watches from the Emperor's Box while the pit doors drop open and Mount
--- Olympus rises out of the lava: a rocky mountain with a temple on the summit and a marble track that spirals
--- down around it, then runs out across the pit onto the sand to a finish gate.
+-- Olympus rises out of the lava: a tall dome of rock in a bank of cloud, with a marble citadel and a gold Zeus
+-- on the summit, temples and a theatre on its ledges, and a road that winds down around it, then runs out over
+-- the clouds onto the sand to a triumphal arch.
 -- Everyone is shrunk and sealed inside a glass ball on the summit. 3, 2, 1, the gate drops and it's a race to
--- the bottom. Roll with the normal move controls (WASD / joystick / thumbstick); Space hops. On the way down
--- there are fallen columns to steer around, Zeus's spinning lightning bars, and gaps in the outer rail. Fall off
+-- the bottom. Roll with the normal move controls (WASD / joystick / thumbstick); Space hops. On the way down:
+-- a colonnade, a roofed temple with columns to weave through, a grand staircase, fallen columns, Zeus's spinning
+-- lightning bars, a broken outer rail and a narrow cliff path with no rail at all. Fall off
 -- the track (or into the lava) and you're put back at your last checkpoint. First ball through the finish gate
 -- wins; if nobody finishes in time, whoever got furthest down wins. Everyone is back to normal size afterwards.
 --
@@ -29,11 +31,11 @@ OlympusRoll.Description =
 -- ===== round =====
 local START_DELAY = 3 -- countdown in the Emperor's Box before the pit opens
 local DOOR_TIME = 2.5 -- seconds for the pit doors to drop open
-local RISE_TIME = 6 -- seconds for the mountain to rise out of the lava
-local RISE_DEPTH = 135 -- the mountain starts this far down (fully under the lava)
+local RISE_TIME = 8 -- seconds for the mountain to rise out of the lava
+local RISE_DEPTH = 235 -- the mountain starts this far down (fully under the lava, Zeus included)
 local COUNTDOWN = 3 -- 3, 2, 1, GO on the summit
-local ROUND_LIMIT = 150 -- seconds of racing before the furthest ball wins
-local FINISH_GRACE = 12 -- after the winner finishes, the others get this long to finish too
+local ROUND_LIMIT = 180 -- seconds of racing before the furthest ball wins
+local FINISH_GRACE = 15 -- after the winner finishes, the others get this long to finish too
 local LAVA_Y = -34 -- a ball below this has fallen into the lava (the lava surface is at -40)
 local OFF_GRACE = 0.8 -- seconds off the track before a ball is put back at its checkpoint
 local PUT_BACK_HOLD = 0.8 -- seconds a put-back ball is held still before it can roll again
@@ -61,37 +63,61 @@ local BALL_COLORS = {
 }
 
 -- ===== the mountain =====
--- The track is a spiral (a helix) around the mountain: it leaves the summit at R_START and winds outward and
--- down TURNS times to R_END at Y_END, at an even slope. Then it runs straight on (along its last direction) over
--- the pit edge onto the sand, to the finish at R_FINISH, about in front of the Emperor's Box.
-local Y_TOP = 70 -- summit (top of the track)
+-- Mount Olympus, after the classic picture: a tall dome of grey-blue rock wrapped in a bank of cloud at its foot,
+-- a marble citadel on the summit (palace, tower and a gold statue of Zeus), and temples, a theatre and stairways
+-- set into ledges up its cliffs. The race track is a road cut into the mountain: it leaves the summit plaza
+-- through a gate and winds TURNS times down and around to the bottom, then runs out over the clouds onto the
+-- sand to a triumphal arch. The road changes along the way (see SECTIONS): a colonnade, a roofed temple with
+-- columns to weave through, a grand staircase, a theatre, Zeus's lightning bars, broken rails, a narrow cliff
+-- path with no rail, and the gate of the base temple.
+local Y_TOP = 112 -- the summit plaza (and the top of the road)
 local Y_END = 2 -- bottom of the spiral and the final straight (the sand top is about 1)
-local DISC_R = 22 -- summit platform radius
-local TRACK_W = 16
-local TRACK_T = 1.5 -- track thickness
+local PLATEAU_R = 40 -- summit plaza radius (the citadel stands on its back half)
+local TRACK_W = 16 -- normal road width (SECTIONS change it)
+local TRACK_T = 1.5 -- road thickness
 local RAIL_H = 4.5 -- rails are taller than half a ball, so a ball can't bounce over them
-local R_START = DISC_R + TRACK_W / 2 -- track centre where it leaves the summit
-local R_END = 98 -- track centre at the bottom of the spiral (the pit wall is at about 109)
+local R_START = PLATEAU_R + 8 -- road centre where it leaves the summit
+local R_END = 96 -- road centre at the bottom of the spiral (the pit wall is at about 109)
 local R_FINISH = 124 -- the finish line, out on the sand
-local TURNS = 2.75
+local TURNS = 3.25
 local SEG_LEN = 4 -- studs between track samples
 local BANK = math.rad(8) -- the spiral is banked: its outer edge is higher
 local FINISH_ANGLE = math.rad(92) -- the finish is roughly in front of the Emperor's Box (+Z)
+local BAND = 3 -- the rock is built in bands this tall ...
+local SECTORS = 32 -- ... of this many wedges round (so ledges can be cut into it for the temples)
+local BASE_Y = -46 -- the bottom of the rock
+local BASE_R = 103 -- the rock's foot (under the clouds) flares out to this
+
+-- the road, top to bottom: from / to (share of the spiral's length), kind, width, steepness (relative)
+local SECTIONS = {
+	{ 0.00, 0.08, "colonnade", 14, 1.3 }, -- along a colonnade below the citadel
+	{ 0.08, 0.15, "temple", 26, 0.45 }, -- through a long roofed temple: weave between its columns
+	{ 0.15, 0.22, "columns", 16, 1.0 }, -- fallen columns
+	{ 0.22, 0.29, "stairs", 16, 3.0 }, -- the grand staircase: bounce down the steps
+	{ 0.29, 0.40, "theatre", 18, 0.9 }, -- past the theatre
+	{ 0.40, 0.60, "lightning", 16, 1.0 }, -- Zeus's spinning lightning bars
+	{ 0.60, 0.72, "gaps", 16, 1.0 }, -- broken outer rail
+	{ 0.72, 0.82, "cliff", 11, 1.1 }, -- narrow cliff path with no outer rail
+	{ 0.82, 1.00, "mixed", 16, 0.9 }, -- columns and bars down to the base temple
+}
 
 -- obstacles: placed between checkpoints (sample 15k + 7), so a put-back ball never lands on one
-local COLUMN_EVERY = { 2, 3, 4, 5, 6, 7, 8 } -- checkpoint gaps that get a fallen column
-local BAR_EVERY = { 10, 12, 14, 16 } -- checkpoint gaps that get a spinning lightning bar
-local RAIL_GAP_EVERY = { 9, 11, 13, 15 } -- checkpoint gaps with a hole in the outer rail
 local BAR_SPIN = 1.7 -- radians per second
 local COLUMN_RADIUS = 1.8
 
-local MARBLE = Color3.fromRGB(236, 232, 222)
-local MARBLE_DARK = Color3.fromRGB(214, 208, 196)
+local MARBLE = Color3.fromRGB(236, 241, 243)
+local MARBLE_DARK = Color3.fromRGB(214, 224, 229)
+local MARBLE_SHADE = Color3.fromRGB(188, 207, 217)
+local ROOF = Color3.fromRGB(146, 176, 194)
 local GOLD = Color3.fromRGB(212, 170, 60)
-local ROCK_LOW = Color3.fromRGB(104, 96, 86)
-local ROCK_HIGH = Color3.fromRGB(176, 170, 160)
+local ROCK_LOW = Color3.fromRGB(92, 94, 102)
+local ROCK_HIGH = Color3.fromRGB(150, 150, 154)
+local ROCK_BLUE = Color3.fromRGB(116, 128, 142)
+local PINE = Color3.fromRGB(38, 66, 46)
+local PINE_LIGHT = Color3.fromRGB(56, 88, 60)
 local LIGHTNING = Color3.fromRGB(120, 220, 255)
 local CLOUD = Color3.fromRGB(250, 250, 255)
+local CLOUD_SHADE = Color3.fromRGB(204, 204, 224)
 
 
 local function part(
@@ -266,9 +292,27 @@ end
 
 
 -- ===== the track path =====
--- Returns the track centreline (top surface) as samples SEG_LEN apart: sample 1 is the middle of the summit,
--- sample 2 is where the track leaves the summit, helixEnd is the bottom of the spiral, the last is the finish.
-type Path = { points: { Vector3 }, helixEnd: number, startAngle: number }
+-- Returns the road's centreline (top surface) as samples SEG_LEN apart: sample 1 is the middle of the summit
+-- plaza, sample 2 is where the road leaves the summit gate, helixEnd is the bottom of the spiral, the last is the
+-- finish. Each sample also has the road's width and its section kind there.
+type Path = {
+	points: { Vector3 },
+	widths: { number },
+	kinds: { string },
+	helixEnd: number,
+	startAngle: number,
+	gateDir: Vector3,
+}
+
+local function sectionAt(s: number): (string, number, number)
+	for _, sec in ipairs(SECTIONS) do
+		if s < sec[2] then
+			return sec[3], sec[4], sec[5]
+		end
+	end
+	local last = SECTIONS[#SECTIONS]
+	return last[3], last[4], last[5]
+end
 
 local function buildPath(): Path
 	local sweep = 2 * math.pi * TURNS
@@ -276,15 +320,16 @@ local function buildPath(): Path
 	local endAngle = FINISH_ANGLE - math.atan2(straight, R_END)
 	local startAngle = endAngle - sweep
 
-	-- fine steps along the spiral, measuring its length
+	-- fine steps along the spiral, measuring its length. The radius grows fast near the top and slowly near the
+	-- bottom, so the mountain is a dome with steep cliffs low down, like the picture.
 	local fine: { Vector3 } = {}
 	local lengths: { number } = {}
 	local total = 0
-	local steps = 4000
+	local steps = 6000
 	for i = 0, steps do
 		local t = i / steps
 		local a = startAngle + sweep * t
-		local r = R_START + (R_END - R_START) * t
+		local r = R_START + (R_END - R_START) * (1 - (1 - t) * (1 - t))
 		local p = Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
 		if i > 0 then
 			total += (p - fine[#fine]).Magnitude
@@ -293,9 +338,26 @@ local function buildPath(): Path
 		table.insert(lengths, total)
 	end
 
-	-- even samples along it, dropping at a steady slope from Y_TOP to Y_END
-	local points: { Vector3 } = { Vector3.new(0, Y_TOP, 0) }
+	-- even samples along it; the drop between samples follows each section's steepness
 	local count = math.floor(total / SEG_LEN)
+	local rawWidths: { number } = {}
+	local kinds: { string } = {}
+	local weights: { number } = {}
+	local sum = 0
+	for s = 0, count do
+		local kind, width, steep = sectionAt(s / count)
+		table.insert(kinds, kind)
+		table.insert(rawWidths, width)
+		if s > 0 then
+			sum += steep
+		end
+		table.insert(weights, sum)
+	end
+
+	local gateDir = Vector3.new(math.cos(startAngle), 0, math.sin(startAngle))
+	local points: { Vector3 } = { gateDir * 16 + Vector3.new(0, Y_TOP, 0) }
+	local widths: { number } = { TRACK_W }
+	local kindList: { string } = { "summit" }
 	local k = 1
 	for s = 0, count do
 		local want = total * s / count
@@ -305,11 +367,20 @@ local function buildPath(): Path
 		local span = lengths[k + 1] - lengths[k]
 		local f = if span > 0 then (want - lengths[k]) / span else 0
 		local p = fine[k]:Lerp(fine[k + 1], f)
-		table.insert(points, Vector3.new(p.X, Y_TOP + (Y_END - Y_TOP) * (want / total), p.Z))
+		table.insert(points, Vector3.new(p.X, Y_TOP + (Y_END - Y_TOP) * (weights[s + 1] / sum), p.Z))
+		-- widths change smoothly over a few samples (so a rail never sticks out into the road)
+		local w, n = 0, 0
+		for d = -3, 3 do
+			local j = math.clamp(s + 1 + d, 1, #rawWidths)
+			w += rawWidths[j]
+			n += 1
+		end
+		table.insert(widths, w / n)
+		table.insert(kindList, kinds[s + 1])
 	end
 	local helixEnd = #points
 
-	-- the final straight: on along the last direction until the finish radius
+	-- the final straight: on along the last direction, through the base temple and over the clouds to the finish
 	local last = points[helixEnd]
 	local before = points[helixEnd - 1]
 	local dir = Vector3.new(last.X - before.X, 0, last.Z - before.Z).Unit
@@ -317,19 +388,32 @@ local function buildPath(): Path
 	while Vector3.new(p.X, 0, p.Z).Magnitude < R_FINISH do
 		p = p + dir * SEG_LEN
 		table.insert(points, Vector3.new(p.X, Y_END, p.Z))
+		table.insert(widths, TRACK_W)
+		table.insert(kindList, "finish")
 	end
-	return { points = points, helixEnd = helixEnd, startAngle = startAngle }
+	return {
+		points = points,
+		widths = widths,
+		kinds = kindList,
+		helixEnd = helixEnd,
+		startAngle = startAngle,
+		gateDir = gateDir,
+	}
 end
 
--- the track's inner edge radius at a height (used to size the mountain under the spiral)
+-- the road's inner edge radius at a height: the rock surface there (the mountain is sized to fit under the road)
 local function innerRadiusAt(path: Path, y: number): number
-	if y >= Y_TOP then
-		return DISC_R
+	if y >= Y_TOP - 1 then
+		return PLATEAU_R
+	end
+	if y < Y_END then
+		local t = math.clamp((Y_END - y) / (Y_END - BASE_Y), 0, 1)
+		return (R_END - TRACK_W / 2) + (BASE_R - (R_END - TRACK_W / 2)) * t
 	end
 	for i = 2, path.helixEnd do
 		local p = path.points[i]
 		if p.Y <= y then
-			return Vector3.new(p.X, 0, p.Z).Magnitude - TRACK_W / 2
+			return math.max(PLATEAU_R - 1, Vector3.new(p.X, 0, p.Z).Magnitude - path.widths[i] / 2)
 		end
 	end
 	return R_END - TRACK_W / 2
@@ -337,6 +421,14 @@ end
 
 local function horizontal(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
+end
+
+local function angleOf(v: Vector3): number
+	return math.atan2(v.Z, v.X)
+end
+
+local function angleDiff(a: number, b: number): number
+	return math.atan2(math.sin(a - b), math.cos(a - b))
 end
 
 -- a vertical cylinder (Roblox cylinders lie along X, so turn it upright)
@@ -358,6 +450,97 @@ local function solid(p: BasePart)
 	p.CanQuery = true
 end
 
+-- a fluted marble column standing on `base` (its foot), with a base and a capital; returns the shaft
+local function column(parent: Instance, base: Vector3, height: number, radius: number, isSolid: boolean, gilded: boolean?): Part
+	local plinth = part(parent, "ColumnBase", Vector3.new(radius * 2.6, 0.8, radius * 2.6), CFrame.new(base + Vector3.new(0, 0.4, 0)), MARBLE_DARK, Enum.Material.Marble)
+	local shaft = cylinder(parent, "Column", radius, height - 1.8, base + Vector3.new(0, 0.8 + (height - 1.8) / 2, 0), MARBLE, Enum.Material.Marble)
+	local cap = part(
+		parent,
+		"Capital",
+		Vector3.new(radius * 2.8, 1, radius * 2.8),
+		CFrame.new(base + Vector3.new(0, height - 0.5, 0)),
+		if gilded then GOLD else MARBLE_DARK,
+		if gilded then Enum.Material.Metal else Enum.Material.Marble
+	)
+	if isSolid then
+		solid(plinth)
+		solid(shaft)
+		solid(cap)
+	end
+	return shaft
+end
+
+-- a classical temple front: steps, a row of columns, the entablature, a pediment and a roof, with the cella
+-- behind. `cf` is the middle of its front edge at floor level, facing out (LookVector = outwards).
+local function temple(parent: Instance, cf: CFrame, width: number, depth: number, height: number, columns: number, gilded: boolean?)
+	local model = Instance.new("Model")
+	model.Name = "Temple"
+	model.Parent = parent
+	local function at(x: number, y: number, z: number): CFrame
+		-- x across, y up, z inwards (behind the front)
+		return cf * CFrame.new(x, y, z)
+	end
+	-- stylobate: three steps (the lowest runs down a little, so the temple never floats over a sloping road)
+	for s = 0, 2 do
+		part(model, "Step", Vector3.new(width + 3 - s * 1.5, 1 + (if s == 0 then 3 else 0), depth + 2 - s * 1.5), at(0, 0.5 + s - (if s == 0 then 1.5 else 0), depth / 2 + s * 0.4), if s % 2 == 0 then MARBLE_DARK else MARBLE, Enum.Material.Marble)
+	end
+	local floorY = 3
+	local colH = math.max(6, height - 7)
+	local colR = math.clamp(width / (columns * 4.2), 0.7, 1.4)
+	-- front columns, and a few down each side
+	for c = 0, columns - 1 do
+		local x = -width / 2 + 1.5 + c * (width - 3) / math.max(1, columns - 1)
+		column(model, at(x, floorY, 1.2).Position, colH, colR, false, gilded)
+	end
+	for _, side in ipairs({ -1, 1 }) do
+		for s = 1, math.max(1, math.floor(depth / 5)) do
+			column(model, at(side * (width / 2 - 1.5), floorY, 1.2 + s * 4.2).Position, colH, colR, false, gilded)
+		end
+	end
+	-- the cella (the shrine inside), set back behind the columns
+	part(model, "Cella", Vector3.new(width - 6, colH, math.max(2, depth - 6)), at(0, floorY + colH / 2, depth / 2 + 2.5), MARBLE_SHADE, Enum.Material.Marble)
+	part(model, "Door", Vector3.new(3, colH * 0.6, 0.3), at(0, floorY + colH * 0.3, depth / 2 + 2.5 - math.max(2, depth - 6) / 2 - 0.1), Color3.fromRGB(60, 52, 40), Enum.Material.Wood)
+	-- entablature, with a gold frieze
+	local top = floorY + colH
+	part(model, "Architrave", Vector3.new(width + 1, 1.4, depth + 1), at(0, top + 0.7, depth / 2 + 0.6), MARBLE, Enum.Material.Marble)
+	part(model, "Frieze", Vector3.new(width + 1.1, 0.5, 0.3), at(0, top + 1.1, 0.05), GOLD, Enum.Material.Metal)
+	part(model, "Cornice", Vector3.new(width + 2, 0.6, depth + 2), at(0, top + 1.7, depth / 2 + 0.6), MARBLE_DARK, Enum.Material.Marble)
+	-- the pediment (two wedges make the triangle) and the roof
+	local pedH = math.min(5, width * 0.18)
+	local roofY = top + 2
+	for _, side in ipairs({ -1, 1 }) do
+		local wedge = Instance.new("WedgePart")
+		wedge.Name = "PedimentWedge"
+		wedge.Anchored = true
+		wedge.CanCollide = false
+		wedge.CanTouch = false
+		wedge.CanQuery = false
+		wedge.Size = Vector3.new(depth + 1.6, pedH, width / 2 + 0.6)
+		wedge.CFrame = at(side * (width / 4 + 0.15), roofY + pedH / 2, depth / 2 + 0.6) * CFrame.Angles(0, side * -math.pi / 2, 0)
+		wedge.Color = ROOF
+		wedge.Material = Enum.Material.Slate
+		wedge.Parent = model
+	end
+	-- gold acroteria on the gable and the corners
+	part(model, "Acroterion", Vector3.new(1, 1.6, 1), at(0, roofY + pedH + 0.8, 0.2), GOLD, Enum.Material.Metal)
+	for _, side in ipairs({ -1, 1 }) do
+		part(model, "Acroterion", Vector3.new(0.8, 1.2, 0.8), at(side * (width / 2 + 0.4), roofY + 0.6, 0.2), GOLD, Enum.Material.Metal)
+	end
+	return model
+end
+
+-- a Mediterranean cypress: a thin trunk and three stacked dark cones (cylinders and balls)
+local function cypress(parent: Instance, base: Vector3, height: number)
+	local r = height * 0.13
+	cylinder(parent, "Trunk", r * 0.3, height * 0.25, base + Vector3.new(0, height * 0.12, 0), Color3.fromRGB(70, 52, 38), Enum.Material.Wood)
+	for k = 0, 2 do
+		local f = 1 - k * 0.28
+		local y = height * (0.32 + k * 0.22)
+		local leaf = part(parent, "Pine", Vector3.new(r * 2 * f, height * 0.42, r * 2 * f), CFrame.new(base + Vector3.new(0, y, 0)), if k % 2 == 0 then PINE else PINE_LIGHT, Enum.Material.Grass, Enum.PartType.Ball)
+		leaf.CastShadow = true
+	end
+end
+
 type Bar = { part: BasePart, post: BasePart, center: Vector3, phase: number }
 type Mountain = {
 	model: Model,
@@ -366,6 +549,27 @@ type Mountain = {
 	gate: { BasePart },
 	spots: { Vector3 },
 }
+type Notch = { angle: number, half: number, y0: number, y1: number, inner: number }
+type Loop = { index: number, y: number, r: number, w: number, kind: string }
+type Site = { angle: number, lower: Loop, gap: number, kind: string, halfW: number, depth: number }
+
+-- the road loops that pass a given angle around the mountain, top first
+local function loopsAt(path: Path, angle: number): { Loop }
+	local found: { Loop } = {}
+	local lastIndex = -10
+	for i = 2, path.helixEnd do
+		local p = path.points[i]
+		local r = horizontal(p).Magnitude
+		local d = math.abs(angleDiff(angleOf(p), angle))
+		if d < (SEG_LEN * 0.6) / r then
+			if i - lastIndex > 3 then
+				table.insert(found, { index = i, y = p.Y, r = r, w = path.widths[i], kind = path.kinds[i] })
+			end
+			lastIndex = i
+		end
+	end
+	return found
+end
 
 local function buildMountain(path: Path): Mountain
 	local model = Instance.new("Model")
@@ -373,32 +577,209 @@ local function buildMountain(path: Path): Mountain
 	local points = path.points
 	local bars: { Bar } = {}
 	local gate: { BasePart } = {}
+	local rng = Random.new(1234) -- the same mountain every round
+	local gateDir = path.gateDir
+	local gateSide = gateDir:Cross(Vector3.yAxis).Unit
+	local deco = Instance.new("Model")
+	deco.Name = "Scenery"
+	deco.Parent = model
 
-	-- the rocky mountain under the spiral: stacked rings, narrowing to the summit
-	local y = -46
+	-- ===== where the buildings go: ledges cut into the cliffs between two road loops =====
+	local notches: { Notch } = {}
+	local sites: { Site } = {}
+	local used: { { angle: number, y: number } } = {}
+	local function freeSpot(angle: number, y: number, spacing: number): boolean
+		for _, u in ipairs(used) do
+			if math.abs(u.y - y) < 14 and math.abs(angleDiff(u.angle, angle)) < spacing then
+				return false
+			end
+		end
+		return true
+	end
+	local theatres = 0
+	for step = 0, 23 do
+		local angle = path.startAngle + step * (2 * math.pi / 24) + 0.11
+		local loops = loopsAt(path, angle)
+		for li = 1, #loops do
+			local lower = loops[li]
+			local upperY = if li == 1 then Y_TOP else loops[li - 1].y
+			local gap = upperY - lower.y
+			local okKind = lower.kind ~= "temple" and lower.kind ~= "finish" and lower.kind ~= "colonnade"
+			if okKind and lower.index < path.helixEnd - 6 and gap >= 22 and freeSpot(angle, lower.y, math.rad(38)) then
+				local kind = "temple"
+				if theatres < 2 and gap >= 27 and (lower.kind == "theatre" or lower.kind == "lightning") then
+					kind = "theatre"
+					theatres += 1
+				elseif (step + li) % 4 == 0 then
+					kind = "stairs"
+				end
+				local halfW = if kind == "theatre" then 22 elseif kind == "stairs" then 10 else 15
+				local depth = if kind == "theatre" then 20 elseif kind == "stairs" then 7 else 14
+				table.insert(sites, { angle = angle, lower = lower, gap = gap, kind = kind, halfW = halfW, depth = depth })
+				table.insert(used, { angle = angle, y = lower.y })
+			end
+		end
+	end
+	for _, site in ipairs(sites) do
+		local lower = site.lower
+		local front = lower.r - lower.w / 2 - 1.6 -- just behind the inner rail
+		local depth = site.depth
+		local half = site.halfW / front
+		local height = if site.kind == "stairs" then site.gap - 6 else math.min(22, site.gap - 8)
+		table.insert(notches, { angle = site.angle, half = half, y0 = lower.y - 1, y1 = lower.y + height, inner = front - depth })
+	end
+
+	-- ===== the rock: bands of wedges, cut away where a ledge is =====
+	local y = BASE_Y
+	local sectorAngle = 2 * math.pi / SECTORS
 	while y < Y_TOP - 1 do
-		local band = math.min(4, Y_TOP - 1 - y)
-		local radius = math.max(DISC_R - 1, innerRadiusAt(path, y + band) - 1)
-		local t = math.clamp((y + 46) / (Y_TOP + 46), 0, 1)
-		local rock = cylinder(model, "Rock", radius, band, Vector3.new(0, y + band / 2, 0), ROCK_LOW:Lerp(ROCK_HIGH, t), Enum.Material.Rock)
-		solid(rock)
+		local band = math.min(BAND, Y_TOP - 1 - y)
+		local mid = y + band / 2
+		local radius = innerRadiusAt(path, y + band) - 0.6
+		local t = math.clamp((y - BASE_Y) / (Y_TOP - BASE_Y), 0, 1)
+		for s = 0, SECTORS - 1 do
+			local a = path.startAngle + (s + 0.5) * sectorAngle
+			local reach = radius
+			for _, n in ipairs(notches) do
+				if mid > n.y0 and mid < n.y1 and math.abs(angleDiff(a, n.angle)) < n.half + sectorAngle / 2 then
+					reach = math.min(reach, n.inner)
+				end
+			end
+			local out = Vector3.new(math.cos(a), 0, math.sin(a))
+			local wide = 2 * reach * math.tan(sectorAngle / 2) * 1.06 + 0.4
+			local shade = ROCK_LOW:Lerp(ROCK_HIGH, t):Lerp(ROCK_BLUE, rng:NextNumber(0, 0.45))
+			shade = shade:Lerp(Color3.new(0, 0, 0), rng:NextNumber(0, 0.12))
+			local center = out * (reach / 2) + Vector3.new(0, mid, 0)
+			local rock = part(model, "Rock", Vector3.new(wide, band + 0.05, reach), CFrame.lookAt(center, center + out), shade, if rng:NextNumber() < 0.7 then Enum.Material.Rock else Enum.Material.Slate)
+			solid(rock)
+		end
 		y += band
 	end
 
-	-- summit platform with a glass start wall, a gate facing the track, and temple columns
-	local disc = cylinder(model, "Summit", DISC_R, 2, Vector3.new(0, Y_TOP - 1, 0), MARBLE, Enum.Material.Marble)
-	solid(disc)
+	-- loose boulders and crags on the cliff faces (scenery only), kept clear of the road and the ledges
+	local function clearOfRoad(pos: Vector3, size: number): boolean
+		for i = 2, #points do
+			local p = points[i]
+			local dy = pos.Y - p.Y
+			if dy > -size - 7 and dy < size + 9 then
+				if horizontal(pos - p).Magnitude < path.widths[i] / 2 + size + 1.5 then
+					return false
+				end
+			end
+		end
+		for _, n in ipairs(notches) do
+			if pos.Y > n.y0 - 2 and pos.Y < n.y1 + 2 and math.abs(angleDiff(angleOf(pos), n.angle)) < n.half + 0.12 then
+				return false
+			end
+		end
+		return true
+	end
+	for _ = 1, 420 do
+		local a = rng:NextNumber(0, 2 * math.pi)
+		local cy = rng:NextNumber(BASE_Y + 30, Y_TOP - 4)
+		local size = rng:NextNumber(2.5, 6.5)
+		local r = innerRadiusAt(path, cy) - size * 0.35
+		local pos = Vector3.new(math.cos(a) * r, cy, math.sin(a) * r)
+		if clearOfRoad(pos, size * 0.6) then
+			local shade = ROCK_LOW:Lerp(ROCK_HIGH, rng:NextNumber(0.2, 1)):Lerp(ROCK_BLUE, rng:NextNumber(0, 0.5))
+			local crag = part(
+				deco,
+				"Crag",
+				Vector3.new(size * rng:NextNumber(0.8, 1.5), size * rng:NextNumber(0.6, 1.2), size * rng:NextNumber(0.6, 1.1)),
+				CFrame.new(pos) * CFrame.Angles(rng:NextNumber(0, 6.3), rng:NextNumber(0, 6.3), rng:NextNumber(0, 6.3)),
+				shade,
+				Enum.Material.Rock
+			)
+			crag.CastShadow = true
+		end
+	end
+	-- cypress trees on the ledges of the rock
+	for _ = 1, 200 do
+		local a = rng:NextNumber(0, 2 * math.pi)
+		local cy = math.floor(rng:NextNumber(Y_END + 6, Y_TOP - 6) / BAND) * BAND + (BASE_Y % BAND)
+		local here = innerRadiusAt(path, cy)
+		local above = innerRadiusAt(path, cy + BAND)
+		if here - above > 1.1 then
+			local h = rng:NextNumber(5, 9)
+			local base = Vector3.new(math.cos(a) * (above + 0.4), cy, math.sin(a) * (above + 0.4))
+			if clearOfRoad(base + Vector3.new(0, h / 2, 0), h / 2) then
+				cypress(deco, base, h)
+			end
+		end
+	end
+
+	-- ===== the buildings on the ledges =====
+	for _, site in ipairs(sites) do
+		local lower = site.lower
+		local front = lower.r - lower.w / 2 - 1.6
+		local out = Vector3.new(math.cos(site.angle), 0, math.sin(site.angle))
+		local floorY = lower.y + 0.2
+		local frontPos = out * front + Vector3.new(0, floorY, 0)
+		-- x across, z inwards (into the cliff): fromMatrix's third vector is +Z
+		local across = Vector3.yAxis:Cross(out).Unit
+		local cf = CFrame.fromMatrix(frontPos, across, Vector3.yAxis, -out)
+		-- the terrace floor of the ledge
+		part(deco, "Terrace", Vector3.new(site.halfW * 2 + 2, 1, site.depth + 1), cf * CFrame.new(0, -0.5, site.depth / 2), MARBLE_DARK, Enum.Material.Marble)
+		if site.kind == "temple" then
+			local height = math.min(22, site.gap - 8)
+			local width = if height > 18 then 22 else 18
+			temple(deco, cf * CFrame.new(0, 0, 1.2), width, 11, height, if width > 20 then 6 else 4, (site.angle * 7) % 3 < 1)
+			for _, side in ipairs({ -1, 1 }) do
+				cypress(deco, (cf * CFrame.new(side * (width / 2 + 2.5), 0, 2)).Position, rng:NextNumber(6, 9))
+			end
+		elseif site.kind == "theatre" then
+			-- a half-bowl of seats rising up and back into the cliff, facing out over the road
+			local center = cf * CFrame.new(0, 0, 1)
+			cylinder(deco, "Orchestra", 3.5, 0.3, (center * CFrame.new(0, 0.15, 1.5)).Position, MARBLE, Enum.Material.Marble)
+			for tier = 1, 9 do
+				local rho = 3 + tier * 1.8
+				local segs = 12
+				for s = 0, segs - 1 do
+					local th = (s + 0.5) / segs * math.pi -- 0..pi, the bowl opens towards the road
+					local dx, dz = math.cos(th) * rho, math.sin(th) * rho
+					local h = tier * 1.1
+					local segLen = rho * math.pi / segs * 1.12
+					local seatCf = center * CFrame.new(dx, h / 2, dz) * CFrame.Angles(0, -th + math.pi / 2, 0)
+					part(deco, "Seat", Vector3.new(segLen, h, 1.9), seatCf, if tier % 2 == 0 then MARBLE else MARBLE_DARK, Enum.Material.Marble)
+				end
+			end
+			-- the top wall of the theatre, with statues
+			for s = 0, 8 do
+				local th = s / 8 * math.pi
+				local rho = 3 + 10 * 1.8
+				local pos = (center * CFrame.new(math.cos(th) * rho, 0, math.sin(th) * rho)).Position
+				column(deco, pos + Vector3.new(0, 11, 0), 5, 0.6, false, s % 2 == 0)
+			end
+		else
+			-- a stairway climbing the cliff, as in the picture (scenery: the road is the way down)
+			local rise = math.min(site.gap - 6, 24)
+			local stepsN = math.floor(rise / 1.2)
+			for s = 0, stepsN - 1 do
+				local stepCf = cf * CFrame.new(-8 + s * (16 / stepsN), 0.6 + s * 1.2, 2 + s * 0.15)
+				part(deco, "Stair", Vector3.new(16 / stepsN + 0.3, 1.2 + s * 0, 4.5), stepCf, if s % 2 == 0 then MARBLE else MARBLE_DARK, Enum.Material.Marble)
+			end
+			part(deco, "StairWall", Vector3.new(18, rise + 1.4, 0.8), cf * CFrame.new(0, rise / 2, 4.8), MARBLE_SHADE, Enum.Material.Marble)
+			cylinder(deco, "Urn", 0.8, 2, (cf * CFrame.new(-9.5, 1, 2)).Position, GOLD, Enum.Material.Metal)
+		end
+	end
+
+	-- ===== the summit: the plaza, the citadel and Zeus =====
+	local plaza = cylinder(model, "Summit", PLATEAU_R, 2, Vector3.new(0, Y_TOP - 1, 0), MARBLE, Enum.Material.Marble)
+	solid(plaza)
+	cylinder(deco, "Mosaic", PLATEAU_R - 6, 0.1, Vector3.new(0, Y_TOP + 0.03, 0), MARBLE_DARK, Enum.Material.Marble)
+	cylinder(deco, "MosaicRing", PLATEAU_R - 8, 0.12, Vector3.new(0, Y_TOP + 0.05, 0), GOLD, Enum.Material.Metal)
+	cylinder(deco, "MosaicInner", PLATEAU_R - 9, 0.14, Vector3.new(0, Y_TOP + 0.07, 0), MARBLE, Enum.Material.Marble)
+	-- the rim: a glass wall, with the start gate facing the road
 	local gateAngle = path.startAngle
-	local gateHalf = (TRACK_W / 2) / DISC_R
-	local wallCount = 36
+	local gateHalf = (TRACK_W / 2) / PLATEAU_R
+	local wallCount = 64
 	for i = 1, wallCount do
 		local a = (i - 0.5) / wallCount * 2 * math.pi
-		local diff = math.atan2(math.sin(a - gateAngle), math.cos(a - gateAngle))
-		local pos = Vector3.new(math.cos(a) * (DISC_R + 0.4), Y_TOP + 3, math.sin(a) * (DISC_R + 0.4))
-		local width = 2 * math.pi * (DISC_R + 0.4) / wallCount + 0.3
+		local diff = angleDiff(a, gateAngle)
+		local pos = Vector3.new(math.cos(a) * (PLATEAU_R + 0.4), Y_TOP + 3, math.sin(a) * (PLATEAU_R + 0.4))
+		local width = 2 * math.pi * (PLATEAU_R + 0.4) / wallCount + 0.3
 		local cf = CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0))
 		if math.abs(diff) < gateHalf then
-			-- the start gate: removed at GO
 			local g = part(model, "StartGate", Vector3.new(width, 6, 0.8), cf, GOLD, Enum.Material.Glass)
 			g.Transparency = 0.4
 			solid(g)
@@ -407,51 +788,140 @@ local function buildMountain(path: Path): Mountain
 			local w = part(model, "SummitWall", Vector3.new(width, 6, 0.8), cf, Color3.fromRGB(200, 230, 255), Enum.Material.Glass)
 			w.Transparency = 0.6
 			solid(w)
+			if i % 4 == 0 and math.abs(diff) > math.rad(100) then
+				-- statues of the gods along the rim
+				local s = pos * Vector3.new(0.95, 0, 0.95) + Vector3.new(0, Y_TOP, 0)
+				local ped = part(deco, "Pedestal", Vector3.new(2.2, 2, 2.2), CFrame.new(s + Vector3.new(0, 1, 0)), MARBLE_DARK, Enum.Material.Marble)
+				solid(ped)
+				part(deco, "Statue", Vector3.new(1.2, 3.6, 0.9), CFrame.new(s + Vector3.new(0, 3.8, 0)), MARBLE, Enum.Material.Marble)
+				part(deco, "StatueHead", Vector3.new(0.9, 0.9, 0.9), CFrame.new(s + Vector3.new(0, 6.1, 0)), MARBLE, Enum.Material.Marble, Enum.PartType.Ball)
+			end
 		end
 	end
-	-- (only where the first loop of track has already moved out of their way)
-	for i = 1, 9 do
-		local a = gateAngle + math.rad(60) + (i - 1) / 8 * math.rad(260)
-		local pos = Vector3.new(math.cos(a) * (DISC_R + 1.6), Y_TOP + 7, math.sin(a) * (DISC_R + 1.6))
-		local col = cylinder(model, "TempleColumn", 1.2, 14, pos, MARBLE, Enum.Material.Marble)
-		solid(col)
-		cylinder(model, "ColumnCap", 1.7, 0.8, pos + Vector3.new(0, 7.4, 0), GOLD, Enum.Material.Metal)
+
+	-- the citadel stands on the back half of the plaza (gateDir points to the gate, so "back" is -gateDir)
+	local function on(across: number, back: number, up: number): CFrame
+		local pos = gateSide * across - gateDir * back + Vector3.new(0, Y_TOP + up, 0)
+		return CFrame.fromMatrix(pos, gateSide, Vector3.yAxis, -gateDir) -- LookVector faces the gate
+	end
+	local function block(name: string, size: Vector3, cf: CFrame, color: Color3, isSolid: boolean?)
+		local b = part(deco, name, size, cf, color, Enum.Material.Marble)
+		if isSolid then
+			solid(b)
+		end
+		return b
+	end
+	-- the plinth, with wide steps down to the plaza
+	block("Plinth", Vector3.new(44, 6, 26), on(0, 20, 3), MARBLE_DARK, true)
+	for k = 1, 3 do
+		block("PlinthStep", Vector3.new(30, 2 * k, 1.6), on(0, 7 - 0.8 - (3 - k) * 1.6, k), if k % 2 == 0 then MARBLE else MARBLE_DARK, true)
+	end
+	-- the palace, with a colonnade facing the plaza
+	block("Palace", Vector3.new(36, 13, 16), on(0, 22, 12.5), MARBLE, false)
+	for c = 0, 9 do
+		local x = -16 + c * (32 / 9)
+		column(deco, on(x, 12.5, 6).Position, 13, 0.9, false, false)
+	end
+	block("PalaceRoof", Vector3.new(38, 1.6, 20), on(0, 20.5, 19.8), MARBLE_DARK, false)
+	part(deco, "PalaceFrieze", Vector3.new(38.2, 0.6, 0.3), on(0, 10.6, 19.4), GOLD, Enum.Material.Metal)
+	-- upper hall and its pediment
+	block("UpperHall", Vector3.new(24, 9, 11), on(0, 24, 25.1), MARBLE, false)
+	for c = 0, 5 do
+		column(deco, on(-10 + c * 4, 18.2, 20.6).Position, 9, 0.7, false, true)
+	end
+	block("UpperRoof", Vector3.new(26, 1.2, 14), on(0, 22.6, 30.2), MARBLE_DARK, false)
+	for _, side in ipairs({ -1, 1 }) do
+		local wedge = Instance.new("WedgePart")
+		wedge.Name = "PalacePediment"
+		wedge.Anchored = true
+		wedge.CanCollide = false
+		wedge.CanTouch = false
+		wedge.CanQuery = false
+		wedge.Size = Vector3.new(14, 4, 13)
+		wedge.CFrame = on(side * 6.5, 22.6, 32.8) * CFrame.Angles(0, side * -math.pi / 2, 0)
+		wedge.Color = ROOF
+		wedge.Material = Enum.Material.Slate
+		wedge.Parent = deco
+	end
+	-- the high tower in the middle, with a ring of columns on top and Zeus standing above it all
+	block("Tower", Vector3.new(10, 26, 10), on(0, 26, 43), MARBLE, false)
+	block("TowerBand", Vector3.new(10.6, 1, 10.6), on(0, 26, 41), MARBLE_DARK, false)
+	part(deco, "TowerFrieze", Vector3.new(10.8, 0.5, 10.8), on(0, 26, 50), GOLD, Enum.Material.Metal)
+	block("TowerCornice", Vector3.new(12.5, 1.2, 12.5), on(0, 26, 56.6), MARBLE_DARK, false)
+	for c = 0, 7 do
+		local a = c / 8 * 2 * math.pi
+		column(deco, on(math.cos(a) * 5, 26 + math.sin(a) * 5, 57.2).Position, 7, 0.55, false, true)
+	end
+	block("TowerTop", Vector3.new(12.5, 1.2, 12.5), on(0, 26, 64.8), MARBLE_DARK, false)
+	cylinder(deco, "TowerDome", 4.5, 1.6, on(0, 26, 66.2).Position, GOLD, Enum.Material.Metal)
+	-- Zeus: a gold figure raising a thunderbolt
+	local z = on(0, 26, 67)
+	part(deco, "ZeusPedestal", Vector3.new(3.5, 2, 3.5), z * CFrame.new(0, 1, 0), MARBLE, Enum.Material.Marble)
+	for _, side in ipairs({ -1, 1 }) do
+		part(deco, "ZeusLeg", Vector3.new(1.1, 3.6, 1.2), z * CFrame.new(side * 0.7, 3.8, 0), GOLD, Enum.Material.Metal)
+	end
+	part(deco, "ZeusRobe", Vector3.new(3, 2.4, 1.8), z * CFrame.new(0, 3.2, 0), GOLD, Enum.Material.Metal)
+	part(deco, "ZeusBody", Vector3.new(2.8, 3.4, 1.6), z * CFrame.new(0, 7.3, 0), GOLD, Enum.Material.Metal)
+	part(deco, "ZeusHead", Vector3.new(1.5, 1.6, 1.5), z * CFrame.new(0, 9.9, 0), GOLD, Enum.Material.Metal)
+	part(deco, "ZeusBeard", Vector3.new(1.3, 1.2, 0.5), z * CFrame.new(0, 9.1, -0.8), Color3.fromRGB(240, 236, 220), Enum.Material.Marble)
+	part(deco, "ZeusArm", Vector3.new(0.9, 3.6, 0.9), z * CFrame.new(1.9, 10, 0) * CFrame.Angles(0, 0, math.rad(-20)), GOLD, Enum.Material.Metal)
+	part(deco, "ZeusArm", Vector3.new(0.9, 3, 0.9), z * CFrame.new(-1.8, 6.8, -0.4) * CFrame.Angles(math.rad(20), 0, math.rad(12)), GOLD, Enum.Material.Metal)
+	local bolt = part(deco, "Thunderbolt", Vector3.new(0.5, 5, 0.5), z * CFrame.new(2.6, 13, 0) * CFrame.Angles(0, 0, math.rad(-25)), LIGHTNING, Enum.Material.Neon)
+	part(deco, "Thunderbolt", Vector3.new(0.5, 2.5, 0.5), z * CFrame.new(3.3, 15.4, 0) * CFrame.Angles(0, 0, math.rad(30)), LIGHTNING, Enum.Material.Neon)
+	local glow = Instance.new("PointLight")
+	glow.Color = LIGHTNING
+	glow.Range = 30
+	glow.Brightness = 3
+	glow.Parent = bolt
+	-- side towers with gold domes, and two round shrines (tholoi) at the front corners of the citadel
+	for _, side in ipairs({ -1, 1 }) do
+		block("SideTower", Vector3.new(7, 20, 7), on(side * 19, 22, 16), MARBLE, false)
+		block("SideTowerCap", Vector3.new(8.4, 1.2, 8.4), on(side * 19, 22, 26.6), MARBLE_DARK, false)
+		part(deco, "SideDome", Vector3.new(6, 6, 6), on(side * 19, 22, 28), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+		local tholos = on(side * 25, 3, 0)
+		local floor = cylinder(deco, "TholosFloor", 5, 1, (tholos * CFrame.new(0, 0.5, 0)).Position, MARBLE_DARK, Enum.Material.Marble)
+		solid(floor)
+		for c = 0, 7 do
+			local a = c / 8 * 2 * math.pi
+			column(deco, (tholos * CFrame.new(math.cos(a) * 4, 1, math.sin(a) * 4)).Position, 8, 0.5, true, false)
+		end
+		cylinder(deco, "TholosRoof", 5.2, 1, (tholos * CFrame.new(0, 9.5, 0)).Position, MARBLE, Enum.Material.Marble)
+		part(deco, "TholosDome", Vector3.new(8, 4, 8), tholos * CFrame.new(0, 10.5, 0), ROOF, Enum.Material.Slate, Enum.PartType.Ball)
 	end
 
-	-- start spots for the balls on the summit: rings around the middle
+	-- start spots for the balls: rows on the front half of the plaza, nearest the gate first
 	local spots: { Vector3 } = {}
-	for _, ring in ipairs({ { 0, 1 }, { 7, 6 }, { 13.5, 11 }, { 19, 15 } }) do
-		local r, n = ring[1], ring[2]
-		for i = 1, n do
-			local a = gateAngle + math.pi + (i - 1) / n * 2 * math.pi
-			table.insert(spots, Vector3.new(math.cos(a) * r, Y_TOP + BALL_SIZE / 2 + 0.3, math.sin(a) * r))
+	for _, d in ipairs({ 30, 23.5, 17, 10.5, 4 }) do
+		local reach = math.sqrt(math.max(0, (PLATEAU_R - 3) ^ 2 - d * d)) - 3
+		local n = math.floor(reach * 2 / 6.5) + 1
+		for c = 0, n - 1 do
+			local x = -((n - 1) * 6.5) / 2 + c * 6.5
+			table.insert(spots, gateDir * d + gateSide * x + Vector3.new(0, Y_TOP + BALL_SIZE / 2 + 0.3, 0))
 		end
 	end
 
-	-- an apron where the track leaves the gate (so balls coming out of the gate have floor under them)
+	-- an apron where the road leaves the gate (so balls coming out of the gate have floor under them)
 	do
 		local p2 = points[2]
 		local tangent = horizontal(points[3] - p2).Unit
 		local out = horizontal(p2).Unit
 		local cf = CFrame.lookAt(p2 - Vector3.new(0, TRACK_T / 2, 0), p2 - Vector3.new(0, TRACK_T / 2, 0) + tangent)
-		local apron = part(model, "Apron", Vector3.new(TRACK_W + 2, TRACK_T, TRACK_W + 4), cf, MARBLE, Enum.Material.Marble)
+		local apron = part(model, "Apron", Vector3.new(path.widths[2] + 2, TRACK_T, path.widths[2] + 4), cf, MARBLE, Enum.Material.Marble)
 		solid(apron)
-		-- rails behind and outside the apron
-		local back = p2 - tangent * (TRACK_W / 2 + 2.5) + Vector3.new(0, RAIL_H / 2, 0)
-		local backRail = part(model, "Rail", Vector3.new(TRACK_W + 2, RAIL_H, 1), CFrame.lookAt(back, back + tangent), MARBLE_DARK, Enum.Material.Marble)
+		local back = p2 - tangent * (path.widths[2] / 2 + 2.5) + Vector3.new(0, RAIL_H / 2, 0)
+		local backRail = part(model, "Rail", Vector3.new(path.widths[2] + 2, RAIL_H, 1), CFrame.lookAt(back, back + tangent), MARBLE_DARK, Enum.Material.Marble)
 		solid(backRail)
-		local side = p2 + out * (TRACK_W / 2 + 1.5) - tangent * 2 + Vector3.new(0, RAIL_H / 2, 0)
-		local sideRail = part(model, "Rail", Vector3.new(1, RAIL_H, TRACK_W + 2), CFrame.lookAt(side, side + tangent), MARBLE_DARK, Enum.Material.Marble)
+		local side = p2 + out * (path.widths[2] / 2 + 1.5) - tangent * 2 + Vector3.new(0, RAIL_H / 2, 0)
+		local sideRail = part(model, "Rail", Vector3.new(1, RAIL_H, path.widths[2] + 2), CFrame.lookAt(side, side + tangent), MARBLE_DARK, Enum.Material.Marble)
 		solid(sideRail)
 	end
 
-	-- the track: one banked marble segment per sample, with rails
-	local function inSet(index: number, list: { number }): boolean
-		local gap = math.floor(index / CHECKPOINT_EVERY)
-		return table.find(list, gap) ~= nil
-	end
+	-- ===== the road =====
+	local templeStart, templeEnd = math.huge, 0
 	for i = 2, #points - 1 do
 		local a, b = points[i], points[i + 1]
+		local kind = path.kinds[i]
+		local width = (path.widths[i] + path.widths[i + 1]) / 2
 		local f = (b - a)
 		local len = f.Magnitude
 		local fu = f.Unit
@@ -465,54 +935,110 @@ local function buildMountain(path: Path): Mountain
 		if up0.Y < 0 then
 			up0 = -up0
 		end
-		local bank = if onSpiral then BANK else 0
+		local flat = kind == "stairs" or kind == "temple"
+		local bank = if onSpiral and not flat then BANK else 0
 		local up = (up0 * math.cos(bank) - side * math.sin(bank)).Unit
 		local center = mid - up * (TRACK_T / 2)
 		local cf = CFrame.lookAt(center, center + fu, up)
-		local shade = if math.floor(i / 6) % 2 == 0 then MARBLE else MARBLE_DARK
-		local floor = part(model, "Track", Vector3.new(TRACK_W, TRACK_T, len + 1.6), cf, shade, Enum.Material.Marble)
+		local floorLen = len + 1.6
+		if kind == "stairs" then
+			-- a level step at this sample's height: the next one is lower, so the road comes down in steps
+			local h = horizontal(f)
+			local stepCenter = Vector3.new(mid.X, a.Y - TRACK_T / 2, mid.Z)
+			cf = CFrame.lookAt(stepCenter, stepCenter + h.Unit, Vector3.yAxis)
+			up = Vector3.yAxis
+			center = stepCenter
+			floorLen = h.Magnitude + 0.4
+		end
+		local shade = if kind == "stairs"
+			then (if i % 2 == 0 then MARBLE else MARBLE_SHADE)
+			elseif math.floor(i / 6) % 2 == 0 then MARBLE
+			else MARBLE_DARK
+		local floor = part(model, "Track", Vector3.new(width, TRACK_T, floorLen), cf, shade, Enum.Material.Marble)
 		solid(floor)
+		if kind == "stairs" then
+			part(deco, "StepNosing", Vector3.new(width, 0.3, 0.4), cf * CFrame.new(0, TRACK_T / 2 + 0.05, -floorLen / 2 + 0.3), GOLD, Enum.Material.Metal)
+		end
+		-- the rock under the road, so it reads as a ledge cut into the mountain
+		if kind ~= "finish" then
+			local rockCf = cf * CFrame.new(0, -TRACK_T / 2 - 2.5, 0)
+			local under = part(deco, "Ledge", Vector3.new(width - 1, 5, floorLen), rockCf, ROCK_LOW:Lerp(ROCK_BLUE, (i % 7) / 10), Enum.Material.Rock)
+			under.CastShadow = true
+		end
 
 		local right = cf.RightVector
 		local outSign = if right:Dot(side) > 0 then 1 else -1
 		local railUp = up * (RAIL_H / 2 - TRACK_T / 2)
-		-- outer rail (with a few gaps on the spiral)
-		local gapHere = onSpiral and inSet(i, RAIL_GAP_EVERY) and (i % CHECKPOINT_EVERY >= 5 and i % CHECKPOINT_EVERY <= 9)
+		local gap = math.floor(i / CHECKPOINT_EVERY)
+		local inGap = i % CHECKPOINT_EVERY
+		-- outer rail: a marble balustrade with a gold coping; none on the cliff path, holes where the rail is broken
+		local gapHere = kind == "cliff" or (kind == "gaps" and inGap >= 5 and inGap <= 9 and gap % 2 == 0)
 		if not gapHere then
-			local pos = center + right * outSign * (TRACK_W / 2 + 0.5) + railUp
-			local rail = part(model, "Rail", Vector3.new(1, RAIL_H, len + 1.6), CFrame.lookAt(pos, pos + fu, up), GOLD, Enum.Material.Marble)
+			local pos = center + right * outSign * (width / 2 + 0.5) + railUp
+			local rail = part(model, "Rail", Vector3.new(1, RAIL_H, floorLen), CFrame.lookAt(pos, pos + cf.LookVector, up), MARBLE_DARK, Enum.Material.Marble)
 			solid(rail)
+			part(deco, "Coping", Vector3.new(1.4, 0.4, floorLen), CFrame.lookAt(pos + up * (RAIL_H / 2 + 0.2), pos + up * (RAIL_H / 2 + 0.2) + cf.LookVector, up), GOLD, Enum.Material.Metal)
+		elseif kind == "gaps" then
+			-- a broken stump of rail at each end of the hole
+			if inGap == 5 or inGap == 9 then
+				local pos = center + right * outSign * (width / 2 + 0.5) + up * 0.5
+				part(deco, "BrokenRail", Vector3.new(1, 1.2, floorLen * 0.6), CFrame.lookAt(pos, pos + cf.LookVector, up), MARBLE_SHADE, Enum.Material.Marble)
+			end
 		end
-		-- inner rail (against the mountain), and both sides on the final straight; none right next to the
-		-- summit, where the glass wall is the edge and the gate opens onto the track
-		local pos = center - right * outSign * (TRACK_W / 2 + 0.5) + railUp
-		if horizontal(pos).Magnitude > DISC_R + 2 then
-			local inner = part(model, "Rail", Vector3.new(1, RAIL_H, len + 1.6), CFrame.lookAt(pos, pos + fu, up), MARBLE_DARK, Enum.Material.Marble)
-			solid(inner)
+		-- inner rail (against the mountain), and both sides on the final straight; in the temple, its wall
+		local innerPos = center - right * outSign * (width / 2 + 0.5) + railUp
+		if horizontal(innerPos).Magnitude > PLATEAU_R + 2 then
+			if kind == "temple" then
+				local wallH = 14
+				local wpos = center - right * outSign * (width / 2 + 0.5) + up * (wallH / 2 - TRACK_T / 2)
+				local wall = part(model, "TempleWall", Vector3.new(1, wallH, floorLen), CFrame.lookAt(wpos, wpos + cf.LookVector, up), MARBLE_SHADE, Enum.Material.Marble)
+				solid(wall)
+			else
+				local inner = part(model, "Rail", Vector3.new(1, RAIL_H, floorLen), CFrame.lookAt(innerPos, innerPos + cf.LookVector, up), MARBLE_SHADE, Enum.Material.Marble)
+				solid(inner)
+			end
+		end
+
+		-- the colonnade: columns along the outer rail, joined by a beam on top
+		if kind == "colonnade" and i % 2 == 0 then
+			local base = center + right * outSign * (width / 2 + 0.5) + up * (TRACK_T / 2)
+			column(deco, base, 13, 0.85, false, false)
+			part(deco, "Beam", Vector3.new(1.6, 1.2, len * 2 + 0.6), CFrame.lookAt(base + Vector3.new(0, 13.4, 0), base + Vector3.new(0, 13.4, 0) + cf.LookVector, Vector3.yAxis), MARBLE, Enum.Material.Marble)
+		end
+		-- the temple run: a roof overhead, columns along the outside, and columns standing in the road
+		if kind == "temple" then
+			templeStart = math.min(templeStart, i)
+			templeEnd = math.max(templeEnd, i)
+			local roofCf = cf * CFrame.new(0, 14.5, 0)
+			part(deco, "TempleRoof", Vector3.new(width + 3, 1.4, floorLen), roofCf, MARBLE, Enum.Material.Marble)
+			part(deco, "TempleTiles", Vector3.new(width + 4, 0.8, floorLen), roofCf * CFrame.new(0, 1.1, 0), ROOF, Enum.Material.Slate)
+			part(deco, "TempleFrieze", Vector3.new(0.3, 1, floorLen), roofCf * CFrame.new(outSign * (width / 2 + 1.6), -0.9, 0), GOLD, Enum.Material.Metal)
+			if i % 2 == 0 then
+				column(deco, (cf * CFrame.new(outSign * (width / 2 + 0.5), TRACK_T / 2, 0)).Position, 13.8, 0.9, false, false)
+			end
+			if i % 3 == 0 then
+				local offsets = if (i // 3) % 2 == 0 then { -width / 6, width / 6 } else { 0, width / 2.6 * outSign }
+				for _, o in ipairs(offsets) do
+					column(model, (cf * CFrame.new(o, TRACK_T / 2, 0)).Position, 13.8, 1.3, true, (i // 3) % 4 == 0)
+				end
+			end
 		end
 
 		-- obstacles, midway between checkpoints
-		if onSpiral and i % CHECKPOINT_EVERY == 7 then
-			local gap = math.floor(i / CHECKPOINT_EVERY)
-			if table.find(COLUMN_EVERY, gap) then
-				-- a fallen column lying across half the track (alternating inside and outside)
+		if onSpiral and inGap == 7 then
+			local wantColumn = kind == "columns" or kind == "theatre" or (kind == "gaps" and gap % 2 == 1) or (kind == "mixed" and gap % 2 == 0)
+			local wantBar = kind == "lightning" or (kind == "mixed" and gap % 2 == 1)
+			if wantColumn then
+				-- a fallen column lying across half the road (alternating inside and outside)
 				local towardOut = if gap % 2 == 0 then 1 else -1
-				local colLen = TRACK_W / 2 + 1
-				local cpos = a + right * outSign * towardOut * (TRACK_W / 2 - colLen / 2 + 0.5) + up * COLUMN_RADIUS
-				local col = part(
-					model,
-					"FallenColumn",
-					Vector3.new(colLen, COLUMN_RADIUS * 2, COLUMN_RADIUS * 2),
-					CFrame.lookAt(cpos, cpos + fu, up),
-					MARBLE,
-					Enum.Material.Marble,
-					Enum.PartType.Cylinder
-				)
+				local colLen = width / 2 + 1
+				local cpos = a + right * outSign * towardOut * (width / 2 - colLen / 2 + 0.5) + up * COLUMN_RADIUS
+				local col = part(model, "FallenColumn", Vector3.new(colLen, COLUMN_RADIUS * 2, COLUMN_RADIUS * 2), CFrame.lookAt(cpos, cpos + fu, up), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
 				solid(col)
-			elseif table.find(BAR_EVERY, gap) then
-				-- Zeus's lightning bar: spins across the whole track around a post in the middle
+			elseif wantBar then
+				-- Zeus's lightning bar: spins across the whole road around a post in the middle
 				local barCenter = a + Vector3.new(0, 2.4, 0)
-				local bar = part(model, "LightningBar", Vector3.new(TRACK_W - 1.5, 1.2, 1.2), CFrame.new(barCenter), LIGHTNING, Enum.Material.Neon)
+				local bar = part(model, "LightningBar", Vector3.new(width - 1.5, 1.2, 1.2), CFrame.new(barCenter), LIGHTNING, Enum.Material.Neon)
 				solid(bar)
 				local post = cylinder(model, "LightningPost", 0.7, 3, a + Vector3.new(0, 1.2, 0), GOLD, Enum.Material.Metal)
 				solid(post)
@@ -526,41 +1052,112 @@ local function buildMountain(path: Path): Mountain
 		end
 	end
 
-	-- the finish gate: two gold columns and a crossbar, with a chequered line
+	-- gables at both ends of the temple run
+	for _, idx in ipairs({ templeStart, templeEnd }) do
+		if idx <= #points - 1 and idx > 1 then
+			local a = points[idx]
+			local fu = horizontal(points[idx + 1] - a).Unit
+			local width = path.widths[idx]
+			local gcf = CFrame.lookAt(a, a + fu) * CFrame.new(0, 16.4, 0)
+			for _, s in ipairs({ -1, 1 }) do
+				local wedge = Instance.new("WedgePart")
+				wedge.Name = "TempleGable"
+				wedge.Anchored = true
+				wedge.CanCollide = false
+				wedge.CanTouch = false
+				wedge.CanQuery = false
+				wedge.Size = Vector3.new(1, 5, width / 2 + 2)
+				wedge.CFrame = gcf * CFrame.new(s * (width / 4 + 1), 2.5, 0) * CFrame.Angles(0, s * -math.pi / 2, 0)
+				wedge.Color = MARBLE
+				wedge.Material = Enum.Material.Marble
+				wedge.Parent = deco
+			end
+			part(deco, "GableAcroterion", Vector3.new(1.2, 1.8, 1.2), gcf * CFrame.new(0, 5.9, 0), GOLD, Enum.Material.Metal)
+		end
+	end
+
+	-- ===== the base temple gateway, the bridge over the clouds and the triumphal arch at the finish =====
+	do
+		local a = points[path.helixEnd]
+		local fu = horizontal(points[path.helixEnd + 1] - a).Unit
+		local right = fu:Cross(Vector3.yAxis).Unit
+		local gcf = CFrame.fromMatrix(a, right, Vector3.yAxis, -fu) -- LookVector = along the road
+		for row = 0, 2 do
+			for _, s in ipairs({ -1, 1 }) do
+				column(deco, (gcf * CFrame.new(s * (TRACK_W / 2 + 1.6), 0, -row * 5)).Position, 15, 1.1, false, row == 1)
+			end
+		end
+		part(deco, "GateRoof", Vector3.new(TRACK_W + 8, 1.6, 14), gcf * CFrame.new(0, 15.8, -5), MARBLE, Enum.Material.Marble)
+		part(deco, "GateFrieze", Vector3.new(TRACK_W + 8.2, 0.6, 0.3), gcf * CFrame.new(0, 15.3, 2.1), GOLD, Enum.Material.Metal)
+		for _, s in ipairs({ -1, 1 }) do
+			local wedge = Instance.new("WedgePart")
+			wedge.Name = "GateGable"
+			wedge.Anchored = true
+			wedge.CanCollide = false
+			wedge.CanTouch = false
+			wedge.CanQuery = false
+			wedge.Size = Vector3.new(14, 5, TRACK_W / 2 + 4)
+			wedge.CFrame = gcf * CFrame.new(s * (TRACK_W / 4 + 2), 19.1, -5) * CFrame.Angles(0, s * -math.pi / 2, 0)
+			wedge.Color = ROOF
+			wedge.Material = Enum.Material.Slate
+			wedge.Parent = deco
+		end
+		-- piers under the bridge over the pit
+		for k = 1, 3 do
+			local i = path.helixEnd + k * 2
+			if i <= #points then
+				local p = points[i]
+				part(deco, "BridgePier", Vector3.new(TRACK_W - 4, 44, 4), CFrame.lookAt(p - Vector3.new(0, 23.5, 0), p - Vector3.new(0, 23.5, 0) + fu), MARBLE_SHADE, Enum.Material.Marble)
+			end
+		end
+	end
 	do
 		local last = points[#points]
 		local prev = points[#points - 1]
 		local fu = horizontal(last - prev).Unit
 		local right = fu:Cross(Vector3.yAxis).Unit
+		local acf = CFrame.fromMatrix(last, right, Vector3.yAxis, -fu)
 		for _, s in ipairs({ -1, 1 }) do
-			local pos = last + right * s * (TRACK_W / 2 + 2) + Vector3.new(0, 7, 0)
-			local post = cylinder(model, "FinishPost", 1.2, 14, pos, GOLD, Enum.Material.Metal)
-			solid(post)
+			local pier = part(deco, "ArchPier", Vector3.new(5, 18, 5), acf * CFrame.new(s * (TRACK_W / 2 + 3), 9, 0), MARBLE, Enum.Material.Marble)
+			solid(pier)
+			column(deco, (acf * CFrame.new(s * (TRACK_W / 2 + 3), 0, -3.2)).Position, 16, 0.7, false, true)
 		end
-		local top = last + Vector3.new(0, 14.5, 0)
-		part(model, "FinishBar", Vector3.new(TRACK_W + 6, 1.5, 1.5), CFrame.lookAt(top, top + fu), GOLD, Enum.Material.Metal)
+		part(deco, "ArchAttic", Vector3.new(TRACK_W + 12, 5, 6), acf * CFrame.new(0, 20.5, 0), MARBLE, Enum.Material.Marble)
+		part(deco, "ArchFrieze", Vector3.new(TRACK_W + 12.2, 0.8, 6.2), acf * CFrame.new(0, 18.6, 0), GOLD, Enum.Material.Metal)
+		part(deco, "ArchBeam", Vector3.new(TRACK_W + 1, 1.5, 5.4), acf * CFrame.new(0, 17.2, 0), MARBLE_DARK, Enum.Material.Marble)
+		-- a gold chariot (quadriga) on top
+		part(deco, "Quadriga", Vector3.new(4, 2.5, 3), acf * CFrame.new(0, 24.3, 0), GOLD, Enum.Material.Metal)
+		for h = -1.5, 1.5 do
+			part(deco, "QuadrigaHorse", Vector3.new(0.8, 2.6, 3.2), acf * CFrame.new(h * 1.1, 24.6, -3), GOLD, Enum.Material.Metal)
+		end
 		for k = 0, 7 do
 			local x = -TRACK_W / 2 + (k + 0.5) * TRACK_W / 8
 			local pos = last + right * x + Vector3.new(0, 0.05, 0)
-			part(
-				model,
-				"FinishLine",
-				Vector3.new(TRACK_W / 8, 0.1, 2),
-				CFrame.lookAt(pos, pos + fu),
-				if k % 2 == 0 then Color3.new(1, 1, 1) else Color3.new(0.1, 0.1, 0.1),
-				Enum.Material.SmoothPlastic
-			)
+			part(model, "FinishLine", Vector3.new(TRACK_W / 8, 0.1, 2), CFrame.lookAt(pos, pos + fu), if k % 2 == 0 then Color3.new(1, 1, 1) else Color3.new(0.1, 0.1, 0.1), Enum.Material.SmoothPlastic)
 		end
 	end
 
-	-- clouds around the upper mountain (decoration only: nothing hits them)
-	for i = 1, 9 do
-		local a = i / 9 * 2 * math.pi + 0.3
-		local r = 60 + (i % 3) * 12
-		local pos = Vector3.new(math.cos(a) * r, 46 + (i % 4) * 6, math.sin(a) * r)
-		local c = part(model, "Cloud", Vector3.new(26, 12, 20), CFrame.new(pos) * CFrame.Angles(0, a, 0), CLOUD, Enum.Material.SmoothPlastic, Enum.PartType.Ball)
-		c.Transparency = 0.35
+	-- ===== the cloud bank round the foot of the mountain (scenery: nothing hits it) =====
+	for i = 1, 90 do
+		local a = i / 90 * 2 * math.pi + rng:NextNumber(-0.05, 0.05)
+		local sx = rng:NextNumber(16, 26)
+		local r = math.min(106 - sx / 2, rng:NextNumber(84, 100))
+		local cy = rng:NextNumber(-34, -6)
+		local c = part(deco, "Cloud", Vector3.new(sx, rng:NextNumber(10, 18), sx * rng:NextNumber(0.7, 1)), CFrame.new(math.cos(a) * r, cy, math.sin(a) * r) * CFrame.Angles(0, -a, 0), CLOUD:Lerp(CLOUD_SHADE, math.clamp((-cy - 6) / 30, 0, 1)), Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+		c.Transparency = rng:NextNumber(0.05, 0.25)
 		c.CastShadow = false
+	end
+	-- wisps of cloud drifting round the middle of the mountain
+	for i = 1, 14 do
+		local a = i / 14 * 2 * math.pi + 0.4
+		local cy = 30 + (i % 4) * 14
+		local r = innerRadiusAt(path, cy) + 14
+		local pos = Vector3.new(math.cos(a) * r, cy, math.sin(a) * r)
+		if r < 104 and clearOfRoad(pos, 6) then
+			local c = part(deco, "Wisp", Vector3.new(22, 6, 10), CFrame.new(pos) * CFrame.Angles(0, -a, 0), CLOUD, Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+			c.Transparency = 0.45
+			c.CastShadow = false
+		end
 	end
 
 	-- sink it all under the lava first, then weld everything (except the spinning bars) to one anchored root,
@@ -928,7 +1525,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 			local onTrack = false
 			if r.prog < 2.5 then
 				-- still on the summit
-				if horizontal(pos).Magnitude <= DISC_R + 2 and pos.Y > Y_TOP - 3 then
+				if horizontal(pos).Magnitude <= PLATEAU_R + 2 and pos.Y > Y_TOP - 3 then
 					onTrack = true
 				end
 			end
@@ -943,7 +1540,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 				local q = a + ab * t
 				local dh = horizontal(pos - q).Magnitude
 				local dy = pos.Y - q.Y
-				if dh <= TRACK_W / 2 + 2.5 and dy > -2 and dy < 12 and dh < best then
+				if dh <= path.widths[j] / 2 + 2.5 and dy > -2 and dy < 12 and dh < best then
 					best = dh
 					bestProg = j + t
 				end
