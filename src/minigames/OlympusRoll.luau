@@ -638,7 +638,6 @@ end
 -- parts are shown again afterwards, exactly as they were.
 local RIG_TIME = 5 -- seconds for the scoreboard to sink into the pit (and to come back up after the round)
 local CHAIN_STEP = 4.4 -- most studs between two links of a long chain
-local CHAIN_HZ = 20 -- long chain updates per second while they move
 
 type Rig = {
 	hubRest: CFrame, -- the real hub
@@ -1607,12 +1606,15 @@ local function placeMountain(m: Mountain, amount: number)
 	end
 end
 
-local function moveMountain(m: Mountain, up: boolean, seconds: number)
+local function moveMountain(m: Mountain, up: boolean, seconds: number, onStep: (() -> ())?)
 	local steps = math.max(1, math.floor(seconds * 30))
 	for i = 1, steps do
 		local t = i / steps
 		local eased = t * t * (3 - 2 * t)
 		placeMountain(m, if up then eased else 1 - eased)
+		if onStep then
+			onStep() -- in the same step, so the chains never lag behind the mountain
+		end
 		task.wait(1 / 30)
 	end
 end
@@ -1808,7 +1810,12 @@ function OlympusRoll.Run(ctx: any): { Player }
 	local hiddenRig: HiddenRig? = nil
 	local longChains: Chains? = nil
 	local chainHub: (() -> Vector3)? = nil -- where the long chains are pulled to right now
-	local chainsOn = false
+	local function syncChains()
+		local c, get = longChains, chainHub
+		if c and get then
+			layChains(c, get())
+		end
+	end
 	local barConnection: RBXScriptConnection? = nil
 	local holdInBox = false
 
@@ -1882,31 +1889,23 @@ function OlympusRoll.Run(ctx: any): { Player }
 			local board = rigNow.template:Clone()
 			board.Parent = f
 			local start = board:GetPivot()
-			local fromY = rigNow.hubRest.Position.Y
-			local hubXZ = Vector3.new(rigNow.hubRest.Position.X, 0, rigNow.hubRest.Position.Z)
-			local y = fromY
+			-- the hub comes down on a slant, so it ends exactly where the hub on the sunken mountain's tower is
+			-- and the chains carry on from there without a jump
+			local from = rigNow.hubRest.Position
+			local hubPos = from
 			chainHub = function()
-				return hubXZ + Vector3.new(0, y, 0)
+				return hubPos
 			end
-			layChains(chains, chainHub())
+			syncChains()
 			hiddenRig = hideRig(rigNow)
-			chainsOn = true
-			task.spawn(function()
-				while chainsOn do
-					local get = chainHub
-					if get then
-						layChains(chains, get())
-					end
-					task.wait(1 / CHAIN_HZ)
-				end
-			end)
 			rigDone = false
 			task.spawn(function()
 				local steps = math.floor(RIG_TIME * 30)
 				for i = 1, steps do
 					local t = i / steps
-					y = fromY + (low.Y - fromY) * (t * t * (3 - 2 * t))
-					board:PivotTo(start + Vector3.new(0, y - fromY, 0))
+					hubPos = from:Lerp(low, t * t * (3 - 2 * t))
+					board:PivotTo(start + (hubPos - from))
+					syncChains()
 					task.wait(1 / 30)
 				end
 				-- deep under the lava now: from here the chains pull on the hub on top of the mountain
@@ -1915,6 +1914,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 					return top + m.root.Position
 				end
 				board:Destroy()
+				syncChains()
 				rigDone = true
 			end)
 		end
@@ -1932,7 +1932,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 
 		-- 3. the chains haul Mount Olympus up out of the lava
 		ctx.SetStatus(if longChains then "The chains are hauling Mount Olympus out of the lava!" else "Mount Olympus is rising from the lava!")
-		moveMountain(m, true, RISE_TIME)
+		moveMountain(m, true, RISE_TIME, syncChains)
 
 		-- 4. everyone is shrunk into a ball on the summit
 		holdInBox = false
@@ -2158,7 +2158,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 	task.delay(0.5, function()
 		local reset, resetErr = pcall(function()
 			if mountain then
-				moveMountain(mountain, false, 4)
+				moveMountain(mountain, false, 4, syncChains)
 			end
 			-- the scoreboard rides back up out of the pit to its place, then the real rig is shown again
 			local rigNow = rig
@@ -2166,24 +2166,23 @@ function OlympusRoll.Run(ctx: any): { Player }
 			if rigNow and f and hiddenRig and mountain and mountain.hubTop then
 				local board = rigNow.template:Clone()
 				local start = board:GetPivot()
-				local fromY = rigNow.hubRest.Position.Y
-				local lowY = mountain.hubTop.Y - RISE_DEPTH
-				local hubXZ = Vector3.new(rigNow.hubRest.Position.X, 0, rigNow.hubRest.Position.Z)
-				local y = lowY
-				board:PivotTo(start + Vector3.new(0, y - fromY, 0))
+				local rest = rigNow.hubRest.Position
+				local low = mountain.hubTop - Vector3.new(0, RISE_DEPTH, 0)
+				local hubPos = low
+				board:PivotTo(start + (hubPos - rest))
 				board.Parent = f
 				chainHub = function()
-					return hubXZ + Vector3.new(0, y, 0)
+					return hubPos
 				end
 				local steps = math.floor(RIG_TIME * 30)
 				for i = 1, steps do
 					local t = i / steps
-					y = lowY + (fromY - lowY) * (t * t * (3 - 2 * t))
-					board:PivotTo(start + Vector3.new(0, y - fromY, 0))
+					hubPos = low:Lerp(rest, t * t * (3 - 2 * t))
+					board:PivotTo(start + (hubPos - rest))
+					syncChains()
 					task.wait(1 / 30)
 				end
 			end
-			chainsOn = false
 			if hiddenRig then
 				hiddenRig.restore()
 				hiddenRig = nil
@@ -2201,7 +2200,6 @@ function OlympusRoll.Run(ctx: any): { Player }
 		end)
 		if not reset then
 			warn("Mount Olympus Ball Roll cleanup error: " .. tostring(resetErr))
-			chainsOn = false
 			pcall(function()
 				if hiddenRig then
 					hiddenRig.restore()
