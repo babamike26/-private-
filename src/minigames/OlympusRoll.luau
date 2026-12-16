@@ -34,7 +34,7 @@ local DOOR_TIME = 2.5 -- seconds for the pit doors to drop open
 local RISE_TIME = 10 -- seconds for the mountain to rise out of the lava
 local CRACK_TIME = 1.3 -- seconds a sand ring glows before it falls
 local RING_GAP = 1.2 -- seconds between the rings falling
-local RISE_DEPTH = 275 -- the mountain starts this far down (fully under the lava, Zeus included)
+local RISE_DEPTH = 350 -- the mountain starts this far down (fully under the lava, Zeus included)
 local COUNTDOWN = 3 -- 3, 2, 1, GO on the summit
 local ROUND_LIMIT = 210 -- seconds of racing before the furthest ball wins
 local FINISH_GRACE = 15 -- after the winner finishes, the others get this long to finish too
@@ -72,7 +72,7 @@ local BALL_COLORS = {
 -- sand to a triumphal arch. The road changes along the way (see SECTIONS): a colonnade, a roofed temple with
 -- columns to weave through, a grand staircase, a theatre, Zeus's lightning bars, broken rails, a narrow cliff
 -- path with no rail, and the gate of the base temple.
-local Y_TOP = 150 -- the summit plaza (and the top of the road)
+local Y_TOP = 190 -- the summit plaza (and the top of the road)
 local Y_END = 2 -- bottom of the spiral and the final straight (the sand top is about 1)
 local PLATEAU_R = 52 -- summit plaza radius (the citadel stands on its back half)
 local CS = PLATEAU_R / 40 -- the citadel's scale
@@ -82,7 +82,7 @@ local RAIL_H = 4.5 -- rails are taller than half a ball, so a ball can't bounce 
 local R_START = PLATEAU_R + 15 -- road centre where it leaves the summit
 local R_END = 172 -- road centre at the bottom of the spiral (the sand rings fall away out to FALL_OUTER)
 local R_FINISH = 210 -- the finish line, on the last sand ring below the Emperor's Box
-local TURNS = 2.5
+local TURNS = 3
 local SEG_LEN = 4 -- studs between track samples
 local BANK = math.rad(8) -- the spiral is banked: its outer edge is higher
 local FINISH_ANGLE = math.rad(92) -- the finish is roughly in front of the Emperor's Box (+Z)
@@ -520,8 +520,8 @@ local function buildPath(): Path
 	local endAngle = FINISH_ANGLE - math.atan2(straight, R_END)
 	local startAngle = endAngle - sweep
 
-	-- fine steps along the spiral, measuring its length. The radius grows fast near the top and slowly near the
-	-- bottom, so the mountain is a dome with steep cliffs low down, like the picture.
+	-- fine steps along the spiral, measuring its length. The radius grows slowly near the top and faster lower
+	-- down, so the mountain is a tall peak that flares out into a wide bell at its foot, like the picture.
 	local fine: { Vector3 } = {}
 	local lengths: { number } = {}
 	local total = 0
@@ -529,7 +529,7 @@ local function buildPath(): Path
 	for i = 0, steps do
 		local t = i / steps
 		local a = startAngle + sweep * t
-		local r = R_START + (R_END - R_START) * (1 - (1 - t) * (1 - t))
+		local r = R_START + (R_END - R_START) * (0.4 * t + 0.6 * t * t)
 		local p = Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
 		if i > 0 then
 			total += (p - fine[#fine]).Magnitude
@@ -839,7 +839,7 @@ local function buildMountain(path: Path): Mountain
 		local t = math.clamp((y - BASE_Y) / (Y_TOP - BASE_Y), 0, 1)
 		for s = 0, SECTORS - 1 do
 			local a = path.startAngle + (s + 0.5) * sectorAngle
-			local reach = radius
+			local reach = radius - rng:NextNumber(0, 2.2) -- uneven faces, never out into the road
 			for _, n in ipairs(notches) do
 				if mid > n.y0 and mid < n.y1 and math.abs(angleDiff(a, n.angle)) < n.half + sectorAngle / 2 then
 					reach = math.min(reach, n.inner)
@@ -874,19 +874,24 @@ local function buildMountain(path: Path): Mountain
 		end
 		return true
 	end
-	for _ = 1, 750 do
+	for _ = 1, 1500 do
 		local a = rng:NextNumber(0, 2 * math.pi)
 		local cy = rng:NextNumber(BASE_Y + 30, Y_TOP - 4)
-		local size = rng:NextNumber(2.5, 6.5)
+		local size = rng:NextNumber(3, 9)
 		local r = innerRadiusAt(path, cy) - size * 0.35
 		local pos = Vector3.new(math.cos(a) * r, cy, math.sin(a) * r)
-		if clearOfRoad(pos, size * 0.6) then
+		if clearOfRoad(pos, size * 0.75) then
 			local shade = ROCK_LOW:Lerp(ROCK_HIGH, rng:NextNumber(0.2, 1)):Lerp(ROCK_BLUE, rng:NextNumber(0, 0.5))
+			local tall = rng:NextNumber() < 0.35 -- some are tall ribs of rock running down the cliff
 			local crag = part(
 				deco,
 				"Crag",
-				Vector3.new(size * rng:NextNumber(0.8, 1.5), size * rng:NextNumber(0.6, 1.2), size * rng:NextNumber(0.6, 1.1)),
-				CFrame.new(pos) * CFrame.Angles(rng:NextNumber(0, 6.3), rng:NextNumber(0, 6.3), rng:NextNumber(0, 6.3)),
+				if tall
+					then Vector3.new(size * rng:NextNumber(0.5, 0.8), size * rng:NextNumber(1.6, 2.6), size * rng:NextNumber(0.5, 0.8))
+					else Vector3.new(size * rng:NextNumber(0.8, 1.5), size * rng:NextNumber(0.6, 1.2), size * rng:NextNumber(0.6, 1.1)),
+				if tall
+					then CFrame.new(pos) * CFrame.Angles(rng:NextNumber(-0.25, 0.25), rng:NextNumber(0, 6.3), rng:NextNumber(-0.25, 0.25))
+					else CFrame.new(pos) * CFrame.Angles(rng:NextNumber(0, 6.3), rng:NextNumber(0, 6.3), rng:NextNumber(0, 6.3)),
 				shade,
 				Enum.Material.Rock
 			)
