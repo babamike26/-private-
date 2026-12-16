@@ -1695,4 +1695,34 @@ function OlympusRoll.Run(ctx: any): { Player }
 	return winners
 end
 
+
+-- Studio only: builds the risen mountain in workspace.OlympusPreview so it can be looked at in edit mode
+-- (command bar: require(game.ServerStorage.MiniGames.OlympusRoll).Preview()). Delete the folder afterwards.
+function OlympusRoll.Preview(): Instance?
+	if not RunService:IsStudio() then
+		return nil
+	end
+	local old = workspace:FindFirstChild("OlympusPreview")
+	if old then
+		old:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "OlympusPreview"
+	local m = buildMountain(buildPath())
+	for _, d in ipairs(m.model:GetDescendants()) do
+		if d:IsA("WeldConstraint") then
+			d:Destroy()
+		end
+	end
+	for _, d in ipairs(m.model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CFrame = d.CFrame + Vector3.new(0, RISE_DEPTH, 0)
+		end
+	end
+	m.model.Parent = folder
+	folder.Parent = workspace
+	return m.model
+end
+
 return OlympusRoll
