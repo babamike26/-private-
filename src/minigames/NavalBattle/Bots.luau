@@ -1,14 +1,15 @@
 --!strict
 -- Bots (ModuleScript inside NavalBattle)
--- Crew bots fill the stations no player took, so both ships always fight: one at the helm and one at each cannon.
+-- Crew bots fill the cannons no player took, so both ships always fight.
 --
 -- Kept cheap (up to 14 bots):
 -- - a bot is 3 massless, non-colliding parts welded to its ship (no Humanoid, no pathfinding)
 -- - the AI thinks TICK times a second
 -- Bot gunners use the same cannon rules as players (Combat.luau bot API): the cannon turns at its swivel speed and
--- reloads in its own time. A bot steps aside when a player sits down at its cannon.
--- The helm bot is for show: the round loop's autopilot (init.luau) sails any ship with nobody at the helm.
--- A bot hit by a cannonball, a sword or the kraken's arm goes overboard and is out. Bots never count as players.
+-- reloads in its own time; the bot's figure walks the reload drill (Cannon.luau moves it through gun.crewWeld).
+-- A bot steps aside when a player sits down at its cannon, and stays aside while that player reloads.
+-- A cannonball knocks a bot flat for a few seconds. The kraken's arm throws it overboard and it is out.
+-- Bots never count as players.
 --
 -- ServerStorage attributes (read at the start of each battle):
 --   NavalBots = false        no bots (default: on)
@@ -208,6 +209,11 @@ function Bots.start(opts: Options): Handle
 			weld.Part1 = torso
 			weld.C0 = home
 			weld.Parent = torso
+			local gun = ship.guns[gunIndex]
+			if gun then
+				gun.crewWeld = weld
+				gun.crewHome = home
+			end
 			local bot: Bot = {
 				crew = index,
 				role = role,
@@ -236,10 +242,20 @@ function Bots.start(opts: Options): Handle
 		end
 	end
 
+	-- hands the bot's figure to the cannon's reload drill, or takes it back (stunned, aside, gone)
+	local function setDrill(bot: Bot, on: boolean)
+		local gun = opts.crews[bot.crew].ship.guns[bot.gunIndex]
+		if gun then
+			gun.crewWeld = if on then bot.weld else nil
+			gun.crewHome = if on then bot.home else nil
+		end
+	end
+
 	local function remove(bot: Bot)
 		if not bot.alive then
 			return
 		end
+		setDrill(bot, false)
 		bot.alive = false
 		byModel[bot.model] = nil
 	end
@@ -256,10 +272,11 @@ function Bots.start(opts: Options): Handle
 
 	-- ===== roles =====
 	local function standBy(bot: Bot, seat: BasePart)
-		-- make room for a player who takes this station
-		local aside = (seat :: any).Occupant ~= nil
+		-- make room for a player who takes this station (and who keeps it while reloading)
+		local aside = (seat :: any).Occupant ~= nil or seat:GetAttribute("NavalBusy") == true
 		if aside ~= bot.aside then
 			bot.aside = aside
+			setDrill(bot, not aside)
 			bot.weld.C0 = if aside then bot.home * STEP_ASIDE else bot.home
 		end
 	end
@@ -284,7 +301,7 @@ function Bots.start(opts: Options): Handle
 		-- pick a point on the enemy ship: somewhere along the hull, at the waterline, the gun deck or the main deck
 		local aim = bot.aim
 		if not aim then
-			local heights = { 1.5, 5.5, 5.5, 10.5 }
+			local heights = { 1, 6.5, 6.5, 11.5, 16.5 }
 			aim = Vector3.new(
 				rng:NextNumber(-skill.miss, skill.miss),
 				heights[rng:NextInteger(1, #heights)] + rng:NextNumber(-skill.miss, skill.miss) * 0.3,
@@ -340,6 +357,7 @@ function Bots.start(opts: Options): Handle
 				elseif bot.downUntil then
 					if now >= bot.downUntil then
 						bot.downUntil = nil
+						setDrill(bot, not bot.aside)
 						bot.weld.C0 = if bot.aside then bot.home * STEP_ASIDE else bot.home
 					end
 				elseif not ship.sinking then
@@ -384,6 +402,7 @@ function Bots.start(opts: Options): Handle
 		end
 		bot.downUntil = os.clock() + STUN_TIME
 		bot.aim = nil
+		setDrill(bot, false)
 		bot.weld.C0 = bot.home * FLAT
 	end
 

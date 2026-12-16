@@ -2,9 +2,11 @@
 -- Kraken (ModuleScript inside NavalBattle)
 -- The beast in the pit of the whirlpool.
 --
--- The body (head dome, eyes, beak, ring of teeth) and eight idle tentacles are anchored parts. The server builds
--- them once; NavalCombatClient sways the idle tentacles on every client (model attributes Angle, Base, SegLen,
--- Phase; maths in ReplicatedStorage.NavalKrakenPose), so the sway costs no network traffic.
+-- The body (head dome, eyes, the fleshy mouth ring and a squid's beak: two hooked, curved mandibles like a
+-- parrot's) and eight idle tentacles are anchored parts. The server builds them once; NavalCombatClient sways the
+-- idle tentacles on every client (model attributes Angle, Base, SegLen, Phase; maths in
+-- ReplicatedStorage.NavalKrakenPose), so the sway costs no network traffic.
+-- A tentacle is a chain of tapered cylinders (S1..Sn) with a ball at every joint (J1..Jn), so it bends smoothly.
 --
 -- Three more arms are moved by the server, only while they act:
 --   2 grab arms: a swimmer the current carries to the pit is seized, lifted over the beak, dropped in and
@@ -27,13 +29,16 @@ Kraken.GRAB_RADIUS = 27 -- a swimmer this close to the centre is seized (if an a
 local DOME_RADIUS = 14
 local DOME_DEPTH = 24 -- dome centre below the water surface
 local IDLE_ARMS = 8
-local IDLE_SEGMENTS = 9
-local IDLE_SEG_LENGTH = 5.2
+local IDLE_SEGMENTS = 13
+local IDLE_SEG_LENGTH = 3.6
 local IDLE_BASE_RADIUS = 20
 local IDLE_BASE_DEPTH = 17
-local GRAB_SEGMENTS = 10
-local STRIKE_SEGMENTS = 10
-local JAW_IDLE = 0.3 -- how far shut the beak rests (0 = wide open, 1 = shut)
+local GRAB_SEGMENTS = 14
+local STRIKE_SEGMENTS = 16
+local JAW_IDLE = 0.62 -- how far shut the beak rests (0 = wide open, 1 = shut)
+local JAW_OPEN, JAW_SWING = -40, 46 -- degrees: a mandible's lean at 0, and how far it swings in to 1
+local BEAK_PIECES = 6 -- each mandible is a chain of plates, every one turned a little further inward
+local BEAK_CURL = math.rad(14)
 
 -- the seizing of a swimmer, seconds from the grab
 local T_REACH = 0.5 -- the arm reaches the swimmer
@@ -61,8 +66,10 @@ local STRIKE_PUSH, STRIKE_LIFT = 55, 30
 
 local BODY = Color3.fromRGB(104, 28, 40)
 local BODY_DARK = Color3.fromRGB(70, 18, 30)
+local BODY_PALE = Color3.fromRGB(168, 84, 88)
 local BEAK = Color3.fromRGB(38, 30, 34)
-local BONE = Color3.fromRGB(232, 224, 200)
+local BEAK_BASE = Color3.fromRGB(122, 84, 48) -- a squid's beak is amber at the root and black at the tip
+local BEAK_TIP = Color3.fromRGB(14, 10, 10)
 local GULLET = Color3.fromRGB(170, 20, 30)
 local EYE = Color3.fromRGB(255, 205, 40)
 
@@ -93,7 +100,7 @@ export type Handle = {
 	stop: () -> (),
 }
 
-type Arm = { parts: { BasePart }, dias: { number }, busy: boolean, shown: boolean }
+type Arm = { parts: { BasePart }, joints: { BasePart }, dias: { number }, busy: boolean, shown: boolean }
 
 type Grab = {
 	player: Player,
@@ -149,13 +156,14 @@ function Kraken.start(opts: Options): Handle
 	dome.CanQuery = true
 	local mantle = block(model, "Mantle", Vector3.one * 34, CFrame.new(domeCentre - Vector3.new(0, 20, 0)), BODY_DARK)
 	mantle.Shape = Enum.PartType.Ball
+	-- the mouth: a fleshy ring of lobes round a dark throat; the beak stands in it
 	local throat =
-		block(model, "Throat", Vector3.new(1.2, 12, 12), CFrame.new(mouth) * CFrame.Angles(0, 0, math.pi / 2), BEAK)
+		block(model, "Throat", Vector3.new(1.2, 13, 13), CFrame.new(mouth) * CFrame.Angles(0, 0, math.pi / 2), BEAK)
 	throat.Shape = Enum.PartType.Cylinder
 	local gullet = block(
 		model,
 		"Gullet",
-		Vector3.new(1.3, 6.5, 6.5),
+		Vector3.new(1.3, 5.5, 5.5),
 		CFrame.new(mouth + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.pi / 2),
 		GULLET
 	)
@@ -166,16 +174,30 @@ function Kraken.start(opts: Options): Handle
 	gulletLight.Range = 26
 	gulletLight.Brightness = 2
 	gulletLight.Parent = gullet
-	for i = 0, 13 do
-		local a = i / 14 * math.pi * 2
-		local at = mouth + Vector3.new(math.cos(a) * 5.4, 1.2, math.sin(a) * 5.4)
-		block(
+	for i = 0, 9 do
+		local a = i / 10 * math.pi * 2
+		local lobe = block(
 			model,
-			"Tooth",
-			Vector3.new(0.9, 2.8, 0.9),
-			CFrame.lookAt(at, at + Vector3.new(-math.sin(a), 0, math.cos(a))) * CFrame.Angles(0, 0, math.rad(-22)),
-			BONE
+			"Lip",
+			Vector3.new(4.6, 3.4, 4.6),
+			CFrame.new(mouth + Vector3.new(math.cos(a) * 8.2, -0.9, math.sin(a) * 8.2)),
+			BODY_PALE
 		)
+		lobe.Shape = Enum.PartType.Ball
+	end
+	-- darker blotches on the head, and a heavy brow over each eye
+	for i = 1, 9 do
+		local a = i * 2.4
+		local tilt = math.rad(38 + (i * 37) % 40)
+		local dir = Vector3.new(math.cos(a) * math.sin(tilt), math.cos(tilt), math.sin(a) * math.sin(tilt))
+		local spot = block(
+			model,
+			"Blotch",
+			Vector3.one * (2.6 + (i % 3) * 1.1),
+			CFrame.new(domeCentre + dir * (DOME_RADIUS - 0.75)),
+			BODY_DARK
+		)
+		spot.Shape = Enum.PartType.Ball
 	end
 	-- eyes, on the side of the head that faces the Emperor's Box (+Z)
 	for _, s in ipairs({ -1, 1 }) do
@@ -194,27 +216,82 @@ function Kraken.start(opts: Options): Handle
 		block(
 			model,
 			"Pupil",
-			Vector3.new(0.9, 4.2, 0.6),
+			Vector3.new(4.2, 1.1, 0.6),
 			CFrame.lookAt(at + dir * 2.3, at + dir * 4, Vector3.yAxis),
 			Color3.new(0, 0, 0)
 		)
+		-- the brow: a slab that leans down toward the middle, so the beast scowls
+		block(
+			model,
+			"Brow",
+			Vector3.new(6.4, 1.5, 2.6),
+			CFrame.lookAt(at + dir * 1.6 + Vector3.new(0, 2.7, 0), at + dir * 4 + Vector3.new(0, 2.7, 0), Vector3.yAxis)
+				* CFrame.Angles(0, 0, s * math.rad(-20)),
+			BODY_DARK
+		)
 	end
 
-	-- the beak: two plates hinged at the rim of the throat
+	-- the beak: two hooked mandibles hinged at the rim of the throat, like a parrot's beak. Each is a chain of
+	-- plates that narrows and curls inward to a point. The larger one overlaps the smaller when the beak shuts.
 	local jaws: { Model } = {}
 	local function jawCf(s: number, close: number): CFrame
-		local angle = math.rad(-25 + 113 * close)
-		return CFrame.new(mouth + Vector3.new(s * 6.2, 0, 0)) * CFrame.Angles(0, 0, s * angle) * CFrame.new(0, 3.5, 0)
+		local angle = math.rad(JAW_OPEN + JAW_SWING * close)
+		return CFrame.new(mouth + Vector3.new(s * 6.2, 0, 0)) * CFrame.Angles(0, 0, s * angle)
 	end
 	for _, s in ipairs({ -1, 1 }) do
 		local jaw = Instance.new("Model")
 		jaw.Name = "Jaw"
-		local cf = jawCf(s, JAW_IDLE)
-		local plate = block(jaw, "Plate", Vector3.new(1.4, 7, 10), cf, BEAK)
-		for _, z in ipairs({ -3.6, -1.2, 1.2, 3.6 }) do
-			block(jaw, "Fang", Vector3.new(1.7, 0.9, 0.9), cf * CFrame.new(-s * 1.3, 2.8, z), BONE)
+		local hinge = jawCf(s, JAW_IDLE)
+		local pin = block(jaw, "Hinge", Vector3.one * 0.4, hinge, BEAK)
+		pin.Transparency = 1
+		local scale = if s < 0 then 1 else 0.8 -- the upper mandible is the bigger one
+		local length = 2.1 * scale
+		local at = hinge
+		for i = 1, BEAK_PIECES do
+			local k = (i - 1) / (BEAK_PIECES - 1)
+			local color = BEAK_BASE:Lerp(BEAK_TIP, math.min(1, k * 1.5))
+			local width = (9.5 - 7.9 * k * k) * scale
+			local thick = (2.5 - 1.6 * k) * scale
+			local mid = at * CFrame.new(0, length / 2, 0)
+			local plate = block(jaw, "Plate", Vector3.new(thick, length * 1.45, width), mid, color)
+			plate.Reflectance = 0.18
+			-- rounded shoulders, so the mandible reads as a curved shell and not as a flat board
+			for _, z in ipairs({ -1, 1 }) do
+				local edge = block(
+					jaw,
+					"Edge",
+					Vector3.new(length * 1.45, thick * 1.5, thick * 1.5),
+					mid * CFrame.new(-s * thick * 0.35, 0, z * width / 2) * CFrame.Angles(0, 0, math.pi / 2),
+					color
+				)
+				edge.Shape = Enum.PartType.Cylinder
+				edge.Reflectance = 0.18
+			end
+			-- the ridge down the back of the beak
+			local ridge = block(
+				jaw,
+				"Ridge",
+				Vector3.new(thick * 0.9, length * 1.45, width * 0.3),
+				mid * CFrame.new(s * thick * 0.45, 0, 0),
+				color:Lerp(BEAK_TIP, 0.4)
+			)
+			ridge.Reflectance = 0.22
+			at = at * CFrame.new(0, length, 0) * CFrame.Angles(0, 0, s * BEAK_CURL)
 		end
-		jaw.PrimaryPart = plate
+		-- the hooked point
+		local tip = Instance.new("WedgePart")
+		tip.Name = "Hook"
+		tip.Size = Vector3.new(1.5 * scale, 2.6 * scale, 1.5 * scale)
+		tip.CFrame = at * CFrame.new(0, 1.0 * scale, 0) * CFrame.Angles(0, s * math.pi / 2, 0)
+		tip.Color = BEAK_TIP
+		tip.Material = Enum.Material.SmoothPlastic
+		tip.Reflectance = 0.22
+		tip.Anchored = true
+		tip.CanCollide = false
+		tip.CanTouch = false
+		tip.CanQuery = false
+		tip.Parent = jaw
+		jaw.PrimaryPart = pin
 		jaw.Parent = model
 		table.insert(jaws, jaw)
 	end
@@ -237,6 +314,14 @@ function Kraken.start(opts: Options): Handle
 		return p
 	end
 
+	-- the ball that rounds off the joint at the far end of a segment
+	local function joint(parent: Instance, name: string, dia: number): Part
+		local p = block(parent, name, Vector3.one * dia, hidden, BODY)
+		p.Shape = Enum.PartType.Ball
+		p.Reflectance = 0.06
+		return p
+	end
+
 	-- idle ones: built in their t = 0 pose; the clients sway them
 	for i = 1, IDLE_ARMS do
 		local angle = (i - 0.5) / IDLE_ARMS * math.pi * 2
@@ -251,9 +336,15 @@ function Kraken.start(opts: Options): Handle
 		tentacle:SetAttribute("Phase", phase)
 		local frames = KrakenPose.sway(base, angle, IDLE_SEGMENTS, IDLE_SEG_LENGTH, phase, 0)
 		for s = 1, IDLE_SEGMENTS do
-			local dia = 5.2 - (s - 1) * (3.9 / (IDLE_SEGMENTS - 1))
-			local p = segment(tentacle, "S" .. s, dia, IDLE_SEG_LENGTH * 1.3)
+			-- a smooth taper: thick at the root, a fine tip
+			local function diaAt(n: number): number
+				local k = (n - 1) / IDLE_SEGMENTS
+				return 5.4 * (1 - k) ^ 0.8 + 0.7
+			end
+			local p = segment(tentacle, "S" .. s, (diaAt(s) + diaAt(s + 1)) / 2, IDLE_SEG_LENGTH)
 			p.CFrame = frames[s]
+			local j = joint(tentacle, "J" .. s, diaAt(s + 1))
+			j.CFrame = frames[s] * CFrame.new(IDLE_SEG_LENGTH / 2, 0, 0)
 		end
 		tentacle.Parent = model
 	end
@@ -262,32 +353,37 @@ function Kraken.start(opts: Options): Handle
 		local holder = Instance.new("Model")
 		holder.Name = name
 		local parts: { BasePart } = {}
+		local joints: { BasePart } = {}
 		local dias: { number } = {}
 		for s = 1, segments do
 			local dia = baseDia + (tipDia - baseDia) * (s - 1) / (segments - 1)
+			local nextDia = baseDia + (tipDia - baseDia) * math.min(s, segments - 1) / (segments - 1)
 			parts[s] = segment(holder, "S" .. s, dia, 5)
+			joints[s] = joint(holder, "J" .. s, (dia + nextDia) / 2)
 			dias[s] = dia
 		end
 		holder.Parent = model
-		return { parts = parts, dias = dias, busy = false, shown = false }
+		return { parts = parts, joints = joints, dias = dias, busy = false, shown = false }
 	end
 
 	local function poseArm(arm: Arm, p0: Vector3, p1: Vector3, p2: Vector3)
 		local frames, lengths = KrakenPose.reach(p0, p1, p2, #arm.parts)
 		for i, part in ipairs(arm.parts) do
-			local want = math.max(0.5, lengths[i] * 1.3)
-			if math.abs(part.Size.X - want) > 0.4 then
+			local want = math.max(0.5, lengths[i])
+			if math.abs(part.Size.X - want) > 0.3 then
 				part.Size = Vector3.new(want, arm.dias[i], arm.dias[i])
 			end
 			part.CFrame = frames[i]
+			arm.joints[i].CFrame = frames[i] * CFrame.new(lengths[i] / 2, 0, 0)
 		end
 		arm.shown = true
 	end
 
 	local function hideArm(arm: Arm)
 		if arm.shown then
-			for _, part in ipairs(arm.parts) do
+			for i, part in ipairs(arm.parts) do
 				part.CFrame = hidden
+				arm.joints[i].CFrame = hidden
 			end
 			arm.shown = false
 		end
@@ -511,7 +607,7 @@ function Kraken.start(opts: Options): Handle
 			return (rootCf * CFrame.new(x, y, s.z)).Position
 		end
 		local base = at(15, -8) -- in the water on the whirlpool side
-		local up = at(11, 36)
+		local up = at(11, Ship.DECK_Y + 27)
 		local across = at(-12, Ship.DECK_Y + 1.6)
 		local tip: Vector3
 		local bend: Vector3

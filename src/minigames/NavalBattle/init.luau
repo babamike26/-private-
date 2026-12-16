@@ -6,17 +6,17 @@
 -- ===== The battle =====
 -- Two ships, Corcyra and Corinth, players split evenly; bots crew the empty cannons.
 -- The ships are on rails: they sail the same circle round the whirlpool, always on opposite sides of it, and
--- fire their starboard guns at each other across the kraken. Nobody steers (no helmsman in this version).
+-- fire their starboard guns (three each; there are none to port) at each other across the kraken. Nobody steers
+-- (no helmsman in this version). Crew without a cannon are deckhands: they patch the hull from the lower deck.
 -- Child modules:
 --   Ship.luau       builds and sails a galley; sections break, hull holes leak, a flooded ship sinks.
---   Cannon.luau     one swivel cannon with its 10 second reload drill.
+--   Cannon.luau     one swivel cannon with its 10 second reload drill (the gunner walks it).
 --   Combat.luau     aiming, firing, cannonballs. NavalCombatClient (src/client) is the player side.
---   Sword.luau      a one-handed physics sword for everyone (from Gladiator Duels): hits shove, they do not wound.
 --   Whirlpool.luau  the funnel in the water, the current and the storm.
 --   Kraken.luau     seizes swimmers who reach the pit and eats them; strikes the ships with an arm.
 --   Bots.luau       crew bots at the cannons.
--- In the water the current carries a swimmer round and inward. Ladders on the hulls lead back aboard (either
--- ship: boarding the enemy is allowed). Whoever reaches the pit is the kraken's and is out.
+-- In the water the current carries a swimmer round and inward. Ladders on the hulls lead back aboard.
+-- Whoever reaches the pit is the kraken's and is out.
 -- The round ends when one crew has nobody left, a short time after a ship has sunk, or at the time limit.
 -- Winner: the crew with players left whose ship is afloat (then most players, then the drier hull).
 -- Studio test switch: ServerStorage attribute NavalTestRole = "Gunner" | "Marine" | "Overboard" changes where
@@ -60,7 +60,6 @@ local Combat = require(script.Combat)
 local Bots = require(script.Bots)
 local Kraken = require(script.Kraken)
 local Ship = require(script.Ship)
-local Sword = require(script.Sword)
 local Whirlpool = require(script.Whirlpool)
 
 local NavalBattle = {}
@@ -507,7 +506,6 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 	local bots: Bots.Handle? = nil
 	local whirlpool: Whirlpool.Handle? = nil
 	local kraken: Kraken.Handle? = nil
-	local sword: Sword.Handle? = nil
 
 	-- the current's hold on each swimmer: a flat push that leaves rising and sinking to the swimmer
 	local vortex: { [Player]: { attachment: Attachment, push: LinearVelocity } } = {}
@@ -542,9 +540,6 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 	end
 
 	local function knockOut(player: Player)
-		if sword then
-			sword.remove(player)
-		end
 		freeFromCurrent(player)
 		setSwimText(player, nil)
 		unseat(player)
@@ -601,7 +596,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 					slots.guns[g] = false
 				else
 					local spots = ship.standSpots
-					station = { role = "Marine", spot = spots[(rawSlot - 1) % #spots + 1] }
+					station = { role = "Deckhand", spot = spots[(rawSlot - 1) % #spots + 1] }
 				end
 				stations[player] = station
 			end
@@ -676,7 +671,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 				end
 			end,
 			extraExclude = if botHandle then botHandle.folders else nil,
-			-- a cannonball knocks a bot flat for a while; only the sword and the kraken put one overboard
+			-- a cannonball knocks a bot flat for a while; only the kraken puts one overboard
 			onBotHit = if botHandle
 				then function(model: Model, _dir: Vector3, _push: number, _lift: number)
 					botHandle.stun(model)
@@ -714,9 +709,6 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 				return ctx.GetAlive()
 			end,
 			onGrab = function(player: Player)
-				if sword then
-					sword.remove(player)
-				end
 				freeFromCurrent(player)
 				unseat(player)
 				setSwimText(player, "The kraken has you!")
@@ -739,18 +731,6 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 		})
 		kraken = beast
 		beast.emerge(os.clock() + 1) -- the entrance fills the countdown before the ships move
-
-		local blades = Sword.start({
-			crewOf = fight.crewOf,
-			isAlive = function(player: Player): boolean
-				return ctx.IsAlive(player)
-			end,
-			isHeld = beast.isHeld,
-			knockback = fight.knockback,
-			fx = fight.fx,
-			onBotHit = if botHandle then botHandle.onHit else nil,
-		})
-		sword = blades
 
 		local crewed = 0
 		for _, crew in ipairs(crews) do
@@ -809,9 +789,6 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 
 			if not armed and now - boardTime > 1 then
 				armed = true
-				for _, player in ipairs(ctx.GetAlive()) do
-					blades.add(player)
-				end
 				if testRole == "Overboard" and players[1] then
 					-- test hook: the first player starts in the water, in the whirlpool's reach
 					local a = math.random() * math.pi * 2
@@ -834,7 +811,6 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			end
 			beast.step(dt, now, locked)
 			pool.step(now)
-			blades.step(now)
 
 			-- the water: the current carries swimmers round and inward; the kraken takes whoever reaches the pit
 			if now - boardTime > WATER_GRACE then
@@ -1015,7 +991,6 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			end
 		end
 	end
-	close("sword", sword and sword.stop)
 	close("kraken", kraken and kraken.stop)
 	close("combat", combat and combat.stop)
 	close("bots", bots and bots.stop)

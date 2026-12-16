@@ -5,7 +5,9 @@
 -- Gunners sit at a cannon. NavalCombatClient (StarterPlayerScripts) sends the direction they aim at a few
 -- times a second; the server turns the cannon toward it at a fixed swivel speed, inside the cannon's arc.
 -- A click fires along the bore as it points on the server at that moment (not where the click was).
--- Nobody loads: after a shot the cannon runs its reload drill by itself (Cannon.luau, 10 s) and is loaded again.
+-- After a shot the gunner reloads (Cannon.luau, 10 s): the player's character leaves the seat and is walked
+-- through the drill (muzzle, powder keg, muzzle, shot rack, muzzle), then sits down again at the loaded gun.
+-- A player who walks away from the gun gives it up; the drill still ends by itself.
 -- A cannonball is a server-moved anchored ball (spherecast each frame). It breaks the ship section it hits and
 -- can fly on through the hull (Ship.hitPart), and it knocks a player hard, usually overboard.
 --
@@ -13,12 +15,14 @@
 --   ("Aim", direction: Vector3)   seated gunner: turn my cannon toward this direction
 --   ("Fire")                      seated gunner: fire it
 -- server -> clients, for effects only: (kind: string, position: Vector3, extra: any?)
---   "Boom" (extra = bore direction), "Splash", "Crack", "Hit", and the kinds init.luau and Kraken.luau send.
+--   "Boom" (extra = bore direction), "Splash", "Crack" (extra = the ball's direction), "Hit", and the kinds
+--   init.luau and Kraken.luau send.
 -- Player attributes the client reads: NavalRole, NavalShip, NavalGun (cannon number), NavalLoaded,
 -- NavalReloadEnd (server time). All are removed when the battle ends.
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 
 local Cannon = require(script.Parent.Cannon)
@@ -40,6 +44,8 @@ local SWIVEL_RATE = math.rad(75) -- how fast a cannon turns, per second
 local ELEVATE_RATE = math.rad(45)
 local HOLD_LEVEL_UNTIL = 9.2 -- during the reload drill the barrel is held straight and level until this time
 local BOT_AIM_TOLERANCE = math.rad(2.5) -- a bot fires once its cannon points this close to its aim
+local DRILL_REACH = 13 -- a reloading player farther than this from the gun has left it
+local BUSY_ATTRIBUTE = "NavalBusy" -- on a gun seat: a player is reloading this gun (its bot stays aside)
 local MAX_PIERCE = 2 -- sections one ball can break and fly through
 local PIERCE_KEEP = 0.6 -- share of its speed a ball keeps after breaking a section
 local SINK_DEPTH = 7 -- a ball is removed this far under the surface
@@ -105,6 +111,9 @@ type Piece = {
 	reloadEnd: number?, -- server time, for the gunner's screen
 	wantYaw: number,
 	wantPitch: number,
+	operator: Player?, -- the player who fired and is now reloading
+	drillStep: number,
+	nextMove: number,
 }
 
 type Projectile = {
@@ -315,7 +324,7 @@ function Combat.start(opts: Options): Handle
 		elseif kind == "ship" then
 			local index = who :: number
 			local crew = opts.crews[index]
-			fx("Crack", result.Position)
+			fx("Crack", result.Position, if p.vel.Magnitude > 0.01 then p.vel.Unit else nil)
 			if not crew or index == p.crewIndex or not inst:IsA("BasePart") then
 				return true
 			end
@@ -382,18 +391,67 @@ function Combat.start(opts: Options): Handle
 			and piece.ship.root.Parent ~= nil
 	end
 
-	local function firePiece(piece: Piece, shooter: Model?)
+	-- the gun a player is reloading (they are on their feet, so they have no seat to find it by)
+	local drilling: { [Player]: Piece } = {}
+
+	local function endDrill(piece: Piece)
+		local player = piece.operator
+		if not player then
+			return
+		end
+		piece.operator = nil
+		if drilling[player] == piece then
+			drilling[player] = nil
+		end
+		local seat = piece.gun.seat
+		if seat.Parent then
+			seat.Disabled = false
+			seat:SetAttribute(BUSY_ATTRIBUTE, nil)
+		end
+	end
+
+	local function firePiece(piece: Piece, shooter: Player?)
 		local dir, from = Cannon.bore(piece.gun)
 		piece.loaded = false
 		piece.reloadStart = os.clock()
 		piece.reloadEnd = workspace:GetServerTimeNow() + Cannon.RELOAD_TIME
 		Cannon.setLoaded(piece.gun, false)
 		local exclude: { Instance } = { piece.ship.model }
-		if shooter then
-			table.insert(exclude, shooter)
+		local character = shooter and shooter.Character
+		if character then
+			table.insert(exclude, character)
 		end
 		launch(from, dir, piece.crewIndex, exclude)
 		fx("Boom", from, dir)
+		if shooter then
+			-- the gunner gets up and reloads; the seat is kept for them
+			piece.operator = shooter
+			piece.drillStep = 0
+			piece.nextMove = 0
+			drilling[shooter] = piece
+			opts.unseat(shooter)
+			piece.gun.seat.Disabled = true
+			piece.gun.seat:SetAttribute(BUSY_ATTRIBUTE, true)
+		end
+	end
+
+	-- The reloading player's body frame in gun space, or nil if they have left the gun (dead, taken by the
+	-- kraken, overboard, walked off or sat down somewhere else).
+	local function operatorBody(piece: Piece): (CFrame?, Humanoid?)
+		local player = piece.operator
+		if not player or not opts.isAlive(player) then
+			return nil, nil
+		end
+		local humanoid = getHumanoid(player)
+		local root = getRoot(player)
+		if not humanoid or not root or humanoid.SeatPart or root.Anchored then
+			return nil, nil
+		end
+		local body = (piece.ship.root.CFrame * piece.gun.mount):ToObjectSpace(root.CFrame)
+		if body.Position.Magnitude > DRILL_REACH then
+			return nil, nil
+		end
+		return body, humanoid
 	end
 
 	local function seatedPiece(player: Player): Piece?
@@ -430,7 +488,7 @@ function Combat.start(opts: Options): Handle
 				lastFire[player] = now
 				local piece = seatedPiece(player)
 				if piece and piece.loaded then
-					firePiece(piece, player.Character)
+					firePiece(piece, player)
 				end
 			end
 		end)
@@ -455,6 +513,9 @@ function Combat.start(opts: Options): Handle
 				reloadEnd = nil,
 				wantYaw = 0,
 				wantPitch = 0,
+				operator = nil,
+				drillStep = 0,
+				nextMove = 0,
 			}
 			table.insert(pieces, piece)
 			pieceBySeat[gun.seat] = piece
@@ -479,14 +540,47 @@ function Combat.start(opts: Options): Handle
 				local start = piece.reloadStart
 				if start then
 					local t = now - start
+					local body, humanoid = operatorBody(piece)
+					if piece.operator and not body and t > 0.7 then -- (the first moment: still getting up)
+						endDrill(piece) -- they left: the gun finishes by itself and is free for anyone
+					end
 					if t >= Cannon.RELOAD_TIME then
 						piece.reloadStart = nil
 						piece.reloadEnd = nil
 						piece.loaded = true
 						Cannon.restPose(gun)
 						Cannon.setLoaded(gun, true)
+						endDrill(piece)
+						-- back to the seat, ready to fire
+						if humanoid and gun.seat.Parent and not gun.seat.Occupant then
+							gun.seat:Sit(humanoid)
+						end
 					else
-						Cannon.reloadPose(gun, t)
+						Cannon.reloadPose(gun, t, body)
+						if body and humanoid then
+							local stepIndex, spot = Cannon.drillTarget(t)
+							if stepIndex ~= piece.drillStep and RunService:IsStudio() then
+								print(
+									string.format(
+										"Naval Battle: reload step %d at %.1f s, gunner at (%.1f, %.1f, %.1f) in gun space",
+										stepIndex,
+										t,
+										body.Position.X,
+										body.Position.Y,
+										body.Position.Z
+									)
+								)
+							end
+							-- Walk to the step's place. The deck moves, so the goal (a world point) is renewed a few
+							-- times a second; a goal is dropped once the gunner is there, so they stand still to work.
+							local away = Vector3.new(spot.X - body.Position.X, 0, spot.Z - body.Position.Z).Magnitude
+							if stepIndex ~= piece.drillStep or (away > 1 and now >= piece.nextMove) then
+								piece.drillStep = stepIndex
+								piece.nextMove = now + 0.15
+								local goal = piece.ship.root.CFrame * gun.mount * CFrame.new(spot.X, 3, spot.Z)
+								humanoid:MoveTo(goal.Position)
+							end
+						end
 						if t < HOLD_LEVEL_UNTIL then
 							wantYaw, wantPitch = 0, 0
 						end
@@ -503,6 +597,8 @@ function Combat.start(opts: Options): Handle
 				if moved then
 					Cannon.pose(gun)
 				end
+			elseif piece.operator then
+				endDrill(piece) -- the gun is wrecked or the ship is going down
 			end
 		end
 
@@ -512,7 +608,7 @@ function Combat.start(opts: Options): Handle
 			for _, crew in ipairs(opts.crews) do
 				for _, player in ipairs(crew.players) do
 					if opts.isAlive(player) then
-						local piece = seatedPiece(player)
+						local piece = seatedPiece(player) or drilling[player]
 						setAttr(player, "NavalGun", if piece then piece.gun.index else nil)
 						setAttr(player, "NavalLoaded", if piece then piece.loaded else nil)
 						setAttr(player, "NavalReloadEnd", if piece then piece.reloadEnd else nil)
@@ -559,7 +655,7 @@ function Combat.start(opts: Options): Handle
 			local piece = botPiece(index, gunIndex)
 			local dir = validAim(aim)
 			-- a player sitting at this cannon has it, not the bot
-			if locked or not piece or not dir or not usable(piece) or piece.gun.seat.Occupant then
+			if locked or not piece or not dir or not usable(piece) or piece.gun.seat.Occupant or piece.operator then
 				return false
 			end
 			setWant(piece, dir)

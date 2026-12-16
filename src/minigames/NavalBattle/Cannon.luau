@@ -8,8 +8,9 @@
 -- Moving groups (each is welded to the ship's hull with one Weld; the server changes only that Weld's C0):
 --   Yoke    the carriage: bed, cheeks, axles, wheels. Turns (yaw) and slides back (recoil).
 --   Pivot   the barrel, on its trunnions. Turns with the carriage and tilts (pitch). Its LookVector is the bore.
---   Rod, Charge, Ball, Hand   the reload drill: a ramrod, a powder charge, a cannonball and the deckhand who
---                             works them. Nobody has to load: Combat.luau starts the drill after every shot.
+--   Rod, Charge, Ball   the reload drill: a ramrod, a powder charge and a cannonball. The gunner works them: a
+--                       player's own character walks the drill (Combat.luau sends it from place to place), a
+--                       crew bot's figure is moved through it here (crewWeld). Nobody else has to load.
 -- Everything else (turntable, seat, powder keg, ball stack) is welded in place.
 
 local Debris = game:GetService("Debris")
@@ -29,7 +30,9 @@ export type Gun = {
 	rodWeld: Weld,
 	chargeWeld: Weld,
 	ballWeld: Weld,
-	handWeld: Weld,
+	-- a crew bot at this cannon (set by Bots.luau): the weld that holds its figure to the hull, and its C0 at rest
+	crewWeld: Weld?,
+	crewHome: CFrame?,
 	charge: BasePart,
 	ball: BasePart,
 	match: BasePart, -- glows while the gun is loaded
@@ -51,8 +54,6 @@ local IRON = Color3.fromRGB(46, 46, 52)
 local BLACK = Color3.fromRGB(12, 12, 14)
 local BRONZE = Color3.fromRGB(176, 120, 52)
 local LINEN = Color3.fromRGB(226, 214, 186)
-local SKIN = Color3.fromRGB(234, 184, 146)
-local LEGS = Color3.fromRGB(60, 50, 40)
 
 local ALONG_Z = CFrame.Angles(0, math.pi / 2, 0) -- a cylinder with its axis along Z
 local UPRIGHT = CFrame.Angles(0, 0, math.pi / 2) -- a cylinder with its axis along Y
@@ -66,8 +67,9 @@ local AT_MUZZLE = Vector3.new(1.75, 0, -1.9)
 local AT_KEG = Vector3.new(2.3, 0, 1.3)
 local AT_STACK = Vector3.new(2.3, 0, -0.5)
 local FACE_OUT, FACE_GUN, FACE_STORE = 0, math.pi / 2, -math.pi / 2
-local TORSO_Y = 3 -- deckhand torso centre above the deck
+local TORSO_Y = 3 -- the gunner's body centre above the deck
 local ROD_LENGTH = 5.2
+local SEAT_Z = 5.2 -- the gunner's seat, behind the carriage's recoil
 
 type Key = { t: number, p: Vector3, face: number }
 local WALK: { Key } = {
@@ -106,16 +108,8 @@ type Built = {
 	solid: { BasePart }, -- parts a cannonball can hit
 }
 
--- base: the hull's CFrame while building. parent: the ship model. team colour dresses the deckhand.
-function Cannon.build(
-	index: number,
-	side: number,
-	mount: CFrame,
-	root: BasePart,
-	base: CFrame,
-	parent: Instance,
-	teamColor: Color3
-): Gun
+-- base: the hull's CFrame while building. parent: the ship model.
+function Cannon.build(index: number, side: number, mount: CFrame, root: BasePart, base: CFrame, parent: Instance): Gun
 	local model = Instance.new("Model")
 	model.Name = "Cannon" .. index
 	model:SetAttribute("NavalGunIndex", index)
@@ -193,7 +187,7 @@ function Cannon.build(
 	local seat = Instance.new("Seat")
 	seat.Name = "GunSeat"
 	seat.Size = Vector3.new(2, 0.6, 2)
-	seat.CFrame = origin * CFrame.new(0, 0.3, 3.7)
+	seat.CFrame = origin * CFrame.new(0, 0.3, SEAT_Z)
 	seat.Color = DARK_WOOD
 	seat.Material = Enum.Material.Wood
 	seat.Massless = true
@@ -305,28 +299,6 @@ function Cannon.build(
 	local shot = ball("LoadShot", 0.95, BALL_REST, IRON, Enum.Material.Metal)
 	local ballWeld = moving(shot, BALL_REST)
 
-	local homeCf = CFrame.new(HOME.X, TORSO_Y, HOME.Z)
-	local torso = part("Deckhand", Vector3.new(2, 2, 1), homeCf, teamColor, Enum.Material.SmoothPlastic)
-	local handWeld = moving(torso, homeCf)
-	local head = ball("DeckhandHead", 1.3, homeCf * CFrame.new(0, 1.65, 0), SKIN, Enum.Material.SmoothPlastic)
-	fix(head, torso)
-	fix(
-		part("DeckhandLegs", Vector3.new(1.8, 2, 0.9), homeCf * CFrame.new(0, -2, 0), LEGS, Enum.Material.SmoothPlastic),
-		torso
-	)
-	for _, sx in ipairs({ -1, 1 }) do
-		fix(
-			part(
-				"DeckhandArm",
-				Vector3.new(0.7, 0.7, 1.7),
-				homeCf * CFrame.new(sx * 1.2, 0.3, -0.7),
-				SKIN,
-				Enum.Material.SmoothPlastic
-			),
-			torso
-		)
-	end
-
 	model.Parent = parent
 
 	return {
@@ -342,7 +314,8 @@ function Cannon.build(
 		rodWeld = rodWeld,
 		chargeWeld = chargeWeld,
 		ballWeld = ballWeld,
-		handWeld = handWeld,
+		crewWeld = nil,
+		crewHome = nil,
 		charge = charge,
 		ball = shot,
 		match = match,
@@ -392,9 +365,22 @@ function Cannon.setLoaded(gun: Gun, loaded: boolean)
 	end
 end
 
+-- Where the gunner should be walking to at t seconds into the drill: the number of that step, and the place in
+-- gun space (on the deck). Combat.luau sends a player's character there when the step number changes.
+function Cannon.drillTarget(t: number): (number, Vector3)
+	for i = 1, #WALK - 1 do
+		if t <= WALK[i + 1].t then
+			return i + 1, WALK[i + 1].p
+		end
+	end
+	return #WALK, WALK[#WALK].p
+end
+
 -- The reload drill at t seconds after the shot. Sets the recoil and every drill weld; the caller poses the gun.
 -- The barrel should be level and straight (yaw 0, pitch 0) from about t = 1 to t = 9.2: Combat.luau holds it there.
-function Cannon.reloadPose(gun: Gun, t: number)
+-- `body` is the body frame (in gun space) of the player who works the gun: what is carried goes with them.
+-- Without it the drill runs to its own timing, and a crew bot's figure (crewWeld) is walked through it.
+function Cannon.reloadPose(gun: Gun, t: number, body: CFrame?)
 	if gun.destroyed then
 		return
 	end
@@ -404,20 +390,27 @@ function Cannon.reloadPose(gun: Gun, t: number)
 	local muzzleZ = TRUNNION.Z + gun.recoil - Cannon.MUZZLE
 	local axisY = TRUNNION.Y
 
-	-- the deckhand
-	local a, b = WALK[1], WALK[#WALK]
-	for i = 1, #WALK - 1 do
-		if t >= WALK[i].t and t <= WALK[i + 1].t then
-			a, b = WALK[i], WALK[i + 1]
-			break
+	-- the gunner
+	local hand: CFrame
+	if body then
+		hand = body
+	else
+		local a, b = WALK[1], WALK[#WALK]
+		for i = 1, #WALK - 1 do
+			if t >= WALK[i].t and t <= WALK[i + 1].t then
+				a, b = WALK[i], WALK[i + 1]
+				break
+			end
+		end
+		local k = if b.t > a.t then smooth(t, a.t, b.t) else 1
+		local pos = a.p:Lerp(b.p, k)
+		local face = a.face + (b.face - a.face) * k
+		local step = if a.p ~= b.p then math.abs(math.sin(t * 14)) * 0.18 else 0 -- a little bounce while walking
+		hand = CFrame.new(pos.X, TORSO_Y + step, pos.Z) * CFrame.Angles(0, face, 0)
+		if gun.crewWeld then
+			gun.crewWeld.C0 = mount * hand
 		end
 	end
-	local k = if b.t > a.t then smooth(t, a.t, b.t) else 1
-	local pos = a.p:Lerp(b.p, k)
-	local face = a.face + (b.face - a.face) * k
-	local step = if a.p ~= b.p then math.abs(math.sin(t * 14)) * 0.18 else 0 -- a little bounce while walking
-	local hand = CFrame.new(pos.X, TORSO_Y + step, pos.Z) * CFrame.Angles(0, face, 0)
-	gun.handWeld.C0 = mount * hand
 
 	-- the ramrod: at rest on the deck, carried upright, or on the bore's line being pushed in
 	local depth = stroke(t, 1.3, 2.15) + stroke(t, 2.15, 3.0) + stroke(t, 5.4, 6.3) + stroke(t, 8.4, 9.2)
@@ -485,7 +478,9 @@ function Cannon.restPose(gun: Gun)
 	gun.rodWeld.C0 = gun.mount * ROD_REST
 	gun.chargeWeld.C0 = gun.mount * CHARGE_REST * ALONG_Z
 	gun.ballWeld.C0 = gun.mount * BALL_REST
-	gun.handWeld.C0 = gun.mount * CFrame.new(HOME.X, TORSO_Y, HOME.Z)
+	if gun.crewWeld and gun.crewHome then
+		gun.crewWeld.C0 = gun.crewHome
+	end
 	gun.charge.Transparency = 0
 	gun.ball.Transparency = 0
 end

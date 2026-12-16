@@ -9,14 +9,16 @@
 -- The helmsman does not steer freely: W/S change the speed round the whirlpool, A/D edge the ship away from
 -- the centre or in toward it. The whirlpool always pulls inward (`pull`, set by the round loop).
 --
--- Local axes: the bow points along -Z, +X is starboard (right). The hull core is 16 x 4 x 60; its top (Y +2)
--- is the lower deck. The main deck top is at Y +9, the quarterdeck (helm) at Y +13. The waterline is at Y +0.8.
--- Starboard faces the whirlpool (ships circle with theta rising).
+-- Local axes: the bow points along -Z, +X is starboard (right). The hull core is 16 x 4 x 60; the lower deck's
+-- floor lies on it (top at Y +2.4). The main deck top is at Y +15, so the lower deck has 12 studs of headroom; the
+-- quarterdeck (wheel) is at Y +19. The waterline is at Y +0.8.
+-- Starboard faces the whirlpool (ships circle with theta rising), so the cannons are on the starboard side only.
 --
 -- Destructible sections (attribute NavalBreak on the part):
---   "Hull"  side, bow and stern planks in three rows. Row 1 is at the waterline, row 2 and 3 wall the lower
---           deck. A cannonball breaks a plank and flies on through the ship (see Combat.luau). A hole in row 1
---           or 2 lets water in until a crew member patches it from the lower deck (ProximityPrompt).
+--   "Hull"  side, bow and stern planks in three rows. Row 1 is at the waterline (its top 1.6 studs show above
+--           the lower deck's floor), row 2 and 3 wall the lower deck. A cannonball breaks a plank and flies on
+--           through the ship (see Combat.luau). A hole in row 1 or 2 lets water in until a crew member patches
+--           it from the lower deck (ProximityPrompt).
 --   "Rail"  bulwark sections round the main deck and the cabin walls.
 --   "Deck"  main deck planks: a broken one drops the crew to the lower deck (ladders lead back up).
 --   "Mast"  three hits bring a mast down; each lost mast slows the ship.
@@ -91,8 +93,8 @@ export type Ship = {
 
 Ship.MAX_WATER = 100
 Ship.HALF_WIDTH = 9 -- outer hull, studs from the centre line
-Ship.DECK_Y = 9 -- main deck top, hull space
-Ship.LOWER_Y = 2 -- lower deck top, hull space
+Ship.DECK_Y = 15 -- main deck top, hull space
+Ship.LOWER_Y = 2.4 -- lower deck top, hull space
 Ship.BOW_Z = -46
 Ship.STERN_Z = 31
 Ship.GAP = 25 -- two ships side by side keep their centre lines this far apart (rails about 7 studs apart)
@@ -263,9 +265,9 @@ function Ship.new(
 
 	-- hull rows: { yMin, yMax, colour }
 	local ROWS = {
-		{ -2, 2, TAR },
-		{ 2, 5.5, hullColor },
-		{ 5.5, 9, paint },
+		{ -2, 4, TAR },
+		{ 4, 9, hullColor },
+		{ 9, 14, paint },
 	}
 	local GUN_COLUMNS = { [3] = true, [5] = true, [7] = true }
 	local LADDER_COLUMNS = { [1] = true, [8] = true }
@@ -291,13 +293,13 @@ function Ship.new(
 					side
 				)
 			end
-			if GUN_COLUMNS[col] then
+			if GUN_COLUMNS[col] and side == 1 then
 				-- a gun port: only a low sill, so the cannon fires over it
 				add(
 					"Part",
 					"PortSill",
 					Vector3.new(0.6, 0.6, 6),
-					CFrame.new(side * 8.7, 9.3, z),
+					CFrame.new(side * 8.7, Ship.DECK_Y + 0.3, z),
 					trimColor,
 					Enum.Material.Wood,
 					true
@@ -308,7 +310,7 @@ function Ship.new(
 						"Part",
 						"Bulwark",
 						Vector3.new(0.6, 2.5, 6),
-						CFrame.new(side * 8.7, 10.25, z),
+						CFrame.new(side * 8.7, Ship.DECK_Y + 1.25, z),
 						trimColor,
 						Enum.Material.Wood,
 						true
@@ -324,7 +326,7 @@ function Ship.new(
 			"Part",
 			"Wale",
 			Vector3.new(0.3, 0.5, 60),
-			CFrame.new(side * 9.1, 5.5, 0),
+			CFrame.new(side * 9.1, 9, 0),
 			trimColor,
 			Enum.Material.Wood,
 			false
@@ -347,7 +349,7 @@ function Ship.new(
 			"WedgePart",
 			"BowDeck",
 			Vector3.new(1, 8, 16),
-			CFrame.new(side * 4, 8.5, -38) * turn,
+			CFrame.new(side * 4, Ship.DECK_Y - 0.5, -38) * turn,
 			DECK_STRONG,
 			Enum.Material.WoodPlanks,
 			true
@@ -371,9 +373,14 @@ function Ship.new(
 				side
 			)
 		end
-		breakable(wall("BowBulwark", a, b, 9, 11.5, 0.6, trimColor, Enum.Material.Wood), "Rail", 4, side)
+		breakable(
+			wall("BowBulwark", a, b, Ship.DECK_Y, Ship.DECK_Y + 2.5, 0.6, trimColor, Enum.Material.Wood),
+			"Rail",
+			4,
+			side
+		)
 		-- painted eye, as on a Greek galley
-		local eye = CFrame.lookAt(Vector3.new(side * 6.4, 6.6, -35), Vector3.new(side * 20, 6.6, -42.4))
+		local eye = CFrame.lookAt(Vector3.new(side * 6.4, 11.4, -35), Vector3.new(side * 20, 11.4, -42.4))
 			* CFrame.Angles(0, math.pi / 2, 0)
 		cylinder("BowEye", Vector3.new(0.12, 2.6, 2.6), eye, EYE_WHITE, Enum.Material.SmoothPlastic, false)
 		cylinder(
@@ -385,12 +392,12 @@ function Ship.new(
 			false
 		)
 	end
-	add("Part", "Stem", Vector3.new(1.3, 16, 1.3), CFrame.new(0, 6, -46.6), trimColor, Enum.Material.Wood, true)
+	add("Part", "Stem", Vector3.new(1.3, 22, 1.3), CFrame.new(0, 9, -46.6), trimColor, Enum.Material.Wood, true)
 	add("Part", "Ram", Vector3.new(2.2, 1.4, 7), CFrame.new(0, -0.6, -49), BRONZE, Enum.Material.Metal, true)
 	cylinder(
 		"Bowsprit",
 		Vector3.new(18, 0.9, 0.9),
-		CFrame.new(0, 13.5, -52) * CFrame.Angles(math.rad(18), 0, 0) * CFrame.Angles(0, math.pi / 2, 0),
+		CFrame.new(0, 19.5, -52) * CFrame.Angles(math.rad(18), 0, 0) * CFrame.Angles(0, math.pi / 2, 0),
 		trimColor,
 		Enum.Material.Wood,
 		false
@@ -420,19 +427,19 @@ function Ship.new(
 		"Part",
 		"Quarterdeck",
 		Vector3.new(18, 1, 10.5),
-		CFrame.new(0, 12.5, 25.25),
+		CFrame.new(0, 18.5, 25.25),
 		DECK_STRONG,
 		Enum.Material.WoodPlanks,
 		true
 	)
-	add("Part", "CabinBack", Vector3.new(18, 3, 1), CFrame.new(0, 10.5, 30.5), trimColor, Enum.Material.Wood, true)
+	add("Part", "CabinBack", Vector3.new(18, 3, 1), CFrame.new(0, 16.5, 30.5), trimColor, Enum.Material.Wood, true)
 	for _, side in ipairs({ -1, 1 }) do
 		breakable(
 			add(
 				"Part",
 				"CabinWall",
 				Vector3.new(1, 3, 10),
-				CFrame.new(side * 8.5, 10.5, 25),
+				CFrame.new(side * 8.5, 16.5, 25),
 				trimColor,
 				Enum.Material.Wood,
 				true
@@ -446,7 +453,7 @@ function Ship.new(
 				"Part",
 				"CabinFront",
 				Vector3.new(5.5, 3, 0.8),
-				CFrame.new(side * 5.75, 10.5, 20.4),
+				CFrame.new(side * 5.75, 16.5, 20.4),
 				trimColor,
 				Enum.Material.Wood,
 				true
@@ -459,7 +466,7 @@ function Ship.new(
 			"Part",
 			"CabinWindow",
 			Vector3.new(2.2, 1.4, 0.2),
-			CFrame.new(side * 4.5, 10.6, 31.05),
+			CFrame.new(side * 4.5, 16.6, 31.05),
 			Color3.fromRGB(255, 200, 110),
 			Enum.Material.Neon,
 			false
@@ -469,7 +476,7 @@ function Ship.new(
 			"Part",
 			"QuarterRail",
 			Vector3.new(0.5, 2.2, 10.5),
-			CFrame.new(side * 8.75, 14.1, 25.25),
+			CFrame.new(side * 8.75, 20.1, 25.25),
 			trimColor,
 			Enum.Material.Wood,
 			true
@@ -478,7 +485,7 @@ function Ship.new(
 			"Part",
 			"QuarterRail",
 			Vector3.new(5.5, 2.2, 0.5),
-			CFrame.new(side * 5.75, 14.1, 20.25),
+			CFrame.new(side * 5.75, 20.1, 20.25),
 			trimColor,
 			Enum.Material.Wood,
 			true
@@ -488,7 +495,7 @@ function Ship.new(
 			"Part",
 			"LanternPost",
 			Vector3.new(0.3, 2.4, 0.3),
-			CFrame.new(side * 8, 16.4, 30.2),
+			CFrame.new(side * 8, 22.4, 30.2),
 			IRON,
 			Enum.Material.Metal,
 			false
@@ -497,7 +504,7 @@ function Ship.new(
 			"Part",
 			"Lantern",
 			Vector3.new(1, 1.2, 1),
-			CFrame.new(side * 8, 18, 30.2),
+			CFrame.new(side * 8, 24, 30.2),
 			Color3.fromRGB(255, 190, 90),
 			Enum.Material.Neon,
 			false
@@ -513,19 +520,19 @@ function Ship.new(
 		"Part",
 		"QuarterRail",
 		Vector3.new(18, 2.2, 0.5),
-		CFrame.new(0, 14.1, 30.25),
+		CFrame.new(0, 20.1, 30.25),
 		trimColor,
 		Enum.Material.Wood,
 		true
 	)
-	add("WedgePart", "Stair", Vector3.new(6, 4, 6), CFrame.new(0, 11, 17), DECK_STRONG, Enum.Material.WoodPlanks, true)
+	add("WedgePart", "Stair", Vector3.new(6, 4, 6), CFrame.new(0, 17, 17), DECK_STRONG, Enum.Material.WoodPlanks, true)
 	add("Part", "Rudder", Vector3.new(0.6, 7, 3.4), CFrame.new(0, -0.5, 32.6), trimColor, Enum.Material.Wood, false)
 
-	-- helm: the helmsman sits here; W/S set the speed, A/D edge away from or toward the whirlpool
+	-- the wheel (for show while the ships are on rails; the seat is disabled by the round loop)
 	local helm = Instance.new("VehicleSeat")
 	helm.Name = "Helm"
 	helm.Size = Vector3.new(2, 1, 2)
-	helm.CFrame = base * CFrame.new(0, 13.5, 27)
+	helm.CFrame = base * CFrame.new(0, 19.5, 27)
 	helm.Color = DARK_WOOD
 	helm.Material = Enum.Material.Wood
 	helm.MaxSpeed = 0
@@ -537,11 +544,11 @@ function Ship.new(
 	helmWeld.Part0 = root
 	helmWeld.Part1 = helm
 	helmWeld.Parent = helm
-	add("Part", "WheelPost", Vector3.new(0.7, 2.8, 0.7), CFrame.new(0, 14.4, 24.8), DARK_WOOD, Enum.Material.Wood, true)
+	add("Part", "WheelPost", Vector3.new(0.7, 2.8, 0.7), CFrame.new(0, 20.4, 24.8), DARK_WOOD, Enum.Material.Wood, true)
 	cylinder(
 		"Wheel",
 		Vector3.new(0.35, 3.4, 3.4),
-		CFrame.new(0, 15.9, 24.5) * CFrame.Angles(0, math.pi / 2, 0),
+		CFrame.new(0, 21.9, 24.5) * CFrame.Angles(0, math.pi / 2, 0),
 		DARK_WOOD,
 		Enum.Material.Wood,
 		false
@@ -551,12 +558,23 @@ function Ship.new(
 			"Part",
 			"WheelSpoke",
 			Vector3.new(0.22, 4.2, 0.22),
-			CFrame.new(0, 15.9, 24.5) * CFrame.Angles(0, 0, math.rad(angle)),
+			CFrame.new(0, 21.9, 24.5) * CFrame.Angles(0, 0, math.rad(angle)),
 			BRONZE,
 			Enum.Material.Metal,
 			false
 		)
 	end
+
+	-- the lower deck's floor: planks over the keel block, lit by the lanterns, where the crew patches the hull
+	add(
+		"Part",
+		"LowerDeck",
+		Vector3.new(16, 0.4, 60),
+		CFrame.new(0, Ship.LOWER_Y - 0.2, 0),
+		DECK,
+		Enum.Material.WoodPlanks,
+		true
+	)
 
 	-- ===== the main deck: planks that can break, hatches with ladders to the lower deck =====
 	local HATCHES = { [1] = true, [4] = true } -- centre plank left out in these columns
@@ -571,7 +589,7 @@ function Ship.new(
 					"Part",
 					"DeckPlank",
 					Vector3.new(16 / 3, 1, 6),
-					CFrame.new(j * 16 / 3, 8.5, z),
+					CFrame.new(j * 16 / 3, Ship.DECK_Y - 0.5, z),
 					if strong then DECK_STRONG else DECK,
 					Enum.Material.WoodPlanks,
 					true
@@ -584,8 +602,8 @@ function Ship.new(
 		if HATCHES[col] then
 			local ladder = Instance.new("TrussPart")
 			ladder.Name = "HatchLadder"
-			ladder.Size = Vector3.new(2, 7, 2)
-			ladder.CFrame = base * CFrame.new(0, 5.5, z + 2)
+			ladder.Size = Vector3.new(2, 13, 2)
+			ladder.CFrame = base * CFrame.new(0, 8.5, z + 2)
 			ladder.Color = DARK_WOOD
 			ladder.Material = Enum.Material.Wood
 			ladder.Massless = true
@@ -603,7 +621,7 @@ function Ship.new(
 			"Part",
 			"HoldLantern",
 			Vector3.new(0.7, 0.9, 0.7),
-			CFrame.new(3.2, 7.5, z),
+			CFrame.new(3.2, 13.3, z),
 			Color3.fromRGB(255, 190, 90),
 			Enum.Material.Neon,
 			false
@@ -611,8 +629,8 @@ function Ship.new(
 		lamp.CastShadow = false
 		local glow = Instance.new("PointLight")
 		glow.Color = Color3.fromRGB(255, 185, 100)
-		glow.Range = 26
-		glow.Brightness = 1.4
+		glow.Range = 34
+		glow.Brightness = 1.8
 		glow.Shadows = false
 		glow.Parent = lamp
 	end
@@ -622,8 +640,8 @@ function Ship.new(
 		for col in pairs(LADDER_COLUMNS) do
 			local ladder = Instance.new("TrussPart")
 			ladder.Name = "Ladder"
-			ladder.Size = Vector3.new(2, 13, 2)
-			ladder.CFrame = base * CFrame.new(side * 10, 3.5, -33 + 6 * col)
+			ladder.Size = Vector3.new(2, 19, 2)
+			ladder.CFrame = base * CFrame.new(side * 10, 6.5, -33 + 6 * col)
 			ladder.Color = DARK_WOOD
 			ladder.Material = Enum.Material.Wood
 			ladder.Massless = true
@@ -756,7 +774,7 @@ function Ship.new(
 		)
 		for _, side in ipairs({ -1, 1 }) do
 			for _, dz in ipairs({ 2.5, 5 }) do
-				local from = Vector3.new(side * 8.6, 11.4, z + dz)
+				local from = Vector3.new(side * 8.6, Ship.DECK_Y + 2.4, z + dz)
 				local to = Vector3.new(side * 0.5, lowerYard + 2.6, z)
 				piece(
 					add(
@@ -773,18 +791,18 @@ function Ship.new(
 		end
 		table.insert(masts, { post = post, parts = parts, hp = MAST_HP, down = false })
 	end
-	mast(0, 44, 19) -- main mast
-	mast(-21, 38, 16) -- fore mast
+	mast(0, 50, 19) -- main mast
+	mast(-21, 44, 16) -- fore mast
 
-	-- ===== cannons: three a side on the main deck =====
+	-- ===== cannons: three on the main deck, all to starboard (the side that faces the whirlpool and the enemy) =====
 	local guns: { Cannon.Gun } = {}
 	local gunSeats: { Seat } = {}
 	local barrels: { BasePart } = {}
 	local sides: { number } = {}
 	for _, z in ipairs({ -15, -3, 9 }) do
-		for _, side in ipairs({ -1, 1 }) do
+		for _, side in ipairs({ 1 }) do
 			local mount = CFrame.new(side * 5, Ship.DECK_Y, z) * CFrame.Angles(0, -side * math.pi / 2, 0)
-			local gun = Cannon.build(#guns + 1, side, mount, root, base, model, team.color)
+			local gun = Cannon.build(#guns + 1, side, mount, root, base, model)
 			table.insert(guns, gun)
 			table.insert(gunSeats, gun.seat)
 			table.insert(barrels, gun.pivot)
@@ -796,7 +814,7 @@ function Ship.new(
 	local bilge = Instance.new("Part")
 	bilge.Name = "BilgeWater"
 	bilge.Size = Vector3.new(15.8, 0.2, 59.6)
-	bilge.CFrame = base * CFrame.new(0, 2.1, 0)
+	bilge.CFrame = base * CFrame.new(0, Ship.LOWER_Y + 0.1, 0)
 	bilge.Color = BILGE
 	bilge.Material = Enum.Material.Glass
 	bilge.Transparency = 1
@@ -809,14 +827,14 @@ function Ship.new(
 	local bilgeWeld = Instance.new("Weld")
 	bilgeWeld.Part0 = root
 	bilgeWeld.Part1 = bilge
-	bilgeWeld.C0 = CFrame.new(0, 2.1, 0)
+	bilgeWeld.C0 = CFrame.new(0, Ship.LOWER_Y + 0.1, 0)
 	bilgeWeld.Parent = bilge
 
 	-- name and hull state above the ship
 	local board = Instance.new("BillboardGui")
 	board.Name = "ShipBoard"
 	board.Size = UDim2.fromOffset(190, 44)
-	board.StudsOffset = Vector3.new(0, 50, 0)
+	board.StudsOffset = Vector3.new(0, 58, 0)
 	board.MaxDistance = 600
 	board.AlwaysOnTop = true
 	board.Adornee = root
@@ -888,12 +906,12 @@ function Ship.new(
 		-- where crew without a station start: along the middle of the main deck
 		standSpots = {
 			-- between the cannons, clear of the gun seats and the hatches
-			CFrame.new(-2.5, 12, 3),
-			CFrame.new(2.5, 12, 3),
-			CFrame.new(-2.5, 12, -21),
-			CFrame.new(2.5, 12, -21),
-			CFrame.new(-2.5, 12, 15),
-			CFrame.new(2.5, 12, 15),
+			CFrame.new(-5, 18, 3),
+			CFrame.new(-5, 18, -21),
+			CFrame.new(-5, 18, 15),
+			CFrame.new(-5, 18, -9),
+			CFrame.new(-5, 18, -15),
+			CFrame.new(-5, 18, 9),
 		},
 		debris = debris,
 		water = 0,
@@ -1224,7 +1242,7 @@ function Ship.contains(ship: Ship, point: Vector3): boolean
 		and p.Z >= Ship.BOW_Z
 		and p.Z <= Ship.STERN_Z
 		and p.Y >= -2.5
-		and p.Y <= 20
+		and p.Y <= 27
 end
 
 -- two ships side by side never close to less than GAP between their centre lines

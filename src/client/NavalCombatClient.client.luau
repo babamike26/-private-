@@ -3,13 +3,12 @@
 -- Naval Battle controls and effects. The controls are active only while the server gives this player a crew role
 -- (player attribute "NavalRole"); the script does nothing in every other mini game.
 --   Gunner (seated at a cannon): the cannon turns toward where you point (mouse; screen centre on a phone or
---     controller) at its own swivel speed. A marker shows where the shot would land right now. Click, tap Fire
---     or press R2 to fire. The cannon then reloads by itself (10 s).
---   On foot: you carry a one-handed sword. Click, tap Slash or press R2 to swing it. A hit shoves the enemy;
---     a faster swing shoves harder. The blade has weight: it follows your hand a moment late.
+--     controller) at its own swivel speed. A faint arc shows the path the shot would take right now, and a
+--     marker shows where it would land. Click, tap Fire or press R2 to fire. Your character then gets up and
+--     reloads (10 s; the server walks it through the drill) and sits down again.
 --   Hull breaches on your own ship show a "Patch the hole" prompt (hold F).
--- The server checks and decides everything; this script sends an aim direction and a fire request, moves the
--- player's own sword hand, and shows effects.
+-- The server checks and decides everything; this script sends an aim direction and a fire request, and shows
+-- effects.
 -- It also animates two things on every client so they cost no network traffic: the whirlpool's foam rings
 -- (attribute Spin) and the kraken's idle tentacles (ReplicatedStorage.NavalKrakenPose).
 
@@ -24,7 +23,6 @@ local KrakenPose = require(ReplicatedStorage:WaitForChild("NavalKrakenPose"))
 
 local REMOTE_NAME = "NavalCombat"
 local FIRE_ACTION = "NavalFire"
-local SLASH_ACTION = "NavalSlash"
 local AIM_RATE = 10 -- aim messages per second while seated at a cannon
 
 local player = Players.LocalPlayer
@@ -148,15 +146,64 @@ local function setMarker(pos: Vector3?, ready: boolean)
 	end
 end
 
--- where a shot fired now would come down (same simple physics as the server)
-local function predictLanding(from: Vector3, dir: Vector3, remote: RemoteEvent, ownShip: Instance?): Vector3?
+-- ===== the shot's arc =====
+-- a row of thin, see-through rods along the path (a pool of parts, made once and moved)
+local ARC_MAX = 48
+local arcParts: { BasePart } = {}
+local arcShown = 0
+local function setArc(points: { Vector3 }?, ready: boolean)
+	local count = if points then math.min(#points - 1, ARC_MAX) else 0
+	for i = 1, count do
+		local part = arcParts[i]
+		if not part then
+			local p = Instance.new("Part")
+			p.Name = "NavalAimArc"
+			p.Shape = Enum.PartType.Cylinder
+			p.Material = Enum.Material.Neon
+			p.Anchored = true
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.CastShadow = false
+			p.Parent = workspace.CurrentCamera
+			arcParts[i] = p
+			part = p
+		end
+		local a, b = (points :: { Vector3 })[i], (points :: { Vector3 })[i + 1]
+		local length = (b - a).Magnitude
+		-- fades out toward the far end, so the marker stays the clear thing to look at
+		part.Transparency = 0.55 + 0.3 * (i / math.max(count, 1))
+		part.Color = if ready then Color3.fromRGB(255, 120, 80) else Color3.fromRGB(170, 170, 170)
+		part.Size = Vector3.new(math.max(length, 0.05), 0.35, 0.35)
+		if length > 1e-3 then
+			part.CFrame = CFrame.lookAt((a + b) / 2, b) * CFrame.Angles(0, math.pi / 2, 0)
+		end
+	end
+	for i = count + 1, arcShown do
+		local part = arcParts[i]
+		if part then
+			part:Destroy()
+			arcParts[i] = nil
+		end
+	end
+	arcShown = count
+end
+
+-- where a shot fired now would come down, and the path it takes (same simple physics as the server)
+local function predictLanding(
+	from: Vector3,
+	dir: Vector3,
+	remote: RemoteEvent,
+	ownShip: Instance?
+): (Vector3?, { Vector3 })
 	local speed = num(remote, "CannonSpeed", 130)
 	local gravity = num(remote, "CannonGravity", 70)
 	local waterY = num(remote, "WaterY", 0)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local skip: { Instance } = {}
-	for _, item in ipairs({ player.Character, ownShip, marker } :: { Instance? }) do
+	-- (the arc and the marker cannot be hit: they are not queryable)
+	for _, item in ipairs({ player.Character, ownShip } :: { Instance? }) do
 		if item then
 			table.insert(skip, item)
 		end
@@ -165,21 +212,26 @@ local function predictLanding(from: Vector3, dir: Vector3, remote: RemoteEvent, 
 	params.IgnoreWater = true
 	local pos = from
 	local vel = dir * speed
-	local dt = 1 / 20
-	for _ = 1, 100 do
+	local dt = 1 / 30
+	local path: { Vector3 } = { from }
+	for _ = 1, 150 do
 		local newVel = vel - Vector3.new(0, gravity * dt, 0)
 		local delta = (vel + newVel) * 0.5 * dt
 		local hit = workspace:Raycast(pos, delta, params)
 		if hit then
-			return hit.Position
+			table.insert(path, hit.Position)
+			return hit.Position, path
 		end
 		pos += delta
 		vel = newVel
 		if pos.Y <= waterY then
-			return Vector3.new(pos.X, waterY + 0.2, pos.Z)
+			local landing = Vector3.new(pos.X, waterY + 0.2, pos.Z)
+			table.insert(path, landing)
+			return landing, path
 		end
+		table.insert(path, pos)
 	end
-	return nil
+	return nil, path
 end
 
 -- ===== the hint line =====
@@ -215,120 +267,6 @@ local function setHint(text: string?)
 	end
 end
 
--- ===== the sword =====
--- The server gives the sword (character attribute NavalSword) and pulls its grip toward the attachment
--- PD_WeaponTarget on the HumanoidRootPart. This script moves that target, in the root's own space: the target's
--- position is the hand, its +Y axis is the blade.
-type Key = { t: number, hand: Vector3, blade: Vector3 }
-
-local GUARD: Key = { t = 0, hand = Vector3.new(1.25, 0.1, -1.2), blade = Vector3.new(-0.25, 0.85, -0.45) }
--- three cuts, used in turn: right to left, left to right, straight down
-local CUTS: { { Key } } = {
-	{
-		{ t = 0.14, hand = Vector3.new(2.1, 1.3, 0.1), blade = Vector3.new(0.75, 0.6, 0.35) },
-		{ t = 0.3, hand = Vector3.new(-0.9, 0.3, -2.1), blade = Vector3.new(-0.85, 0.1, -0.55) },
-		{ t = 0.42, hand = Vector3.new(-1.1, 0.1, -1.7), blade = Vector3.new(-0.9, 0, -0.3) },
-	},
-	{
-		{ t = 0.14, hand = Vector3.new(-0.7, 1.2, -0.9), blade = Vector3.new(-0.8, 0.6, 0.1) },
-		{ t = 0.3, hand = Vector3.new(2.1, 0.4, -1.6), blade = Vector3.new(0.85, 0.1, -0.55) },
-		{ t = 0.42, hand = Vector3.new(2.2, 0.2, -1.1), blade = Vector3.new(0.9, 0, -0.2) },
-	},
-	{
-		{ t = 0.16, hand = Vector3.new(1.2, 2.3, 0.2), blade = Vector3.new(0, 0.7, 0.7) },
-		{ t = 0.3, hand = Vector3.new(0.8, -0.3, -2.1), blade = Vector3.new(0, -0.35, -0.95) },
-		{ t = 0.42, hand = Vector3.new(0.8, -0.5, -1.8), blade = Vector3.new(0, -0.5, -0.85) },
-	},
-}
-local CUT_TIME = 0.62 -- seconds from the click until the hand is back on guard
-local cutStart: number? = nil
-local cutIndex = 0
-
-local function bladeFrame(hand: Vector3, blade: Vector3): CFrame
-	local up = blade.Unit
-	local right = up:Cross(Vector3.zAxis)
-	if right.Magnitude < 0.05 then
-		right = up:Cross(Vector3.xAxis)
-	end
-	return CFrame.fromMatrix(hand, right.Unit, up)
-end
-
-local function swordTarget(): Attachment?
-	local character = player.Character
-	if not character or character:GetAttribute("NavalSword") ~= true then
-		return nil
-	end
-	local root = character:FindFirstChild("HumanoidRootPart")
-	local target = root and root:FindFirstChild("PD_WeaponTarget")
-	return if target and target:IsA("Attachment") then target else nil
-end
-
-local function driveSword(now: number)
-	local target = swordTarget()
-	if not target then
-		cutStart = nil
-		return
-	end
-	local hand, blade = GUARD.hand, GUARD.blade
-	local start = cutStart
-	if start then
-		local t = now - start
-		if t >= CUT_TIME then
-			cutStart = nil
-		else
-			local keys = CUTS[cutIndex]
-			local from: Key = GUARD
-			local to: Key = { t = CUT_TIME, hand = GUARD.hand, blade = GUARD.blade }
-			for _, key in ipairs(keys) do
-				if t < key.t then
-					to = key
-					break
-				end
-				from = key
-			end
-			local k = math.clamp((t - from.t) / math.max(to.t - from.t, 0.01), 0, 1)
-			k = k * k * (3 - 2 * k)
-			hand = from.hand:Lerp(to.hand, k)
-			blade = from.blade:Lerp(to.blade, k)
-		end
-	end
-	-- a slow breathing sway on guard, so the blade is never dead still
-	if not cutStart then
-		hand += Vector3.new(0, math.sin(now * 2.2) * 0.06, 0)
-	end
-	target.CFrame = bladeFrame(hand, blade)
-end
-
-local function slash(_name: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
-	if state ~= Enum.UserInputState.Begin then
-		return Enum.ContextActionResult.Pass
-	end
-	local now = os.clock()
-	if cutStart and now - cutStart < CUT_TIME * 0.75 then
-		return Enum.ContextActionResult.Sink
-	end
-	cutStart = now
-	cutIndex = cutIndex % #CUTS + 1
-	-- face the way the camera looks, so the cut goes where the player is looking
-	local character = player.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local camera = workspace.CurrentCamera
-	if root and root:IsA("BasePart") and humanoid and camera then
-		local state2 = humanoid:GetState()
-		local look = camera.CFrame.LookVector
-		local flat = Vector3.new(look.X, 0, look.Z)
-		if
-			flat.Magnitude > 0.1
-			and state2 ~= Enum.HumanoidStateType.Climbing
-			and state2 ~= Enum.HumanoidStateType.Swimming
-		then
-			root.CFrame = CFrame.lookAt(root.Position, root.Position + flat)
-		end
-	end
-	return Enum.ContextActionResult.Sink
-end
-
 -- ===== input =====
 local function fire(_name: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
 	if state ~= Enum.UserInputState.Begin then
@@ -342,8 +280,7 @@ local function fire(_name: string, state: Enum.UserInputState, _input: InputObje
 end
 
 local fireBound = false
-local slashBound = false
-local function setBindings(gunner: boolean, armed: boolean)
+local function setBindings(gunner: boolean)
 	if gunner and not fireBound then
 		ContextActionService:BindAction(FIRE_ACTION, fire, true, Enum.UserInputType.MouseButton1, Enum.KeyCode.ButtonR2)
 		ContextActionService:SetTitle(FIRE_ACTION, "Fire")
@@ -351,20 +288,6 @@ local function setBindings(gunner: boolean, armed: boolean)
 	elseif not gunner and fireBound then
 		ContextActionService:UnbindAction(FIRE_ACTION)
 		fireBound = false
-	end
-	if armed and not slashBound then
-		ContextActionService:BindAction(
-			SLASH_ACTION,
-			slash,
-			true,
-			Enum.UserInputType.MouseButton1,
-			Enum.KeyCode.ButtonR2
-		)
-		ContextActionService:SetTitle(SLASH_ACTION, "Slash")
-		slashBound = true
-	elseif not armed and slashBound then
-		ContextActionService:UnbindAction(SLASH_ACTION)
-		slashBound = false
 	end
 end
 
@@ -395,7 +318,14 @@ end
 
 -- ===== the whirlpool and the kraken (looks only) =====
 type Ring = { model: Model, base: CFrame, spin: number }
-type Limb = { parts: { BasePart }, base: Vector3, angle: number, segLen: number, phase: number }
+type Limb = {
+	parts: { BasePart },
+	joints: { BasePart? }, -- the ball at the far end of each segment
+	base: Vector3,
+	angle: number,
+	segLen: number,
+	phase: number,
+}
 
 local scenery: Instance? = nil
 local rings: { Ring } = {}
@@ -451,15 +381,21 @@ local function findScenery(now: number)
 				and type(phase) == "number"
 			then
 				local parts: { BasePart } = {}
+				local joints: { BasePart? } = {}
 				for i = 1, 40 do
 					local p = child:FindFirstChild("S" .. i)
 					if not (p and p:IsA("BasePart")) then
 						break
 					end
 					parts[i] = p
+					local j = child:FindFirstChild("J" .. i)
+					joints[i] = if j and j:IsA("BasePart") then j else nil
 				end
 				if #parts > 0 then
-					table.insert(limbs, { parts = parts, base = base, angle = angle, segLen = segLen, phase = phase })
+					table.insert(
+						limbs,
+						{ parts = parts, joints = joints, base = base, angle = angle, segLen = segLen, phase = phase }
+					)
 				end
 			end
 		end
@@ -489,8 +425,13 @@ local function animateScenery(now: number)
 	for _, limb in ipairs(limbs) do
 		if limb.parts[1].Parent then
 			local frames = KrakenPose.sway(limb.base + lift, limb.angle, #limb.parts, limb.segLen, limb.phase, t)
+			local toEnd = CFrame.new(limb.segLen / 2, 0, 0)
 			for i, part in ipairs(limb.parts) do
 				part.CFrame = frames[i]
+				local j = limb.joints[i]
+				if j then
+					j.CFrame = frames[i] * toEnd
+				end
 			end
 		end
 	end
@@ -533,18 +474,16 @@ RunService.RenderStepped:Connect(function()
 
 	local role = player:GetAttribute("NavalRole")
 	if type(role) ~= "string" then
-		setBindings(false, false)
+		setBindings(false)
 		setHint(nil)
 		setMarker(nil, false)
-		cutStart = nil
+		setArc(nil, false)
 		return
 	end
 	local remote = getRemote()
 	local pivot, ship = currentGun()
-	local armed = swordTarget() ~= nil
-	setBindings(pivot ~= nil, armed and pivot == nil)
+	setBindings(pivot ~= nil)
 	updatePrompts(now)
-	driveSword(now)
 
 	if pivot and remote then
 		local loaded = player:GetAttribute("NavalLoaded") == true
@@ -574,18 +513,23 @@ RunService.RenderStepped:Connect(function()
 				)
 			end
 		end
-		setMarker(predictLanding(muzzle, look, remote, ship), loaded)
+		local landing, path = predictLanding(muzzle, look, remote, ship)
+		setMarker(landing, loaded)
+		setArc(path, loaded)
 	else
 		setMarker(nil, false)
-		local character = player.Character
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		local seat = humanoid and humanoid.SeatPart
-		if seat and seat:IsA("VehicleSeat") then
-			setHint("Helm: W/S faster or slower round the whirlpool, A out, D in. Keep clear of the centre!")
-		elseif armed then
-			setHint("Sword: click to slash. Sit at a cannon to fire it. Do not fall in!")
+		setArc(nil, false)
+		local reloadEnd = player:GetAttribute("NavalReloadEnd")
+		if type(reloadEnd) == "number" then
+			-- on your feet, working the gun (the server walks the character through the drill)
+			setHint(
+				string.format(
+					"Reloading: swab, charge, ram, ball... %ds",
+					math.max(0, math.ceil(reloadEnd - workspace:GetServerTimeNow()))
+				)
+			)
 		else
-			setHint(nil)
+			setHint("Sit at a cannon to fire it. Below deck: hold F at a leak to patch it. Do not fall in!")
 		end
 	end
 end)
@@ -596,7 +540,6 @@ local SOUNDS: { [string]: { id: string, volume: number, range: number, pitch: nu
 	Splash = { id = "rbxasset://sounds/impact_water.mp3", volume = 0.8, range = 250, pitch = 0.8 },
 	Crack = { id = "rbxasset://sounds/collide.wav", volume = 1, range = 300, pitch = 0.7 },
 	Hit = { id = "rbxasset://sounds/snap.mp3", volume = 0.9, range = 200, pitch = 0.9 },
-	Slash = { id = "rbxasset://sounds/swordslash.wav", volume = 0.8, range = 120, pitch = 1 },
 	Crunch = { id = "rbxasset://sounds/snap.mp3", volume = 2, range = 600, pitch = 0.45 },
 	Roar = { id = "rbxasset://sounds/HalloweenGhost.wav", volume = 1.6, range = 700, pitch = 0.5 },
 	Thunder = { id = "rbxasset://sounds/HalloweenThunder.wav", volume = 1, range = 900, pitch = 1 },
@@ -662,6 +605,63 @@ local function burst(
 	e:Emit(count)
 end
 
+-- a slow, rolling puff of smoke or dust that hangs for a moment
+local function smoke(pos: Vector3, color: Color3, count: number, size: number, life: number, toward: Vector3?)
+	local holder = holderAt(pos, life + 1)
+	if toward and toward.Magnitude > 0.1 then
+		holder.CFrame = CFrame.lookAt(pos, pos + toward) * CFrame.Angles(-math.pi / 2, 0, 0)
+	end
+	local e = Instance.new("ParticleEmitter")
+	e.Rate = 0
+	e.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	e.Color = ColorSequence.new(color, color:Lerp(Color3.new(1, 1, 1), 0.25))
+	e.Size = NumberSequence.new(size * 0.4, size)
+	e.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(0.4, 0.55),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	e.Lifetime = NumberRange.new(life * 0.6, life)
+	e.Speed = NumberRange.new(3, 11)
+	e.Drag = 3
+	e.SpreadAngle = if toward then Vector2.new(35, 35) else Vector2.new(180, 180)
+	e.Rotation = NumberRange.new(0, 360)
+	e.RotSpeed = NumberRange.new(-40, 40)
+	e.Acceleration = Vector3.new(0, 3, 0)
+	e.EmissionDirection = Enum.NormalId.Top
+	e.Parent = holder
+	e:Emit(count)
+end
+
+-- wood splinters thrown out of a hit: small real parts that tumble, fall and vanish (this client only)
+local SPLINTER_COLORS = { Color3.fromRGB(150, 110, 66), Color3.fromRGB(110, 74, 42), Color3.fromRGB(196, 160, 110) }
+local function splinters(pos: Vector3, dir: Vector3?, count: number)
+	local camera = workspace.CurrentCamera
+	if not camera or (camera.CFrame.Position - pos).Magnitude > 350 then
+		return -- too far away to see
+	end
+	local along = if dir and dir.Magnitude > 0.1 then dir.Unit else Vector3.yAxis
+	for _ = 1, count do
+		local p = Instance.new("Part")
+		p.Name = "NavalSplinter"
+		p.Size = Vector3.new(0.18 + math.random() * 0.2, 0.18 + math.random() * 0.2, 0.7 + math.random() * 1.5)
+		p.Color = SPLINTER_COLORS[math.random(1, #SPLINTER_COLORS)]
+		p.Material = Enum.Material.Wood
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.CFrame = CFrame.new(pos) * CFrame.Angles(math.random() * 6.28, math.random() * 6.28, math.random() * 6.28)
+		-- most fly on the way the ball was going (into the ship), some spray back out of the hole
+		local spread = Vector3.new(math.random() - 0.5, math.random() * 0.9, math.random() - 0.5) * 34
+		local forward = along * (if math.random() < 0.7 then 1 else -0.6) * (12 + math.random() * 30)
+		p.AssemblyLinearVelocity = forward + spread
+		p.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 40
+		p.Parent = camera
+		Debris:AddItem(p, 1.4 + math.random() * 0.8)
+	end
+end
+
 local function flash(pos: Vector3, color: Color3, brightness: number, range: number)
 	local holder = holderAt(pos, 0.2)
 	local light = Instance.new("PointLight")
@@ -681,14 +681,19 @@ local function onEffect(kind: any, pos: any, extra: any)
 	elseif kind == "Boom" then
 		local dir = if typeof(extra) == "Vector3" then extra else nil
 		burst(pos, Color3.fromRGB(255, 190, 90), 10, 40, 1.4, false, dir)
-		burst(pos, Color3.fromRGB(190, 190, 190), 22, 16, 3, false, dir)
+		smoke(pos, Color3.fromRGB(205, 205, 205), 16, 7, 2.4, dir)
 		flash(pos, Color3.fromRGB(255, 180, 80), 6, 28)
 	elseif kind == "Crack" then
-		burst(pos, Color3.fromRGB(120, 84, 48), 22, 22, 0.9, false)
+		-- a hit on wood: a flash of sparks, a spray of chips, flying splinters, then smoke and dust that hang
+		local dir = if typeof(extra) == "Vector3" then extra else nil
+		burst(pos, Color3.fromRGB(255, 200, 120), 8, 30, 0.6, false)
+		burst(pos, Color3.fromRGB(120, 84, 48), 26, 26, 0.9, false)
+		splinters(pos, dir, 14)
+		smoke(pos, Color3.fromRGB(96, 90, 84), 10, 8, 2.6, nil)
+		smoke(pos, Color3.fromRGB(176, 150, 116), 8, 5, 1.6, nil)
+		flash(pos, Color3.fromRGB(255, 190, 110), 3, 18)
 	elseif kind == "Hit" then
 		burst(pos, Color3.fromRGB(255, 230, 120), 12, 14, 0.7, false)
-	elseif kind == "Slash" then
-		burst(pos, Color3.fromRGB(240, 240, 255), 8, 10, 0.5, false)
 	elseif kind == "Crunch" then
 		burst(pos, Color3.fromRGB(170, 20, 30), 26, 26, 1.3, true)
 	end

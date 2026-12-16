@@ -26,11 +26,15 @@ function KrakenPose.sway(
 	local dir = (Vector3.yAxis + out * 0.3).Unit
 	local pos = base
 	local frames = table.create(segments)
+	-- the bend is shared out over the segments, so a limb of many short segments has the same shape as one of
+	-- a few long ones, only smoother (the numbers were tuned for 9 segments)
+	local share = 9 / segments
 	for i = 1, segments do
 		local k = i / segments
+		local n = i * share
 		-- curl in and out (about the tangent) and sway side to side (about the outward axis), more at the tip
-		local curl = math.sin(t * 0.9 + phase + i * 0.55) * 0.2 * (0.35 + k) - 0.06 * k
-		local side = math.sin(t * 0.6 + phase * 1.7 + i * 0.4) * 0.13 * k
+		local curl = (math.sin(t * 0.9 + phase + n * 0.55) * 0.2 * (0.35 + k) - 0.06 * k) * share
+		local side = math.sin(t * 0.6 + phase * 1.7 + n * 0.4) * 0.13 * k * share
 		dir = (CFrame.fromAxisAngle(tangent, curl) * CFrame.fromAxisAngle(out, side)):VectorToWorldSpace(dir)
 		local nextPos = pos + dir * segLength
 		frames[i] = CFrame.lookAt((pos + nextPos) / 2, nextPos) * ALONG_X
