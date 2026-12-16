@@ -1667,7 +1667,7 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		local right = fu:Cross(Vector3.yAxis).Unit
 		-- past the finish line the road runs on into the exit: the triumphal arch stands against the arena wall
 		-- with a dark gateway in it, and the balls roll in under the arch and stop at the gate
-		local runLen = 10
+		local runLen = 9.5
 		local runCf = CFrame.fromMatrix(last + fu * (runLen / 2) - Vector3.new(0, TRACK_T / 2, 0), right, Vector3.yAxis, -fu)
 		local runFloor = part(model, "ExitRoad", Vector3.new(TRACK_W, TRACK_T, runLen + 1), runCf, MARBLE, Enum.Material.Marble)
 		solid(runFloor)
@@ -1678,9 +1678,40 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			part(deco, "Coping", Vector3.new(1.4, 0.4, runLen + 1), railCf * CFrame.new(0, RAIL_H / 2 + 0.2, 0), GOLD, Enum.Material.Metal)
 		end
 		local acf = CFrame.fromMatrix(last + fu * (runLen - 3), right, Vector3.yAxis, -fu)
-		local door = part(model, "ExitGate", Vector3.new(TRACK_W + 1, 24, 1), acf * CFrame.new(0, 12, -3.4), Color3.fromRGB(18, 14, 12), Enum.Material.SmoothPlastic)
-		solid(door)
 		part(deco, "GateLintel", Vector3.new(TRACK_W + 2, 1, 1.4), acf * CFrame.new(0, 24.2, -3.2), GOLD, Enum.Material.Metal)
+		-- the tunnel: through the arch the road dips down into a black tunnel under the stands, darker and darker,
+		-- to a black wall at the end where the balls stop (the true end of the course)
+		local BLACK = Color3.fromRGB(6, 5, 5)
+		local tunnelW = TRACK_W + 1
+		local tunnelH = 20
+		local segLen = 5
+		local segs = 6
+		local drop = 2.4 -- studs down per segment
+		local startDist = runLen - 0.5
+		for k = 0, segs - 1 do
+			local d0 = startDist + k * segLen
+			local p0 = last + fu * d0 - Vector3.new(0, k * drop, 0)
+			local p1 = last + fu * (d0 + segLen) - Vector3.new(0, (k + 1) * drop, 0)
+			local midP = (p0 + p1) / 2
+			local scf = CFrame.lookAt(midP, p1, Vector3.yAxis) -- along the slope
+			local len = (p1 - p0).Magnitude + 0.6
+			local fl = part(model, "TunnelFloor", Vector3.new(tunnelW, TRACK_T, len), scf * CFrame.new(0, -TRACK_T / 2, 0), Color3.fromRGB(26, 22, 20), Enum.Material.Slate)
+			solid(fl)
+			for _, sd in ipairs({ -1, 1 }) do
+				local wall = part(model, "TunnelWall", Vector3.new(1.4, tunnelH, len), scf * CFrame.new(sd * (tunnelW / 2 + 0.7), tunnelH / 2 - TRACK_T, 0), BLACK, Enum.Material.SmoothPlastic)
+				solid(wall)
+			end
+			part(deco, "TunnelRoof", Vector3.new(tunnelW + 2.8, 1.4, len), scf * CFrame.new(0, tunnelH - TRACK_T + 0.7, 0), BLACK, Enum.Material.SmoothPlastic)
+			-- a see-through black veil across the tunnel every segment, each darker than the last
+			if k >= 1 then
+				local veil = part(deco, "TunnelDark", Vector3.new(tunnelW, tunnelH, 0.2), CFrame.lookAt(p0 + Vector3.new(0, tunnelH / 2 - TRACK_T, 0), p0 + Vector3.new(0, tunnelH / 2 - TRACK_T, 0) + fu), BLACK, Enum.Material.SmoothPlastic)
+				veil.Transparency = math.max(0, 0.75 - k * 0.15)
+				veil.CastShadow = false
+			end
+		end
+		local endP = last + fu * (startDist + segs * segLen) - Vector3.new(0, segs * drop, 0)
+		local endWall = part(model, "TunnelEnd", Vector3.new(tunnelW + 2.8, tunnelH + 1.4, 2), CFrame.lookAt(endP + Vector3.new(0, tunnelH / 2 - TRACK_T, 0), endP + Vector3.new(0, tunnelH / 2 - TRACK_T, 0) + fu), BLACK, Enum.Material.SmoothPlastic)
+		solid(endWall)
 		for _, s in ipairs({ -1, 1 }) do
 			local pier = part(deco, "ArchPier", Vector3.new(6, 26, 6), acf * CFrame.new(s * (TRACK_W / 2 + 3.5), 13, 0), MARBLE, Enum.Material.Marble)
 			solid(pier)
