@@ -30,9 +30,9 @@ OlympusRoll.Description =
 
 -- ===== round =====
 local START_DELAY = 3 -- countdown in the Emperor's Box before the pit opens
-local DOOR_TIME = 3.5 -- seconds for the pit doors to slide open (and sink)
 local RISE_TIME = 10 -- seconds for the mountain to rise out of the lava
-local FLOOR_OPEN_TIME = 6 -- seconds for the sand rings to slide out into each other, under the last ring
+local FLOOR_OPEN_TIME = 8 -- seconds for the whole floor to slide open from the middle out, under the last ring
+local RIG_DELAY = 3 -- seconds into the floor opening before the scoreboard starts down (the hole is big enough)
 local RISE_DEPTH = 350 -- the mountain starts this far down (fully under the lava, Zeus included)
 local COUNTDOWN = 3 -- 3, 2, 1, GO on the summit
 local ROUND_LIMIT = 210 -- seconds of racing before the furthest ball wins
@@ -91,7 +91,9 @@ local BASE_Y = -46 -- the bottom of the rock
 local BASE_R = 194 -- the rock's foot (under the clouds) flares out to this
 
 -- ===== the arena floor: after the pit doors, the sand rings slide out into each other over the lava, so the mountain can fill the arena =====
-local FALL_RINGS = { { 109.3, 140 }, { 140, 170 }, { 170, 200 } } -- fall in this order, pit edge first
+local PIT_R = 109.3 -- the lava pit under the pit doors
+-- the floor that slides open, from the middle out (the real pit doors are hidden and these rings cover the pit)
+local FALL_RINGS = { { 0, 20 }, { 20, 50 }, { 50, 80 }, { 80, PIT_R }, { PIT_R, 140 }, { 140, 170 }, { 170, 200 } }
 local FALL_OUTER = 200 -- lava out to here; the last ring (to SAND_OUTER) stays, with the finish on it
 local SAND_OUTER = 221
 local SAND_BOTTOM, SAND_TOP = -0.4, 1.0 -- same height as the SandCollision blocks
@@ -459,7 +461,7 @@ local function buildTiledFloor(parent: Instance): Floor
 		end
 	end
 	-- (a touch below the pit's own lava, so the two never flicker where they meet)
-	tileRing(f, "LakeLava", FALL_RINGS[1][1] - 0.3, FALL_OUTER + 0.5, -48, -40.15, nil, Color3.fromRGB(255, 90, 15), Enum.Material.CrackedLava, false)
+	tileRing(f, "LakeLava", PIT_R - 0.3, FALL_OUTER + 0.5, -48, -40.15, nil, Color3.fromRGB(255, 90, 15), Enum.Material.CrackedLava, false)
 	local lights = {}
 	for i, t in ipairs(tileRing(f, "LakeWall", FALL_OUTER, FALL_OUTER + 1.5, -50, -0.45, wallRef, Color3.fromRGB(60, 45, 40), Enum.Material.Basalt, true)) do
 		if i % 8 == 0 then
@@ -472,7 +474,7 @@ local function buildTiledFloor(parent: Instance): Floor
 			table.insert(lights, l)
 		end
 	end
-	tileRing(f, "LakeBed", FALL_RINGS[1][1] - 2, FALL_OUTER + 1.5, -50, -48, nil, Color3.fromRGB(40, 30, 25), Enum.Material.Basalt, true)
+	tileRing(f, "LakeBed", PIT_R - 2, FALL_OUTER + 1.5, -50, -48, nil, Color3.fromRGB(40, 30, 25), Enum.Material.Basalt, true)
 	-- swap: hide the real sand, its patterns and props, turn off the real collision
 	if sand then
 		hide(sand)
@@ -482,6 +484,19 @@ local function buildTiledFloor(parent: Instance): Floor
 		for _, d in ipairs(patterns:GetDescendants()) do
 			if d:IsA("BasePart") then
 				hide(d)
+			end
+		end
+	end
+	-- the real pit doors: hidden, the sand rings above cover the pit instead and slide away with the rest
+	if floorFolder then
+		for _, name in ipairs({ "PitDoorA", "PitDoorB" }) do
+			local door = floorFolder:FindFirstChild(name)
+			if door then
+				for _, d in ipairs(door:GetDescendants()) do
+					if d:IsA("BasePart") then
+						hide(d)
+					end
+				end
 			end
 		end
 	end
@@ -1687,50 +1702,62 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 	end
 
 	-- ===== clouds and mist (scenery: nothing hits it) =====
-	-- soft, flat, see-through cloud banks round the foot of the mountain, thinning out going up
-	local function cloudPuff(name: string, pos: Vector3, sx: number, sy: number, sz: number, a: number, transparency: number)
-		local c = part(deco, name, Vector3.new(sx, sy, sz), CFrame.new(pos) * CFrame.Angles(0, -a, 0), CLOUD:Lerp(CLOUD_SHADE, math.clamp((-pos.Y - 6) / 40, 0, 0.8)), Enum.Material.SmoothPlastic, Enum.PartType.Ball)
-		c.Transparency = transparency
-		c.CastShadow = false
-		return c
-	end
-	for i = 1, 110 do
-		local a = i / 110 * 2 * math.pi + rng:NextNumber(-0.03, 0.03)
-		local sx = rng:NextNumber(26, 44)
-		local r = math.min(FALL_OUTER - 4 - sx / 2, rng:NextNumber(150, 184))
-		local cy = rng:NextNumber(-34, -10)
-		cloudPuff("Cloud", Vector3.new(math.cos(a) * r, cy, math.sin(a) * r), sx, rng:NextNumber(6, 10), sx * rng:NextNumber(0.6, 0.9), a, rng:NextNumber(0.3, 0.5))
-	end
-	-- a second, thinner layer just under the road's last loop
-	for i = 1, 60 do
-		local a = i / 60 * 2 * math.pi + rng:NextNumber(-0.05, 0.05)
-		local cy = rng:NextNumber(-6, 8)
-		local r = innerRadiusAt(path, cy) + rng:NextNumber(2, 10)
-		local pos = Vector3.new(math.cos(a) * r, cy, math.sin(a) * r)
-		local sx = rng:NextNumber(18, 30)
-		if r < FALL_OUTER - 10 and clearOfRoad(pos, 6) then
-			cloudPuff("Cloud", pos, sx, rng:NextNumber(4, 7), sx * 0.7, a, rng:NextNumber(0.5, 0.7))
+	-- puffy clouds: each one a cluster of white balls laid along a curve, so the clouds wrap round the mountain
+	local function cloud(center: Vector3, along: Vector3, length: number, size: number)
+		local n = math.max(3, math.floor(length / (size * 0.55)))
+		local out = horizontal(center).Unit
+		for k = 1, n do
+			local t = (k - 0.5) / n - 0.5
+			local s0 = size * (1 - math.abs(t) * 0.9) * rng:NextNumber(0.8, 1.15) -- biggest in the middle
+			local pos = center + along * (t * length) + out * rng:NextNumber(-2, 2) + Vector3.new(0, rng:NextNumber(-1, 1) * s0 * 0.12, 0)
+			local look = CFrame.lookAt(pos, pos + along)
+			local c = part(deco, "Cloud", Vector3.new(s0 * 0.9, s0 * 0.55, s0 * 1.2), look, CLOUD:Lerp(CLOUD_SHADE, math.clamp(-pos.Y / 60, 0, 0.5)), Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+			c.Transparency = rng:NextNumber(0.05, 0.18)
+			c.CastShadow = false
+			-- a flatter, greyer base under the bigger puffs
+			if s0 > size * 0.75 then
+				local b0 = part(deco, "CloudBase", Vector3.new(s0 * 1.1, s0 * 0.3, s0 * 1.4), look - Vector3.new(0, s0 * 0.18, 0), CLOUD_SHADE, Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+				b0.Transparency = 0.2
+				b0.CastShadow = false
+			end
 		end
 	end
-	-- a ring of cloud round the upper mountain and the citadel, so the peak rises out of the clouds
-	for i = 1, 70 do
-		local a = i / 70 * 2 * math.pi + rng:NextNumber(-0.04, 0.04)
-		local cy = rng:NextNumber(Y_TOP - 45, Y_TOP + 12)
-		local r = innerRadiusAt(path, math.min(cy, Y_TOP - 2)) + rng:NextNumber(14, 40)
-		local pos = Vector3.new(math.cos(a) * r, cy, math.sin(a) * r)
-		local sx = rng:NextNumber(26, 46)
-		if clearOfRoad(pos, 10) then
-			cloudPuff("SummitCloud", pos, sx, rng:NextNumber(5, 9), sx * rng:NextNumber(0.5, 0.8), a, rng:NextNumber(0.45, 0.65))
+	-- a cloud on an arc round the mountain at height y, as close to the rock as the road allows
+	local function arcCloud(angle: number, y: number, spanDeg: number, size: number, minR: number?, maxR: number?)
+		local base = innerRadiusAt(path, math.min(y, Y_TOP - 2))
+		for push = 6, 70, 4 do
+			local r = math.max(base + push, minR or 0)
+			if maxR and r > maxR then
+				return
+			end
+			local center = Vector3.new(math.cos(angle) * r, y, math.sin(angle) * r)
+			local along = Vector3.new(-math.sin(angle), 0, math.cos(angle))
+			local length = r * math.rad(spanDeg)
+			local ok = clearOfRoad(center, size * 0.6)
+				and clearOfRoad(center + along * (length / 2), size * 0.6)
+				and clearOfRoad(center - along * (length / 2), size * 0.6)
+			if ok then
+				cloud(center, along, length, size)
+				return
+			end
 		end
 	end
-	-- wisps drifting round the middle of the mountain
-	for i = 1, 28 do
-		local a = i / 28 * 2 * math.pi + 0.4
-		local cy = 40 + (i % 5) * 26
-		local r = innerRadiusAt(path, cy) + 20
-		local pos = Vector3.new(math.cos(a) * r, cy, math.sin(a) * r)
-		if r < FALL_OUTER - 12 and clearOfRoad(pos, 8) then
-			cloudPuff("Wisp", pos, 36, 6, 14, a, 0.6)
+	-- the sea of cloud round the foot of the mountain, all the way round
+	for i = 1, 30 do
+		local a = i / 30 * 2 * math.pi + rng:NextNumber(-0.04, 0.04)
+		arcCloud(a, rng:NextNumber(-20, -8), 16, rng:NextNumber(20, 28), 150, FALL_OUTER - 14)
+	end
+	for i = 1, 24 do
+		local a = (i + 0.5) / 24 * 2 * math.pi
+		arcCloud(a, rng:NextNumber(-4, 6), 12, rng:NextNumber(14, 20), nil, FALL_OUTER - 12)
+	end
+	-- bands of cloud wrapping part of the way round the mountain higher up, and a ring round the peak
+	for _, band in ipairs({ { 40, 4, 34 }, { 85, 4, 30 }, { 125, 5, 28 }, { Y_TOP - 25, 6, 26 }, { Y_TOP + 5, 5, 22 } }) do
+		local y, count, spanDeg = band[1], band[2], band[3]
+		local offset = rng:NextNumber(0, 2 * math.pi)
+		for k = 1, count do
+			local a = offset + k / count * 2 * math.pi
+			arcCloud(a, y + rng:NextNumber(-5, 5), spanDeg, rng:NextNumber(14, 22), nil, FALL_OUTER - 10)
 		end
 	end
 	-- rolling mist: big soft particles round the foot of the mountain (thickest at the bottom) and round the peak
@@ -2063,30 +2090,19 @@ function OlympusRoll.Run(ctx: any): { Player }
 			task.wait(1)
 		end
 
-		-- 1. BOOM: the pit doors drop open
+		-- 1. BOOM: the whole floor slides open from the middle out, sand pouring off its edge into the lava
 		explode(Vector3.new(0, floorY + 2, 0), folder)
 		setPitOpen(true)
-		doors = doorInfos()
-		-- sand pours off the seam between the two doors as they part
-		local seam = part(folder, "SandSeam", Vector3.new(4, 0.2, 2 * FALL_RINGS[1][1]), CFrame.new(0, floorY, 0), SAND_DUST, Enum.Material.SmoothPlastic)
-		seam.Transparency = 1
-		seam.CanCollide = false
-		seam.CanQuery = false
-		seam.CanTouch = false
-		local seamSand = sandEffect(seam)
-		for _, e in ipairs(seamSand) do
-			e.Rate = if e.Name == "SandDust" then 40 else 120
-		end
-		setSand(seamSand, true, 30)
-		task.delay(DOOR_TIME * 0.6, function()
-			setSand(seamSand, false)
+		ctx.SetStatus("BOOM! The arena floor is opening!")
+		local floorOpen = false
+		task.spawn(function()
+			floorTiles.open(FLOOR_OPEN_TIME)
+			floorOpen = true
 		end)
-		task.spawn(moveTrapDoors, doors, true, DOOR_TIME)
-		ctx.SetStatus("BOOM! The pit is open!")
-		task.wait(DOOR_TIME)
+		task.wait(RIG_DELAY)
 
-		-- 2. the hanging scoreboard rides its chains down into the pit (the real rig is hidden and a copy moves),
-		-- while the rest of the floor slides out ring into ring, until it is all tucked under the last ring
+		-- 2. once the hole is big enough, the hanging scoreboard rides its chains down into the pit (the real rig is
+		-- hidden and a copy moves) while the floor keeps sliding open
 		local rigDone = true
 		local rigNow = rig
 		if rigNow and m.hubTop then
@@ -2129,9 +2145,9 @@ function OlympusRoll.Run(ctx: any): { Player }
 				rigDone = true
 			end)
 		end
-		ctx.SetStatus("The whole arena floor is opening!")
-		floorTiles.open(FLOOR_OPEN_TIME)
-
+		while not floorOpen do
+			task.wait(0.1)
+		end
 		while not rigDone do
 			task.wait(0.1)
 		end
@@ -2366,17 +2382,8 @@ function OlympusRoll.Run(ctx: any): { Player }
 			if mountain then
 				moveMountain(mountain, false, 4, syncChains)
 			end
-			-- the floor rings slide shut while the scoreboard rides back up out of the pit to its place;
-			-- then the real rig and the real sand are shown again
-			local floorShut = true
-			local floorNow = tiled
-			if floorNow then
-				floorShut = false
-				task.spawn(function()
-					floorNow.close(3)
-					floorShut = true
-				end)
-			end
+			-- the scoreboard rides back up out of the pit to its place, the floor slides shut, then the real rig,
+			-- sand and pit doors are shown again
 			local rigNow = rig
 			local f = rigFolder
 			if rigNow and f and hiddenRig and mountain and mountain.hubTop then
@@ -2399,8 +2406,9 @@ function OlympusRoll.Run(ctx: any): { Player }
 					task.wait(1 / 30)
 				end
 			end
-			while not floorShut do
-				task.wait(0.05)
+			-- then the floor slides shut over the pit again
+			if tiled then
+				tiled.close(4)
 			end
 			if hiddenRig then
 				hiddenRig.restore()
