@@ -16,7 +16,7 @@
 -- middle of the ball (AlignPosition), standing upright, and doesn't collide with anything. There are no
 -- RemoteEvents: the server only reads where each ball is. Progress along the track can only move forward a few
 -- studs per check, so shortcuts and teleports don't count, and the finish is decided here on the server.
--- (Like ChariotDodge and HotPotatoTorch, this game opens the pit doors and then the sand rings as trap doors over a lava lake,
+-- (Like ChariotDodge and HotPotatoTorch, this game slides open the pit doors and then the sand rings over a lava lake,
 -- so the mountain can fill most of the arena; cleanup closes the doors and puts the real sand back as it was.)
 
 local PhysicsService = game:GetService("PhysicsService")
@@ -30,11 +30,10 @@ OlympusRoll.Description =
 
 -- ===== round =====
 local START_DELAY = 3 -- countdown in the Emperor's Box before the pit opens
-local DOOR_TIME = 2.5 -- seconds for the pit doors to drop open
+local DOOR_TIME = 3.5 -- seconds for the pit doors to slide open (and sink)
 local RISE_TIME = 10 -- seconds for the mountain to rise out of the lava
-local RING_OPEN_TIME = 2.5 -- seconds for a ring of floor panels to swing open (like the pit doors)
-local RING_GAP = 1.1 -- seconds between one ring starting to open and the next
-local RING_PANELS = 12 -- trap-door panels per ring
+local RING_OPEN_TIME = 3 -- seconds for a ring of floor panels to slide open (like the pit doors)
+local RING_GAP = 1.5 -- seconds between one ring starting to open and the next
 local RISE_DEPTH = 350 -- the mountain starts this far down (fully under the lava, Zeus included)
 local COUNTDOWN = 3 -- 3, 2, 1, GO on the summit
 local ROUND_LIMIT = 210 -- seconds of racing before the furthest ball wins
@@ -92,7 +91,7 @@ local SECTORS = 48 -- ... of this many wedges round (so ledges can be cut into i
 local BASE_Y = -46 -- the bottom of the rock
 local BASE_R = 194 -- the rock's foot (under the clouds) flares out to this
 
--- ===== the arena floor: after the pit doors, the sand rings open as trap doors into the lava, so the mountain can fill the arena =====
+-- ===== the arena floor: after the pit doors, the sand rings slide open over the lava, so the mountain can fill the arena =====
 local FALL_RINGS = { { 109.3, 140 }, { 140, 170 }, { 170, 200 } } -- fall in this order, pit edge first
 local FALL_OUTER = 200 -- lava out to here; the last ring (to SAND_OUTER) stays, with the finish on it
 local SAND_OUTER = 221
@@ -193,8 +192,8 @@ local function setPitOpen(on: boolean)
 	end
 end
 
--- Each door half is hinged on its outer edge (at the pit wall): the centre seam drops open, the door
--- swings down flat against the wall, then sinks into the lava. Closing plays it backwards.
+-- The two door halves (see placeTrapDoors): each drops a little, slides apart, then sinks into the lava.
+-- Closing plays it backwards. (hinge/axis are no longer used for the movement.)
 type DoorInfo = { door: Model, closed: CFrame, hinge: CFrame, axis: Vector3 }
 
 -- World-space bounds of a model (its own bounding box can be turned sideways when the parts are rotated).
@@ -243,12 +242,21 @@ local function doorInfos(): { DoorInfo }
 	return infos
 end
 
+-- the same opening as the other games: drop a little, slide apart under the sand (SlideX / SlideDist on each
+-- door); here they then sink into the lava, because the floor they slide under opens too
+local function slideAmounts(amount: number): (number, number, number)
+	local drop = math.clamp(amount / 0.15, 0, 1) * 3.2
+	local s = math.clamp((amount - 0.15) / 0.55, 0, 1)
+	local sink = math.clamp((amount - 0.7) / 0.3, 0, 1)
+	return drop, s * s * (3 - 2 * s), 70 * sink * sink
+end
+
 local function placeTrapDoors(infos: { DoorInfo }, amount: number)
+	local drop, slide, sink = slideAmounts(amount)
 	for _, d in ipairs(infos) do
-		local swing = math.clamp(amount * 2, 0, 1)
-		local sink = math.clamp(amount * 2 - 1, 0, 1)
-		local rot = d.hinge * CFrame.fromAxisAngle(d.axis, math.rad(90) * (swing * swing)) * d.hinge:Inverse()
-		d.door:PivotTo((rot * d.closed) - Vector3.new(0, 70 * sink * sink, 0))
+		local dir = d.door:GetAttribute("SlideX") or 1
+		local dist = d.door:GetAttribute("SlideDist") or 113
+		d.door:PivotTo(d.closed + Vector3.new(dir * slide * dist, -(drop + sink), 0))
 	end
 end
 
@@ -349,7 +357,6 @@ local function tileRing(
 	return tiles
 end
 
-type Panel = { tiles: { BasePart }, closed: { CFrame }, hinge: CFrame, axis: Vector3 } -- one trap-door panel
 type Floor = { restore: () -> (), open: (ring: number, seconds: number) -> (), close: (seconds: number) -> () }
 
 local function buildTiledFloor(parent: Instance): Floor
@@ -365,27 +372,19 @@ local function buildTiledFloor(parent: Instance): Floor
 	f.Name = "TiledFloor"
 	f.Parent = parent
 	-- tiled copy of the sand: the rings that fall, then the last ring that stays
-	-- each ring is cut into trap-door panels that swing down on their outer edge, like the pit doors
-	local rings: { { Panel } } = {}
+	-- each ring slides out from the middle like the pit doors: every tile drops, slides outward under the ring
+	-- beyond it, then sinks into the lava
+	type Ring = { tiles: { BasePart }, closed: { CFrame }, out: { Vector3 }, width: number }
+	local rings: { Ring } = {}
 	for i, ring in ipairs(FALL_RINGS) do
 		local tiles = tileRing(f, "FloorPanel", ring[1], ring[2], SAND_BOTTOM, SAND_TOP, sand, sandColor, Enum.Material.Sand, true)
-		local per = #tiles // RING_PANELS
-		rings[i] = {}
-		for k = 0, RING_PANELS - 1 do
-			local a = (k + 0.5) / RING_PANELS * 2 * math.pi
-			local out = Vector3.new(math.cos(a), 0, math.sin(a))
-			local panel: Panel = {
-				tiles = {},
-				closed = {},
-				hinge = CFrame.new(out * ring[2] + Vector3.new(0, SAND_TOP, 0)),
-				axis = out:Cross(Vector3.yAxis),
-			}
-			for n = k * per + 1, (k + 1) * per do
-				table.insert(panel.tiles, tiles[n])
-				table.insert(panel.closed, tiles[n].CFrame)
-			end
-			table.insert(rings[i], panel)
+		local r: Ring = { tiles = {}, closed = {}, out = {}, width = ring[2] - ring[1] + 1 }
+		for _, t in ipairs(tiles) do
+			table.insert(r.tiles, t)
+			table.insert(r.closed, t.CFrame)
+			table.insert(r.out, Vector3.new(t.Position.X, 0, t.Position.Z).Unit)
 		end
+		rings[i] = r
 	end
 	tileRing(f, "SandTile", FALL_OUTER, SAND_OUTER, SAND_BOTTOM, SAND_TOP, sand, sandColor, Enum.Material.Sand, true)
 	-- the lava lake under the rings; it joins the pit's lava once the old pit wall is hidden
@@ -446,21 +445,17 @@ local function buildTiledFloor(parent: Instance): Floor
 		end
 	end
 
-	-- the same swing as the pit doors: down on the outer edge, then sink into the lava far below
 	local function placeRing(i: number, amount: number)
-		local parts: { BasePart } = {}
-		local cfs: { CFrame } = {}
-		local swing = math.clamp(amount * 2, 0, 1)
-		local sink = math.clamp(amount * 2 - 1, 0, 1)
-		for _, panel in ipairs(rings[i] or {}) do
-			local rot = panel.hinge * CFrame.fromAxisAngle(panel.axis, math.rad(90) * (swing * swing)) * panel.hinge:Inverse()
-			local down = Vector3.new(0, 70 * sink * sink, 0)
-			for n, tile in ipairs(panel.tiles) do
-				table.insert(parts, tile)
-				table.insert(cfs, (rot * panel.closed[n]) - down)
-			end
+		local r = rings[i]
+		if not r then
+			return
 		end
-		workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+		local drop, slide, sink = slideAmounts(amount)
+		local cfs: { CFrame } = {}
+		for n, cf in ipairs(r.closed) do
+			cfs[n] = cf + r.out[n] * (slide * r.width) - Vector3.new(0, drop + sink, 0)
+		end
+		workspace:BulkMoveTo(r.tiles, cfs, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 	local amounts: { number } = {}
 	local function animateRing(i: number, to: number, seconds: number)
@@ -483,15 +478,13 @@ local function buildTiledFloor(parent: Instance): Floor
 				l.Enabled = true
 			end
 		end
-		for _, panel in ipairs(rings[i] or {}) do
-			for _, tile in ipairs(panel.tiles) do
-				tile.CanCollide = false
-				tile.CanQuery = false
-			end
+		for _, tile in ipairs(rings[i] and rings[i].tiles or {}) do
+			tile.CanCollide = false
+			tile.CanQuery = false
 		end
 		animateRing(i, 1, seconds)
 	end
-	-- all the rings swing shut again together (the restore puts the real sand back afterwards)
+	-- all the rings slide shut again together (the restore puts the real sand back afterwards)
 	local function close(seconds: number)
 		local left = #FALL_RINGS
 		for i = 1, #FALL_RINGS do
@@ -1900,10 +1893,10 @@ function OlympusRoll.Run(ctx: any): { Player }
 		doors = doorInfos()
 		task.spawn(moveTrapDoors, doors, true, DOOR_TIME)
 		ctx.SetStatus("BOOM! The pit is open!")
-		task.wait(DOOR_TIME * 0.6)
+		task.wait(DOOR_TIME * 0.7)
 
 		-- 2. the hanging scoreboard rides its chains down into the pit (the real rig is hidden and a copy moves),
-		-- while the rest of the floor opens ring by ring out from the pit, with the same trap-door swing
+		-- while the rest of the floor slides open ring by ring out from the pit, the same way as the pit doors
 		local rigDone = true
 		local rigNow = rig
 		if rigNow and m.hubTop then
@@ -2187,7 +2180,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 			if mountain then
 				moveMountain(mountain, false, 4, syncChains)
 			end
-			-- the floor panels swing shut while the scoreboard rides back up out of the pit to its place;
+			-- the floor rings slide shut while the scoreboard rides back up out of the pit to its place;
 			-- then the real rig and the real sand are shown again
 			local floorShut = true
 			local floorNow = tiled
