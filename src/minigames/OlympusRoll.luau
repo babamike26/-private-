@@ -16,8 +16,8 @@
 -- middle of the ball (AlignPosition), standing upright, and doesn't collide with anything. There are no
 -- RemoteEvents: the server only reads where each ball is. Progress along the track can only move forward a few
 -- studs per check, so shortcuts and teleports don't count, and the finish is decided here on the server.
--- (Like ChariotDodge and HotPotatoTorch, this game opens the pit doors and closes them again in cleanup. It does
--- not touch the sand.)
+-- (Like ChariotDodge and HotPotatoTorch, this game opens the pit doors and drops the sand rings into a lava lake,
+-- so the mountain can fill most of the arena; cleanup closes the doors and puts the real sand back as it was.)
 
 local PhysicsService = game:GetService("PhysicsService")
 local TestBots = require(game:GetService("ReplicatedStorage"):WaitForChild("TestBots")) -- Studio-only fake test players
@@ -31,10 +31,12 @@ OlympusRoll.Description =
 -- ===== round =====
 local START_DELAY = 3 -- countdown in the Emperor's Box before the pit opens
 local DOOR_TIME = 2.5 -- seconds for the pit doors to drop open
-local RISE_TIME = 8 -- seconds for the mountain to rise out of the lava
-local RISE_DEPTH = 235 -- the mountain starts this far down (fully under the lava, Zeus included)
+local RISE_TIME = 10 -- seconds for the mountain to rise out of the lava
+local CRACK_TIME = 1.3 -- seconds a sand ring glows before it falls
+local RING_GAP = 1.2 -- seconds between the rings falling
+local RISE_DEPTH = 275 -- the mountain starts this far down (fully under the lava, Zeus included)
 local COUNTDOWN = 3 -- 3, 2, 1, GO on the summit
-local ROUND_LIMIT = 180 -- seconds of racing before the furthest ball wins
+local ROUND_LIMIT = 210 -- seconds of racing before the furthest ball wins
 local FINISH_GRACE = 15 -- after the winner finishes, the others get this long to finish too
 local LAVA_Y = -34 -- a ball below this has fallen into the lava (the lava surface is at -40)
 local OFF_GRACE = 0.8 -- seconds off the track before a ball is put back at its checkpoint
@@ -70,40 +72,48 @@ local BALL_COLORS = {
 -- sand to a triumphal arch. The road changes along the way (see SECTIONS): a colonnade, a roofed temple with
 -- columns to weave through, a grand staircase, a theatre, Zeus's lightning bars, broken rails, a narrow cliff
 -- path with no rail, and the gate of the base temple.
-local Y_TOP = 112 -- the summit plaza (and the top of the road)
+local Y_TOP = 150 -- the summit plaza (and the top of the road)
 local Y_END = 2 -- bottom of the spiral and the final straight (the sand top is about 1)
-local PLATEAU_R = 40 -- summit plaza radius (the citadel stands on its back half)
-local TRACK_W = 16 -- normal road width (SECTIONS change it)
+local PLATEAU_R = 52 -- summit plaza radius (the citadel stands on its back half)
+local CS = PLATEAU_R / 40 -- the citadel's scale
+local TRACK_W = 32 -- normal road width: room for all 20 balls at once (SECTIONS change it)
 local TRACK_T = 1.5 -- road thickness
 local RAIL_H = 4.5 -- rails are taller than half a ball, so a ball can't bounce over them
-local R_START = PLATEAU_R + 8 -- road centre where it leaves the summit
-local R_END = 96 -- road centre at the bottom of the spiral (the pit wall is at about 109)
-local R_FINISH = 124 -- the finish line, out on the sand
-local TURNS = 3.25
+local R_START = PLATEAU_R + 15 -- road centre where it leaves the summit
+local R_END = 172 -- road centre at the bottom of the spiral (the sand rings fall away out to FALL_OUTER)
+local R_FINISH = 210 -- the finish line, on the last sand ring below the Emperor's Box
+local TURNS = 2.5
 local SEG_LEN = 4 -- studs between track samples
 local BANK = math.rad(8) -- the spiral is banked: its outer edge is higher
 local FINISH_ANGLE = math.rad(92) -- the finish is roughly in front of the Emperor's Box (+Z)
-local BAND = 3 -- the rock is built in bands this tall ...
-local SECTORS = 32 -- ... of this many wedges round (so ledges can be cut into it for the temples)
+local BAND = 4 -- the rock is built in bands this tall ...
+local SECTORS = 48 -- ... of this many wedges round (so ledges can be cut into it for the temples)
 local BASE_Y = -46 -- the bottom of the rock
-local BASE_R = 103 -- the rock's foot (under the clouds) flares out to this
+local BASE_R = 194 -- the rock's foot (under the clouds) flares out to this
+
+-- ===== the arena floor: the sand rings crack and fall into the lava, so the mountain can fill the arena =====
+local FALL_RINGS = { { 109.3, 140 }, { 140, 170 }, { 170, 200 } } -- fall in this order, pit edge first
+local FALL_OUTER = 200 -- lava out to here; the last ring (to SAND_OUTER) stays, with the finish on it
+local SAND_OUTER = 221
+local SAND_BOTTOM, SAND_TOP = -0.4, 1.0 -- same height as the SandCollision blocks
+local TILE_COUNT = 72
 
 -- the road, top to bottom: from / to (share of the spiral's length), kind, width, steepness (relative)
 local SECTIONS = {
-	{ 0.00, 0.08, "colonnade", 14, 1.3 }, -- along a colonnade below the citadel
-	{ 0.08, 0.15, "temple", 26, 0.45 }, -- through a long roofed temple: weave between its columns
-	{ 0.15, 0.22, "columns", 16, 1.0 }, -- fallen columns
-	{ 0.22, 0.29, "stairs", 16, 3.0 }, -- the grand staircase: bounce down the steps
-	{ 0.29, 0.40, "theatre", 18, 0.9 }, -- past the theatre
-	{ 0.40, 0.60, "lightning", 16, 1.0 }, -- Zeus's spinning lightning bars
-	{ 0.60, 0.72, "gaps", 16, 1.0 }, -- broken outer rail
-	{ 0.72, 0.82, "cliff", 11, 1.1 }, -- narrow cliff path with no outer rail
-	{ 0.82, 1.00, "mixed", 16, 0.9 }, -- columns and bars down to the base temple
+	{ 0.00, 0.07, "colonnade", 30, 1.3 }, -- along a colonnade below the citadel
+	{ 0.07, 0.14, "temple", 40, 0.45 }, -- through a long roofed temple: weave between its columns
+	{ 0.14, 0.21, "columns", 32, 1.0 }, -- fallen columns
+	{ 0.21, 0.28, "stairs", 32, 3.0 }, -- the grand staircase: bounce down the steps
+	{ 0.28, 0.40, "theatre", 34, 0.9 }, -- past the theatre
+	{ 0.40, 0.58, "lightning", 32, 1.0 }, -- Zeus's spinning lightning bars
+	{ 0.58, 0.70, "gaps", 32, 1.0 }, -- broken outer rail
+	{ 0.70, 0.80, "cliff", 22, 1.1 }, -- narrower cliff path with no outer rail
+	{ 0.80, 1.00, "mixed", 32, 0.9 }, -- columns and bars down to the base temple
 }
 
 -- obstacles: placed between checkpoints (sample 15k + 7), so a put-back ball never lands on one
 local BAR_SPIN = 1.7 -- radians per second
-local COLUMN_RADIUS = 1.8
+local COLUMN_RADIUS = 2.2
 
 local MARBLE = Color3.fromRGB(236, 241, 243)
 local MARBLE_DARK = Color3.fromRGB(214, 224, 229)
@@ -288,6 +298,196 @@ local function explode(at: Vector3, parent: Instance)
 	task.delay(4, function()
 		p:Destroy()
 	end)
+end
+
+
+-- ===== tiled arena floor, so the sand rings can fall (after HotPotatoTorch / ChariotDodge) =====
+-- The real sand is hidden and swapped for a tiled copy; the rings fall into a lava lake built under them, and
+-- cleanup puts the real sand back exactly as it was.
+local function sandRefs(): (BasePart?, Instance?, Instance?, Instance?)
+	local floor = getFloor()
+	local lobby = workspace:FindFirstChild("Lobby")
+	local col = lobby and lobby:FindFirstChild("Colosseum")
+	local decor = col and col:FindFirstChild("FloorDecor")
+	local sand = floor and floor:FindFirstChild("ArenaSand")
+	return (sand and sand:IsA("BasePart")) and sand or nil,
+		floor and floor:FindFirstChild("SandCollision"),
+		decor and decor:FindFirstChild("SandPatterns"),
+		decor and decor:FindFirstChild("GladiatorProps")
+end
+
+local function tileRing(
+	parent: Instance,
+	name: string,
+	r0: number,
+	r1: number,
+	y0: number,
+	y1: number,
+	look: BasePart?,
+	color: Color3,
+	mat: Enum.Material,
+	collide: boolean
+): { Part }
+	local tiles = {}
+	local width = 2 * r1 * math.sin(math.pi / TILE_COUNT) + 0.3
+	for i = 1, TILE_COUNT do
+		local a = (i - 0.5) / TILE_COUNT * 2 * math.pi
+		local mid = (r0 + r1) / 2
+		local pos = Vector3.new(math.cos(a) * mid, (y0 + y1) / 2, math.sin(a) * mid)
+		local out = Vector3.new(math.cos(a), 0, math.sin(a))
+		local p = part(parent, name, Vector3.new(width, y1 - y0, r1 - r0), CFrame.lookAt(pos, pos + out), color, mat)
+		p.CanCollide = collide
+		p.CanQuery = collide
+		if look then
+			p.Color = look.Color
+			p.Material = look.Material
+			p.MaterialVariant = look.MaterialVariant
+		end
+		table.insert(tiles, p)
+	end
+	return tiles
+end
+
+type Floor = { restore: () -> (), crack: (ring: number) -> (), drop: (ring: number) -> () }
+
+local function buildTiledFloor(parent: Instance): Floor
+	local sand, collision, patterns, props = sandRefs()
+	local saved: { { inst: BasePart, transparency: number, collide: boolean } } = {}
+	local function hide(p: BasePart)
+		table.insert(saved, { inst = p, transparency = p.Transparency, collide = p.CanCollide })
+		p.Transparency = 1
+		p.CanCollide = false
+	end
+	local sandColor = Color3.fromRGB(214, 186, 132)
+	local f = Instance.new("Folder")
+	f.Name = "TiledFloor"
+	f.Parent = parent
+	-- tiled copy of the sand: the rings that fall, then the last ring that stays
+	local rings: { { Part } } = {}
+	local cracks: { { Part } } = {}
+	for i, ring in ipairs(FALL_RINGS) do
+		rings[i] = tileRing(f, "FallTile", ring[1], ring[2], SAND_BOTTOM, SAND_TOP, sand, sandColor, Enum.Material.Sand, true)
+		cracks[i] = {}
+		for _, r in ipairs({ ring[1] + (ring[2] - ring[1]) * 0.35, ring[2] - 0.6 }) do
+			for _, t in ipairs(tileRing(f, "Crack", r - 0.4, r + 0.4, SAND_TOP, SAND_TOP + 0.08, nil, Color3.fromRGB(255, 80, 20), Enum.Material.Neon, false)) do
+				t.Transparency = 1
+				t.CastShadow = false
+				table.insert(cracks[i], t)
+			end
+		end
+	end
+	tileRing(f, "SandTile", FALL_OUTER, SAND_OUTER, SAND_BOTTOM, SAND_TOP, sand, sandColor, Enum.Material.Sand, true)
+	-- the lava lake under the rings; it joins the pit's lava once the old pit wall is hidden
+	local floorFolder = getFloor()
+	local pit = floorFolder and floorFolder:FindFirstChild("LavaPit")
+	local wallRef: BasePart? = nil
+	local pitWalls: { BasePart } = {}
+	if pit then
+		for _, d in ipairs(pit:GetDescendants()) do
+			if d:IsA("BasePart") and d.Name == "PitWall" then
+				table.insert(pitWalls, d)
+				wallRef = wallRef or d
+			end
+		end
+	end
+	tileRing(f, "LakeLava", FALL_RINGS[1][1] - 0.3, FALL_OUTER + 0.5, -48, -40, nil, Color3.fromRGB(255, 90, 15), Enum.Material.CrackedLava, false)
+	for _, t in ipairs(tileRing(f, "LakeGlow", FALL_RINGS[1][1] - 0.3, FALL_OUTER + 0.5, -39.9, -39.7, nil, Color3.fromRGB(255, 120, 30), Enum.Material.Neon, false)) do
+		t.Transparency = 0.45
+		t.CastShadow = false
+	end
+	local lights = {}
+	for i, t in ipairs(tileRing(f, "LakeWall", FALL_OUTER, FALL_OUTER + 1.5, -50, -0.45, wallRef, Color3.fromRGB(60, 45, 40), Enum.Material.Basalt, true)) do
+		if i % 8 == 0 then
+			local l = Instance.new("PointLight")
+			l.Range = 50
+			l.Brightness = 2.5
+			l.Color = Color3.fromRGB(255, 110, 35)
+			l.Enabled = false
+			l.Parent = t
+			table.insert(lights, l)
+		end
+	end
+	tileRing(f, "LakeBed", FALL_RINGS[1][1] - 2, FALL_OUTER + 1.5, -50, -48, nil, Color3.fromRGB(40, 30, 25), Enum.Material.Basalt, true)
+	-- swap: hide the real sand, its patterns and props, turn off the real collision
+	if sand then
+		hide(sand)
+	end
+	if patterns then
+		for _, d in ipairs(patterns:GetDescendants()) do
+			if d:IsA("BasePart") and (d.Name == "RakeRing" or d.Name == "Sand") then
+				hide(d)
+			end
+		end
+	end
+	if props then
+		for _, d in ipairs(props:GetDescendants()) do
+			if d:IsA("BasePart") then
+				hide(d)
+			end
+		end
+	end
+	if collision then
+		for _, d in ipairs(collision:GetDescendants()) do
+			if d:IsA("BasePart") then
+				table.insert(saved, { inst = d, transparency = d.Transparency, collide = d.CanCollide })
+				d.CanCollide = false
+			end
+		end
+	end
+
+	-- a ring glows along its cracks before it falls
+	local function crack(i: number)
+		for _, t in ipairs(cracks[i] or {}) do
+			t.Transparency = 0
+		end
+	end
+	-- the ring falls in a wave around the circle: drop, tilt, sink into the lava far below
+	local function drop(i: number)
+		if i == 1 then
+			for _, w in ipairs(pitWalls) do
+				hide(w)
+			end
+		end
+		if i == #FALL_RINGS then
+			for _, l in ipairs(lights) do
+				l.Enabled = true
+			end
+		end
+		for _, t in ipairs(cracks[i] or {}) do
+			t.Transparency = 1
+		end
+		for k, tile in ipairs(rings[i] or {}) do
+			task.delay((k % 18) * 0.05 + math.random() * 0.15, function()
+				if not tile.Parent then
+					return
+				end
+				tile.CanCollide = false
+				tile.CanQuery = false
+				local start = tile.CFrame
+				local tilt = CFrame.Angles(math.rad(math.random(-25, 25)), 0, math.rad(math.random(-25, 25)))
+				local steps = 45
+				for n = 1, steps do
+					local e = n / steps
+					tile.CFrame = (start - Vector3.new(0, 42 * e * e, 0)) * tilt:Lerp(CFrame.identity, 1 - e)
+					tile.Transparency = math.max(0, (e - 0.75) * 4)
+					task.wait(1 / 30)
+				end
+				tile.Transparency = 1
+			end)
+		end
+	end
+
+	local function restore()
+		for _, s0 in ipairs(saved) do
+			if s0.inst.Parent then
+				s0.inst.Transparency = s0.transparency
+				s0.inst.CanCollide = s0.collide
+			end
+		end
+		f:Destroy()
+	end
+
+	return { restore = restore, crack = crack, drop = drop }
 end
 
 
@@ -597,15 +797,15 @@ local function buildMountain(path: Path): Mountain
 		return true
 	end
 	local theatres = 0
-	for step = 0, 23 do
-		local angle = path.startAngle + step * (2 * math.pi / 24) + 0.11
+	for step = 0, 31 do
+		local angle = path.startAngle + step * (2 * math.pi / 32) + 0.11
 		local loops = loopsAt(path, angle)
 		for li = 1, #loops do
 			local lower = loops[li]
 			local upperY = if li == 1 then Y_TOP else loops[li - 1].y
 			local gap = upperY - lower.y
 			local okKind = lower.kind ~= "temple" and lower.kind ~= "finish" and lower.kind ~= "colonnade"
-			if okKind and lower.index < path.helixEnd - 6 and gap >= 22 and freeSpot(angle, lower.y, math.rad(38)) then
+			if okKind and lower.index < path.helixEnd - 6 and gap >= 22 and freeSpot(angle, lower.y, math.rad(30)) then
 				local kind = "temple"
 				if theatres < 2 and gap >= 27 and (lower.kind == "theatre" or lower.kind == "lightning") then
 					kind = "theatre"
@@ -613,8 +813,8 @@ local function buildMountain(path: Path): Mountain
 				elseif (step + li) % 4 == 0 then
 					kind = "stairs"
 				end
-				local halfW = if kind == "theatre" then 22 elseif kind == "stairs" then 10 else 15
-				local depth = if kind == "theatre" then 20 elseif kind == "stairs" then 7 else 14
+				local halfW = if kind == "theatre" then 28 elseif kind == "stairs" then 13 else 20
+				local depth = if kind == "theatre" then 26 elseif kind == "stairs" then 8 else 16
 				table.insert(sites, { angle = angle, lower = lower, gap = gap, kind = kind, halfW = halfW, depth = depth })
 				table.insert(used, { angle = angle, y = lower.y })
 			end
@@ -625,7 +825,7 @@ local function buildMountain(path: Path): Mountain
 		local front = lower.r - lower.w / 2 - 1.6 -- just behind the inner rail
 		local depth = site.depth
 		local half = site.halfW / front
-		local height = if site.kind == "stairs" then site.gap - 6 else math.min(22, site.gap - 8)
+		local height = if site.kind == "stairs" then site.gap - 8 else math.min(30, site.gap - 10)
 		table.insert(notches, { angle = site.angle, half = half, y0 = lower.y - 1, y1 = lower.y + height, inner = front - depth })
 	end
 
@@ -674,7 +874,7 @@ local function buildMountain(path: Path): Mountain
 		end
 		return true
 	end
-	for _ = 1, 420 do
+	for _ = 1, 750 do
 		local a = rng:NextNumber(0, 2 * math.pi)
 		local cy = rng:NextNumber(BASE_Y + 30, Y_TOP - 4)
 		local size = rng:NextNumber(2.5, 6.5)
@@ -694,7 +894,7 @@ local function buildMountain(path: Path): Mountain
 		end
 	end
 	-- cypress trees on the ledges of the rock
-	for _ = 1, 200 do
+	for _ = 1, 320 do
 		local a = rng:NextNumber(0, 2 * math.pi)
 		local cy = math.floor(rng:NextNumber(Y_END + 6, Y_TOP - 6) / BAND) * BAND + (BASE_Y % BAND)
 		local here = innerRadiusAt(path, cy)
@@ -721,9 +921,9 @@ local function buildMountain(path: Path): Mountain
 		-- the terrace floor of the ledge
 		part(deco, "Terrace", Vector3.new(site.halfW * 2 + 2, 1, site.depth + 1), cf * CFrame.new(0, -0.5, site.depth / 2), MARBLE_DARK, Enum.Material.Marble)
 		if site.kind == "temple" then
-			local height = math.min(22, site.gap - 8)
-			local width = if height > 18 then 22 else 18
-			temple(deco, cf * CFrame.new(0, 0, 1.2), width, 11, height, if width > 20 then 6 else 4, (site.angle * 7) % 3 < 1)
+			local height = math.min(30, site.gap - 10)
+			local width = if height > 24 then 30 else 24
+			temple(deco, cf * CFrame.new(0, 0, 1.2), width, 13, height, if width > 26 then 8 else 6, (site.angle * 7) % 3 < 1)
 			for _, side in ipairs({ -1, 1 }) do
 				cypress(deco, (cf * CFrame.new(side * (width / 2 + 2.5), 0, 2)).Position, rng:NextNumber(6, 9))
 			end
@@ -731,7 +931,7 @@ local function buildMountain(path: Path): Mountain
 			-- a half-bowl of seats rising up and back into the cliff, facing out over the road
 			local center = cf * CFrame.new(0, 0, 1)
 			cylinder(deco, "Orchestra", 3.5, 0.3, (center * CFrame.new(0, 0.15, 1.5)).Position, MARBLE, Enum.Material.Marble)
-			for tier = 1, 9 do
+			for tier = 1, 12 do
 				local rho = 3 + tier * 1.8
 				local segs = 12
 				for s = 0, segs - 1 do
@@ -746,20 +946,20 @@ local function buildMountain(path: Path): Mountain
 			-- the top wall of the theatre, with statues
 			for s = 0, 8 do
 				local th = s / 8 * math.pi
-				local rho = 3 + 10 * 1.8
+				local rho = 3 + 13 * 1.8
 				local pos = (center * CFrame.new(math.cos(th) * rho, 0, math.sin(th) * rho)).Position
-				column(deco, pos + Vector3.new(0, 11, 0), 5, 0.6, false, s % 2 == 0)
+				column(deco, pos + Vector3.new(0, 13.2, 0), 6, 0.7, false, s % 2 == 0)
 			end
 		else
 			-- a stairway climbing the cliff, as in the picture (scenery: the road is the way down)
-			local rise = math.min(site.gap - 6, 24)
+			local rise = math.min(site.gap - 8, 32)
 			local stepsN = math.floor(rise / 1.2)
 			for s = 0, stepsN - 1 do
-				local stepCf = cf * CFrame.new(-8 + s * (16 / stepsN), 0.6 + s * 1.2, 2 + s * 0.15)
-				part(deco, "Stair", Vector3.new(16 / stepsN + 0.3, 1.2 + s * 0, 4.5), stepCf, if s % 2 == 0 then MARBLE else MARBLE_DARK, Enum.Material.Marble)
+				local stepCf = cf * CFrame.new(-11 + s * (22 / stepsN), 0.6 + s * 1.2, 2.5 + s * 0.1)
+				part(deco, "Stair", Vector3.new(22 / stepsN + 0.3, 1.2, 5), stepCf, if s % 2 == 0 then MARBLE else MARBLE_DARK, Enum.Material.Marble)
 			end
-			part(deco, "StairWall", Vector3.new(18, rise + 1.4, 0.8), cf * CFrame.new(0, rise / 2, 4.8), MARBLE_SHADE, Enum.Material.Marble)
-			cylinder(deco, "Urn", 0.8, 2, (cf * CFrame.new(-9.5, 1, 2)).Position, GOLD, Enum.Material.Metal)
+			part(deco, "StairWall", Vector3.new(24, rise + 1.4, 0.8), cf * CFrame.new(0, rise / 2, 5.6), MARBLE_SHADE, Enum.Material.Marble)
+			cylinder(deco, "Urn", 0.9, 2.4, (cf * CFrame.new(-12.5, 1.2, 2.5)).Position, GOLD, Enum.Material.Metal)
 		end
 	end
 
@@ -771,7 +971,7 @@ local function buildMountain(path: Path): Mountain
 	cylinder(deco, "MosaicInner", PLATEAU_R - 9, 0.14, Vector3.new(0, Y_TOP + 0.07, 0), MARBLE, Enum.Material.Marble)
 	-- the rim: a glass wall, with the start gate facing the road
 	local gateAngle = path.startAngle
-	local gateHalf = (TRACK_W / 2) / PLATEAU_R
+	local gateHalf = (path.widths[2] / 2 + 1) / PLATEAU_R
 	local wallCount = 64
 	for i = 1, wallCount do
 		local a = (i - 0.5) / wallCount * 2 * math.pi
@@ -801,11 +1001,11 @@ local function buildMountain(path: Path): Mountain
 
 	-- the citadel stands on the back half of the plaza (gateDir points to the gate, so "back" is -gateDir)
 	local function on(across: number, back: number, up: number): CFrame
-		local pos = gateSide * across - gateDir * back + Vector3.new(0, Y_TOP + up, 0)
+		local pos = (gateSide * across - gateDir * back + Vector3.new(0, up, 0)) * CS + Vector3.new(0, Y_TOP, 0)
 		return CFrame.fromMatrix(pos, gateSide, Vector3.yAxis, -gateDir) -- LookVector faces the gate
 	end
 	local function block(name: string, size: Vector3, cf: CFrame, color: Color3, isSolid: boolean?)
-		local b = part(deco, name, size, cf, color, Enum.Material.Marble)
+		local b = part(deco, name, size * CS, cf, color, Enum.Material.Marble)
 		if isSolid then
 			solid(b)
 		end
@@ -820,14 +1020,14 @@ local function buildMountain(path: Path): Mountain
 	block("Palace", Vector3.new(36, 13, 16), on(0, 22, 12.5), MARBLE, false)
 	for c = 0, 9 do
 		local x = -16 + c * (32 / 9)
-		column(deco, on(x, 12.5, 6).Position, 13, 0.9, false, false)
+		column(deco, on(x, 12.5, 6).Position, 13 * CS, 0.9 * CS, false, false)
 	end
 	block("PalaceRoof", Vector3.new(38, 1.6, 20), on(0, 20.5, 19.8), MARBLE_DARK, false)
-	part(deco, "PalaceFrieze", Vector3.new(38.2, 0.6, 0.3), on(0, 10.6, 19.4), GOLD, Enum.Material.Metal)
+	part(deco, "PalaceFrieze", Vector3.new(38.2, 0.6, 0.3) * CS, on(0, 10.6, 19.4), GOLD, Enum.Material.Metal)
 	-- upper hall and its pediment
 	block("UpperHall", Vector3.new(24, 9, 11), on(0, 24, 25.1), MARBLE, false)
 	for c = 0, 5 do
-		column(deco, on(-10 + c * 4, 18.2, 20.6).Position, 9, 0.7, false, true)
+		column(deco, on(-10 + c * 4, 18.2, 20.6).Position, 9 * CS, 0.7 * CS, false, true)
 	end
 	block("UpperRoof", Vector3.new(26, 1.2, 14), on(0, 22.6, 30.2), MARBLE_DARK, false)
 	for _, side in ipairs({ -1, 1 }) do
@@ -837,7 +1037,7 @@ local function buildMountain(path: Path): Mountain
 		wedge.CanCollide = false
 		wedge.CanTouch = false
 		wedge.CanQuery = false
-		wedge.Size = Vector3.new(14, 4, 13)
+		wedge.Size = Vector3.new(14, 4, 13) * CS
 		wedge.CFrame = on(side * 6.5, 22.6, 32.8) * CFrame.Angles(0, side * -math.pi / 2, 0)
 		wedge.Color = ROOF
 		wedge.Material = Enum.Material.Slate
@@ -846,52 +1046,52 @@ local function buildMountain(path: Path): Mountain
 	-- the high tower in the middle, with a ring of columns on top and Zeus standing above it all
 	block("Tower", Vector3.new(10, 26, 10), on(0, 26, 43), MARBLE, false)
 	block("TowerBand", Vector3.new(10.6, 1, 10.6), on(0, 26, 41), MARBLE_DARK, false)
-	part(deco, "TowerFrieze", Vector3.new(10.8, 0.5, 10.8), on(0, 26, 50), GOLD, Enum.Material.Metal)
+	part(deco, "TowerFrieze", Vector3.new(10.8, 0.5, 10.8) * CS, on(0, 26, 50), GOLD, Enum.Material.Metal)
 	block("TowerCornice", Vector3.new(12.5, 1.2, 12.5), on(0, 26, 56.6), MARBLE_DARK, false)
 	for c = 0, 7 do
 		local a = c / 8 * 2 * math.pi
-		column(deco, on(math.cos(a) * 5, 26 + math.sin(a) * 5, 57.2).Position, 7, 0.55, false, true)
+		column(deco, on(math.cos(a) * 5, 26 + math.sin(a) * 5, 57.2).Position, 7 * CS, 0.55 * CS, false, true)
 	end
 	block("TowerTop", Vector3.new(12.5, 1.2, 12.5), on(0, 26, 64.8), MARBLE_DARK, false)
-	cylinder(deco, "TowerDome", 4.5, 1.6, on(0, 26, 66.2).Position, GOLD, Enum.Material.Metal)
+	cylinder(deco, "TowerDome", 4.5 * CS, 1.6 * CS, on(0, 26, 66.2).Position, GOLD, Enum.Material.Metal)
 	-- Zeus: a gold figure raising a thunderbolt
 	local z = on(0, 26, 67)
-	part(deco, "ZeusPedestal", Vector3.new(3.5, 2, 3.5), z * CFrame.new(0, 1, 0), MARBLE, Enum.Material.Marble)
+	part(deco, "ZeusPedestal", Vector3.new(3.5, 2, 3.5) * CS, z * CFrame.new(Vector3.new(0, 1, 0) * CS), MARBLE, Enum.Material.Marble)
 	for _, side in ipairs({ -1, 1 }) do
-		part(deco, "ZeusLeg", Vector3.new(1.1, 3.6, 1.2), z * CFrame.new(side * 0.7, 3.8, 0), GOLD, Enum.Material.Metal)
+		part(deco, "ZeusLeg", Vector3.new(1.1, 3.6, 1.2) * CS, z * CFrame.new(Vector3.new(side * 0.7, 3.8, 0) * CS), GOLD, Enum.Material.Metal)
 	end
-	part(deco, "ZeusRobe", Vector3.new(3, 2.4, 1.8), z * CFrame.new(0, 3.2, 0), GOLD, Enum.Material.Metal)
-	part(deco, "ZeusBody", Vector3.new(2.8, 3.4, 1.6), z * CFrame.new(0, 7.3, 0), GOLD, Enum.Material.Metal)
-	part(deco, "ZeusHead", Vector3.new(1.5, 1.6, 1.5), z * CFrame.new(0, 9.9, 0), GOLD, Enum.Material.Metal)
-	part(deco, "ZeusBeard", Vector3.new(1.3, 1.2, 0.5), z * CFrame.new(0, 9.1, -0.8), Color3.fromRGB(240, 236, 220), Enum.Material.Marble)
-	part(deco, "ZeusArm", Vector3.new(0.9, 3.6, 0.9), z * CFrame.new(1.9, 10, 0) * CFrame.Angles(0, 0, math.rad(-20)), GOLD, Enum.Material.Metal)
-	part(deco, "ZeusArm", Vector3.new(0.9, 3, 0.9), z * CFrame.new(-1.8, 6.8, -0.4) * CFrame.Angles(math.rad(20), 0, math.rad(12)), GOLD, Enum.Material.Metal)
-	local bolt = part(deco, "Thunderbolt", Vector3.new(0.5, 5, 0.5), z * CFrame.new(2.6, 13, 0) * CFrame.Angles(0, 0, math.rad(-25)), LIGHTNING, Enum.Material.Neon)
-	part(deco, "Thunderbolt", Vector3.new(0.5, 2.5, 0.5), z * CFrame.new(3.3, 15.4, 0) * CFrame.Angles(0, 0, math.rad(30)), LIGHTNING, Enum.Material.Neon)
+	part(deco, "ZeusRobe", Vector3.new(3, 2.4, 1.8) * CS, z * CFrame.new(Vector3.new(0, 3.2, 0) * CS), GOLD, Enum.Material.Metal)
+	part(deco, "ZeusBody", Vector3.new(2.8, 3.4, 1.6) * CS, z * CFrame.new(Vector3.new(0, 7.3, 0) * CS), GOLD, Enum.Material.Metal)
+	part(deco, "ZeusHead", Vector3.new(1.5, 1.6, 1.5) * CS, z * CFrame.new(Vector3.new(0, 9.9, 0) * CS), GOLD, Enum.Material.Metal)
+	part(deco, "ZeusBeard", Vector3.new(1.3, 1.2, 0.5) * CS, z * CFrame.new(Vector3.new(0, 9.1, -0.8) * CS), Color3.fromRGB(240, 236, 220), Enum.Material.Marble)
+	part(deco, "ZeusArm", Vector3.new(0.9, 3.6, 0.9) * CS, z * CFrame.new(Vector3.new(1.9, 10, 0) * CS) * CFrame.Angles(0, 0, math.rad(-20)), GOLD, Enum.Material.Metal)
+	part(deco, "ZeusArm", Vector3.new(0.9, 3, 0.9) * CS, z * CFrame.new(Vector3.new(-1.8, 6.8, -0.4) * CS) * CFrame.Angles(math.rad(20), 0, math.rad(12)), GOLD, Enum.Material.Metal)
+	local bolt = part(deco, "Thunderbolt", Vector3.new(0.5, 5, 0.5) * CS, z * CFrame.new(Vector3.new(2.6, 13, 0) * CS) * CFrame.Angles(0, 0, math.rad(-25)), LIGHTNING, Enum.Material.Neon)
+	part(deco, "Thunderbolt", Vector3.new(0.5, 2.5, 0.5) * CS, z * CFrame.new(Vector3.new(3.3, 15.4, 0) * CS) * CFrame.Angles(0, 0, math.rad(30)), LIGHTNING, Enum.Material.Neon)
 	local glow = Instance.new("PointLight")
 	glow.Color = LIGHTNING
-	glow.Range = 30
+	glow.Range = 40
 	glow.Brightness = 3
 	glow.Parent = bolt
 	-- side towers with gold domes, and two round shrines (tholoi) at the front corners of the citadel
 	for _, side in ipairs({ -1, 1 }) do
 		block("SideTower", Vector3.new(7, 20, 7), on(side * 19, 22, 16), MARBLE, false)
 		block("SideTowerCap", Vector3.new(8.4, 1.2, 8.4), on(side * 19, 22, 26.6), MARBLE_DARK, false)
-		part(deco, "SideDome", Vector3.new(6, 6, 6), on(side * 19, 22, 28), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+		part(deco, "SideDome", Vector3.new(6, 6, 6) * CS, on(side * 19, 22, 28), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
 		local tholos = on(side * 25, 3, 0)
-		local floor = cylinder(deco, "TholosFloor", 5, 1, (tholos * CFrame.new(0, 0.5, 0)).Position, MARBLE_DARK, Enum.Material.Marble)
+		local floor = cylinder(deco, "TholosFloor", 5 * CS, 1 * CS, (tholos * CFrame.new(Vector3.new(0, 0.5, 0) * CS)).Position, MARBLE_DARK, Enum.Material.Marble)
 		solid(floor)
 		for c = 0, 7 do
 			local a = c / 8 * 2 * math.pi
-			column(deco, (tholos * CFrame.new(math.cos(a) * 4, 1, math.sin(a) * 4)).Position, 8, 0.5, true, false)
+			column(deco, (tholos * CFrame.new(Vector3.new(math.cos(a) * 4, 1, math.sin(a) * 4) * CS)).Position, 8 * CS, 0.5 * CS, true, false)
 		end
-		cylinder(deco, "TholosRoof", 5.2, 1, (tholos * CFrame.new(0, 9.5, 0)).Position, MARBLE, Enum.Material.Marble)
-		part(deco, "TholosDome", Vector3.new(8, 4, 8), tholos * CFrame.new(0, 10.5, 0), ROOF, Enum.Material.Slate, Enum.PartType.Ball)
+		cylinder(deco, "TholosRoof", 5.2 * CS, 1 * CS, (tholos * CFrame.new(Vector3.new(0, 9.5, 0) * CS)).Position, MARBLE, Enum.Material.Marble)
+		part(deco, "TholosDome", Vector3.new(8, 4, 8) * CS, tholos * CFrame.new(Vector3.new(0, 10.5, 0) * CS), ROOF, Enum.Material.Slate, Enum.PartType.Ball)
 	end
 
 	-- start spots for the balls: rows on the front half of the plaza, nearest the gate first
 	local spots: { Vector3 } = {}
-	for _, d in ipairs({ 30, 23.5, 17, 10.5, 4 }) do
+	for _, d in ipairs({ 0.75 * PLATEAU_R, 0.59 * PLATEAU_R, 0.43 * PLATEAU_R, 0.27 * PLATEAU_R, 0.11 * PLATEAU_R }) do
 		local reach = math.sqrt(math.max(0, (PLATEAU_R - 3) ^ 2 - d * d)) - 3
 		local n = math.floor(reach * 2 / 6.5) + 1
 		for c = 0, n - 1 do
@@ -989,7 +1189,7 @@ local function buildMountain(path: Path): Mountain
 		local innerPos = center - right * outSign * (width / 2 + 0.5) + railUp
 		if horizontal(innerPos).Magnitude > PLATEAU_R + 2 then
 			if kind == "temple" then
-				local wallH = 14
+				local wallH = 16
 				local wpos = center - right * outSign * (width / 2 + 0.5) + up * (wallH / 2 - TRACK_T / 2)
 				local wall = part(model, "TempleWall", Vector3.new(1, wallH, floorLen), CFrame.lookAt(wpos, wpos + cf.LookVector, up), MARBLE_SHADE, Enum.Material.Marble)
 				solid(wall)
@@ -1002,24 +1202,24 @@ local function buildMountain(path: Path): Mountain
 		-- the colonnade: columns along the outer rail, joined by a beam on top
 		if kind == "colonnade" and i % 2 == 0 then
 			local base = center + right * outSign * (width / 2 + 0.5) + up * (TRACK_T / 2)
-			column(deco, base, 13, 0.85, false, false)
-			part(deco, "Beam", Vector3.new(1.6, 1.2, len * 2 + 0.6), CFrame.lookAt(base + Vector3.new(0, 13.4, 0), base + Vector3.new(0, 13.4, 0) + cf.LookVector, Vector3.yAxis), MARBLE, Enum.Material.Marble)
+			column(deco, base, 15, 1, false, false)
+			part(deco, "Beam", Vector3.new(1.8, 1.4, len * 2 + 0.6), CFrame.lookAt(base + Vector3.new(0, 15.5, 0), base + Vector3.new(0, 15.5, 0) + cf.LookVector, Vector3.yAxis), MARBLE, Enum.Material.Marble)
 		end
 		-- the temple run: a roof overhead, columns along the outside, and columns standing in the road
 		if kind == "temple" then
 			templeStart = math.min(templeStart, i)
 			templeEnd = math.max(templeEnd, i)
-			local roofCf = cf * CFrame.new(0, 14.5, 0)
+			local roofCf = cf * CFrame.new(0, 16.5, 0)
 			part(deco, "TempleRoof", Vector3.new(width + 3, 1.4, floorLen), roofCf, MARBLE, Enum.Material.Marble)
 			part(deco, "TempleTiles", Vector3.new(width + 4, 0.8, floorLen), roofCf * CFrame.new(0, 1.1, 0), ROOF, Enum.Material.Slate)
 			part(deco, "TempleFrieze", Vector3.new(0.3, 1, floorLen), roofCf * CFrame.new(outSign * (width / 2 + 1.6), -0.9, 0), GOLD, Enum.Material.Metal)
 			if i % 2 == 0 then
-				column(deco, (cf * CFrame.new(outSign * (width / 2 + 0.5), TRACK_T / 2, 0)).Position, 13.8, 0.9, false, false)
+				column(deco, (cf * CFrame.new(outSign * (width / 2 + 0.5), TRACK_T / 2, 0)).Position, 15.8, 1, false, false)
 			end
 			if i % 3 == 0 then
-				local offsets = if (i // 3) % 2 == 0 then { -width / 6, width / 6 } else { 0, width / 2.6 * outSign }
+				local offsets = if (i // 3) % 2 == 0 then { -width * 0.3, 0, width * 0.3 } else { -width * 0.15, width * 0.15 }
 				for _, o in ipairs(offsets) do
-					column(model, (cf * CFrame.new(o, TRACK_T / 2, 0)).Position, 13.8, 1.3, true, (i // 3) % 4 == 0)
+					column(model, (cf * CFrame.new(o, TRACK_T / 2, 0)).Position, 15.8, 1.4, true, (i // 3) % 4 == 0)
 				end
 			end
 		end
@@ -1058,7 +1258,7 @@ local function buildMountain(path: Path): Mountain
 			local a = points[idx]
 			local fu = horizontal(points[idx + 1] - a).Unit
 			local width = path.widths[idx]
-			local gcf = CFrame.lookAt(a, a + fu) * CFrame.new(0, 16.4, 0)
+			local gcf = CFrame.lookAt(a, a + fu) * CFrame.new(0, 18.4, 0)
 			for _, s in ipairs({ -1, 1 }) do
 				local wedge = Instance.new("WedgePart")
 				wedge.Name = "TempleGable"
@@ -1066,13 +1266,13 @@ local function buildMountain(path: Path): Mountain
 				wedge.CanCollide = false
 				wedge.CanTouch = false
 				wedge.CanQuery = false
-				wedge.Size = Vector3.new(1, 5, width / 2 + 2)
-				wedge.CFrame = gcf * CFrame.new(s * (width / 4 + 1), 2.5, 0) * CFrame.Angles(0, s * -math.pi / 2, 0)
+				wedge.Size = Vector3.new(1, 6, width / 2 + 2)
+				wedge.CFrame = gcf * CFrame.new(s * (width / 4 + 1), 3, 0) * CFrame.Angles(0, s * -math.pi / 2, 0)
 				wedge.Color = MARBLE
 				wedge.Material = Enum.Material.Marble
 				wedge.Parent = deco
 			end
-			part(deco, "GableAcroterion", Vector3.new(1.2, 1.8, 1.2), gcf * CFrame.new(0, 5.9, 0), GOLD, Enum.Material.Metal)
+			part(deco, "GableAcroterion", Vector3.new(1.4, 2, 1.4), gcf * CFrame.new(0, 7, 0), GOLD, Enum.Material.Metal)
 		end
 	end
 
@@ -1084,11 +1284,11 @@ local function buildMountain(path: Path): Mountain
 		local gcf = CFrame.fromMatrix(a, right, Vector3.yAxis, -fu) -- LookVector = along the road
 		for row = 0, 2 do
 			for _, s in ipairs({ -1, 1 }) do
-				column(deco, (gcf * CFrame.new(s * (TRACK_W / 2 + 1.6), 0, -row * 5)).Position, 15, 1.1, false, row == 1)
+				column(deco, (gcf * CFrame.new(s * (TRACK_W / 2 + 1.8), 0, -row * 6)).Position, 18, 1.3, false, row == 1)
 			end
 		end
-		part(deco, "GateRoof", Vector3.new(TRACK_W + 8, 1.6, 14), gcf * CFrame.new(0, 15.8, -5), MARBLE, Enum.Material.Marble)
-		part(deco, "GateFrieze", Vector3.new(TRACK_W + 8.2, 0.6, 0.3), gcf * CFrame.new(0, 15.3, 2.1), GOLD, Enum.Material.Metal)
+		part(deco, "GateRoof", Vector3.new(TRACK_W + 8, 1.8, 16), gcf * CFrame.new(0, 18.9, -6), MARBLE, Enum.Material.Marble)
+		part(deco, "GateFrieze", Vector3.new(TRACK_W + 8.2, 0.7, 0.3), gcf * CFrame.new(0, 18.3, 2.1), GOLD, Enum.Material.Metal)
 		for _, s in ipairs({ -1, 1 }) do
 			local wedge = Instance.new("WedgePart")
 			wedge.Name = "GateGable"
@@ -1096,18 +1296,18 @@ local function buildMountain(path: Path): Mountain
 			wedge.CanCollide = false
 			wedge.CanTouch = false
 			wedge.CanQuery = false
-			wedge.Size = Vector3.new(14, 5, TRACK_W / 2 + 4)
-			wedge.CFrame = gcf * CFrame.new(s * (TRACK_W / 4 + 2), 19.1, -5) * CFrame.Angles(0, s * -math.pi / 2, 0)
+			wedge.Size = Vector3.new(16, 7, TRACK_W / 2 + 4)
+			wedge.CFrame = gcf * CFrame.new(s * (TRACK_W / 4 + 2), 23.3, -6) * CFrame.Angles(0, s * -math.pi / 2, 0)
 			wedge.Color = ROOF
 			wedge.Material = Enum.Material.Slate
 			wedge.Parent = deco
 		end
 		-- piers under the bridge over the pit
-		for k = 1, 3 do
-			local i = path.helixEnd + k * 2
-			if i <= #points then
+		for k = 1, 8 do
+			local i = path.helixEnd + k * 3
+			if i <= #points and horizontal(points[i]).Magnitude < FALL_OUTER - 3 then
 				local p = points[i]
-				part(deco, "BridgePier", Vector3.new(TRACK_W - 4, 44, 4), CFrame.lookAt(p - Vector3.new(0, 23.5, 0), p - Vector3.new(0, 23.5, 0) + fu), MARBLE_SHADE, Enum.Material.Marble)
+				part(deco, "BridgePier", Vector3.new(TRACK_W - 6, 44, 5), CFrame.lookAt(p - Vector3.new(0, 23.5, 0), p - Vector3.new(0, 23.5, 0) + fu), MARBLE_SHADE, Enum.Material.Marble)
 			end
 		end
 	end
@@ -1118,17 +1318,17 @@ local function buildMountain(path: Path): Mountain
 		local right = fu:Cross(Vector3.yAxis).Unit
 		local acf = CFrame.fromMatrix(last, right, Vector3.yAxis, -fu)
 		for _, s in ipairs({ -1, 1 }) do
-			local pier = part(deco, "ArchPier", Vector3.new(5, 18, 5), acf * CFrame.new(s * (TRACK_W / 2 + 3), 9, 0), MARBLE, Enum.Material.Marble)
+			local pier = part(deco, "ArchPier", Vector3.new(6, 26, 6), acf * CFrame.new(s * (TRACK_W / 2 + 3.5), 13, 0), MARBLE, Enum.Material.Marble)
 			solid(pier)
-			column(deco, (acf * CFrame.new(s * (TRACK_W / 2 + 3), 0, -3.2)).Position, 16, 0.7, false, true)
+			column(deco, (acf * CFrame.new(s * (TRACK_W / 2 + 3.5), 0, -3.8)).Position, 23, 0.9, false, true)
 		end
-		part(deco, "ArchAttic", Vector3.new(TRACK_W + 12, 5, 6), acf * CFrame.new(0, 20.5, 0), MARBLE, Enum.Material.Marble)
-		part(deco, "ArchFrieze", Vector3.new(TRACK_W + 12.2, 0.8, 6.2), acf * CFrame.new(0, 18.6, 0), GOLD, Enum.Material.Metal)
-		part(deco, "ArchBeam", Vector3.new(TRACK_W + 1, 1.5, 5.4), acf * CFrame.new(0, 17.2, 0), MARBLE_DARK, Enum.Material.Marble)
+		part(deco, "ArchAttic", Vector3.new(TRACK_W + 14, 6, 7), acf * CFrame.new(0, 29, 0), MARBLE, Enum.Material.Marble)
+		part(deco, "ArchFrieze", Vector3.new(TRACK_W + 14.2, 1, 7.2), acf * CFrame.new(0, 26.5, 0), GOLD, Enum.Material.Metal)
+		part(deco, "ArchBeam", Vector3.new(TRACK_W + 1, 2, 6.4), acf * CFrame.new(0, 25, 0), MARBLE_DARK, Enum.Material.Marble)
 		-- a gold chariot (quadriga) on top
-		part(deco, "Quadriga", Vector3.new(4, 2.5, 3), acf * CFrame.new(0, 24.3, 0), GOLD, Enum.Material.Metal)
+		part(deco, "Quadriga", Vector3.new(5, 3, 4), acf * CFrame.new(0, 33.5, 0), GOLD, Enum.Material.Metal)
 		for h = -1.5, 1.5 do
-			part(deco, "QuadrigaHorse", Vector3.new(0.8, 2.6, 3.2), acf * CFrame.new(h * 1.1, 24.6, -3), GOLD, Enum.Material.Metal)
+			part(deco, "QuadrigaHorse", Vector3.new(1, 3.2, 4), acf * CFrame.new(h * 1.4, 33.8, -4), GOLD, Enum.Material.Metal)
 		end
 		for k = 0, 7 do
 			local x = -TRACK_W / 2 + (k + 0.5) * TRACK_W / 8
@@ -1138,23 +1338,23 @@ local function buildMountain(path: Path): Mountain
 	end
 
 	-- ===== the cloud bank round the foot of the mountain (scenery: nothing hits it) =====
-	for i = 1, 90 do
-		local a = i / 90 * 2 * math.pi + rng:NextNumber(-0.05, 0.05)
-		local sx = rng:NextNumber(16, 26)
-		local r = math.min(106 - sx / 2, rng:NextNumber(84, 100))
-		local cy = rng:NextNumber(-34, -6)
+	for i = 1, 150 do
+		local a = i / 150 * 2 * math.pi + rng:NextNumber(-0.03, 0.03)
+		local sx = rng:NextNumber(20, 34)
+		local r = math.min(FALL_OUTER - 4 - sx / 2, rng:NextNumber(160, 186))
+		local cy = rng:NextNumber(-36, -6)
 		local c = part(deco, "Cloud", Vector3.new(sx, rng:NextNumber(10, 18), sx * rng:NextNumber(0.7, 1)), CFrame.new(math.cos(a) * r, cy, math.sin(a) * r) * CFrame.Angles(0, -a, 0), CLOUD:Lerp(CLOUD_SHADE, math.clamp((-cy - 6) / 30, 0, 1)), Enum.Material.SmoothPlastic, Enum.PartType.Ball)
 		c.Transparency = rng:NextNumber(0.05, 0.25)
 		c.CastShadow = false
 	end
 	-- wisps of cloud drifting round the middle of the mountain
-	for i = 1, 14 do
-		local a = i / 14 * 2 * math.pi + 0.4
-		local cy = 30 + (i % 4) * 14
-		local r = innerRadiusAt(path, cy) + 14
+	for i = 1, 22 do
+		local a = i / 22 * 2 * math.pi + 0.4
+		local cy = 40 + (i % 4) * 24
+		local r = innerRadiusAt(path, cy) + 20
 		local pos = Vector3.new(math.cos(a) * r, cy, math.sin(a) * r)
-		if r < 104 and clearOfRoad(pos, 6) then
-			local c = part(deco, "Wisp", Vector3.new(22, 6, 10), CFrame.new(pos) * CFrame.Angles(0, -a, 0), CLOUD, Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+		if r < FALL_OUTER - 12 and clearOfRoad(pos, 8) then
+			local c = part(deco, "Wisp", Vector3.new(32, 8, 14), CFrame.new(pos) * CFrame.Angles(0, -a, 0), CLOUD, Enum.Material.SmoothPlastic, Enum.PartType.Ball)
 			c.Transparency = 0.45
 			c.CastShadow = false
 		end
@@ -1391,6 +1591,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 	local racers: { Racer } = {}
 	local doors: { DoorInfo } = {}
 	local mountain: Mountain? = nil
+	local tiled: Floor? = nil
 	local barConnection: RBXScriptConnection? = nil
 	local holdInBox = false
 
@@ -1428,10 +1629,13 @@ function OlympusRoll.Run(ctx: any): { Player }
 			end)
 		end
 
-		-- the mountain is built now, hidden under the lava, while the countdown runs
+		-- the mountain is built now, hidden under the lava, while the countdown runs; the sand is swapped for
+		-- tiles so its rings can fall
 		local m = buildMountain(path)
 		mountain = m
 		m.model.Parent = folder
+		local floorTiles = buildTiledFloor(folder)
+		tiled = floorTiles
 		for i = START_DELAY, 1, -1 do
 			ctx.SetStatus("The gods are stirring under the arena... " .. i)
 			task.wait(1)
@@ -1445,11 +1649,20 @@ function OlympusRoll.Run(ctx: any): { Player }
 		ctx.SetStatus("BOOM! The pit is open!")
 		task.wait(DOOR_TIME)
 
-		-- 2. Mount Olympus rises out of the lava
+		-- 2. the sand rings crack and crumble into the lava, one after another, out to the last ring
+		for i = 1, #FALL_RINGS do
+			floorTiles.crack(i)
+			ctx.SetStatus(if i == 1 then "The arena is cracking apart!" else "The ground keeps crumbling!")
+			task.wait(CRACK_TIME)
+			floorTiles.drop(i)
+			task.wait(RING_GAP)
+		end
+
+		-- 3. Mount Olympus rises out of the lava
 		ctx.SetStatus("Mount Olympus is rising from the lava!")
 		moveMountain(m, true, RISE_TIME)
 
-		-- 3. everyone is shrunk into a ball on the summit
+		-- 4. everyone is shrunk into a ball on the summit
 		holdInBox = false
 		local order = {}
 		for _, player in ipairs(ctx.Players) do
@@ -1475,7 +1688,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 			task.wait(1)
 		end
 
-		-- 4. GO: the gate opens and the balls are let go
+		-- 5. GO: the gate opens and the balls are let go
 		for _, g in ipairs(m.gate) do
 			g:Destroy()
 		end
@@ -1673,7 +1886,10 @@ function OlympusRoll.Run(ctx: any): { Player }
 	task.delay(0.5, function()
 		local reset, resetErr = pcall(function()
 			if mountain then
-				moveMountain(mountain, false, 3)
+				moveMountain(mountain, false, 4)
+			end
+			if tiled then
+				tiled.restore()
 			end
 			folder:Destroy()
 			if #doors > 0 then
@@ -1682,6 +1898,11 @@ function OlympusRoll.Run(ctx: any): { Player }
 		end)
 		if not reset then
 			warn("Mount Olympus Ball Roll cleanup error: " .. tostring(resetErr))
+			pcall(function()
+				if tiled then
+					tiled.restore()
+				end
+			end)
 			pcall(function()
 				folder:Destroy()
 			end)
