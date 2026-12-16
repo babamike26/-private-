@@ -631,6 +631,190 @@ local function angleDiff(a: number, b: number): number
 	return math.atan2(math.sin(a - b), math.cos(a - b))
 end
 
+-- ===== the Colosseum's chain rig (workspace.GrandPillars) =====
+-- Four long chains run from the grand pillars to a hub over the arena, and the hanging scoreboard hangs from the
+-- hub. In this game the hub and scoreboard ride down into the pit, then the long chains haul the mountain up by a
+-- hub on top of its tower. The real rig is only hidden while the game runs: copies do the moving, and the real
+-- parts are shown again afterwards, exactly as they were.
+local RIG_TIME = 5 -- seconds for the scoreboard to sink into the pit (and to come back up after the round)
+local CHAIN_STEP = 4.4 -- most studs between two links of a long chain
+local CHAIN_HZ = 20 -- long chain updates per second while they move
+
+type Rig = {
+	hubRest: CFrame, -- the real hub
+	hubPieces: { BasePart }, -- the real Hub and HubCore (copied onto the mountain)
+	template: Model, -- an untouched copy of the hub, scoreboard and its four short chains
+	link: BasePart, -- one real chain link, to copy for the long chains
+	anchors: { Vector3 }, -- where the long chains meet the grand pillars
+	hidden: { BasePart }, -- every real part that is hidden during the game
+}
+
+local function findRig(): Rig?
+	local g = workspace:FindFirstChild("GrandPillars")
+	local hub = g and g:FindFirstChild("Hub")
+	local chains = g and g:FindFirstChild("Chains")
+	if not (g and chains and hub and hub:IsA("BasePart")) then
+		return nil
+	end
+	local lobby = workspace:FindFirstChild("Lobby")
+	local col = lobby and lobby:FindFirstChild("Colosseum")
+	local boards = col and col:FindFirstChild("TopBoards")
+	local hubY = hub.Position.Y
+	local centre: { BasePart } = {} -- the hub and the scoreboard box
+	local hubPieces: { BasePart } = {}
+	for _, c in ipairs(g:GetChildren()) do
+		if c:IsA("BasePart") then
+			table.insert(centre, c)
+			if c.Name == "Hub" or c.Name == "HubCore" then
+				table.insert(hubPieces, c)
+			end
+		end
+	end
+	if boards then
+		for _, c in ipairs(boards:GetChildren()) do
+			if c:IsA("BasePart") and c.Name:sub(1, 13) == "HangingBoard_" then
+				table.insert(centre, c)
+			end
+		end
+	end
+	local links: { BasePart } = {}
+	local short: { BasePart } = {} -- the four short chains from the hub down to the scoreboard
+	local far: { [number]: BasePart } = {} -- the outermost link of each long chain
+	for _, l in ipairs(chains:GetDescendants()) do
+		if l:IsA("BasePart") then
+			table.insert(links, l)
+			local h = horizontal(l.Position)
+			if l.Position.Y < hubY - 1 and h.Magnitude < 30 then
+				table.insert(short, l)
+			elseif h.Magnitude > 30 then
+				local key = math.floor((math.atan2(h.Z, h.X) % (2 * math.pi)) / (math.pi / 2)) % 4
+				local best = far[key]
+				if not best or h.Magnitude > horizontal(best.Position).Magnitude then
+					far[key] = l
+				end
+			end
+		end
+	end
+	if #links == 0 then
+		return nil
+	end
+	local anchors: { Vector3 } = {}
+	for _, l in pairs(far) do
+		table.insert(anchors, l.Position + horizontal(l.Position).Unit * 2)
+	end
+	-- the copy is made before anything is hidden, so it keeps the real look
+	local template = Instance.new("Model")
+	template.Name = "ScoreboardRig"
+	for _, list in ipairs({ centre, short }) do
+		for _, p in ipairs(list) do
+			local c = p:Clone()
+			for _, d in ipairs(c:GetDescendants()) do
+				if d:IsA("BaseScript") then
+					d:Destroy()
+				end
+			end
+			c.Anchored = true
+			c.CanCollide = false
+			c.CanQuery = false
+			c.CanTouch = false
+			c.Parent = template
+		end
+	end
+	local hidden: { BasePart } = table.clone(centre)
+	for _, l in ipairs(links) do
+		table.insert(hidden, l)
+	end
+	return {
+		hubRest = hub.CFrame,
+		hubPieces = hubPieces,
+		template = template,
+		link = links[1],
+		anchors = anchors,
+		hidden = hidden,
+	}
+end
+
+type Chains = { parts: { BasePart }, chains: { { anchor: Vector3, links: { BasePart } } }, last: Vector3? }
+
+-- builds the long chains (copies of a real link), long enough to reach down to `lowest`
+local function buildLongChains(parent: Instance, rig: Rig, lowest: Vector3): Chains
+	local out: Chains = { parts = {}, chains = {}, last = nil }
+	for _, a in ipairs(rig.anchors) do
+		local n = math.ceil((lowest - a).Magnitude * 1.03 / CHAIN_STEP)
+		local links = {}
+		for _ = 1, n do
+			local l = rig.link:Clone()
+			for _, d in ipairs(l:GetChildren()) do
+				d:Destroy()
+			end
+			l.Anchored = true
+			l.CanCollide = false
+			l.CanQuery = false
+			l.CanTouch = false
+			l.Transparency = 0
+			l.Parent = parent
+			table.insert(links, l)
+			table.insert(out.parts, l)
+		end
+		table.insert(out.chains, { anchor = a, links = links })
+	end
+	return out
+end
+
+-- lays every long chain from its pillar to `hub`, sagging a little
+local function layChains(c: Chains, hub: Vector3)
+	if c.last and (c.last - hub).Magnitude < 0.05 then
+		return
+	end
+	c.last = hub
+	local cfs: { CFrame } = {}
+	for _, chain in ipairs(c.chains) do
+		local a = chain.anchor
+		local d = hub - a
+		local sag = d.Magnitude * 0.035
+		local n = #chain.links
+		for i = 1, n do
+			local t = (i - 0.5) / n
+			local pos = a + d * t - Vector3.new(0, sag * 4 * t * (1 - t), 0)
+			local tangent = d - Vector3.new(0, sag * 4 * (1 - 2 * t), 0)
+			table.insert(cfs, CFrame.lookAt(pos, pos + tangent) * CFrame.Angles(0, 0, if i % 2 == 0 then math.pi / 2 else 0))
+		end
+	end
+	workspace:BulkMoveTo(c.parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+end
+
+type HiddenRig = { restore: () -> () }
+
+-- hides the real rig (parts, scoreboard screens, decals) and returns how to show it again exactly as it was
+local function hideRig(rig: Rig): HiddenRig
+	local saved: { { inst: Instance, prop: string, value: any } } = {}
+	local function set(inst: Instance, prop: string, value: any)
+		table.insert(saved, { inst = inst, prop = prop, value = (inst :: any)[prop] })
+		;(inst :: any)[prop] = value
+	end
+	for _, p in ipairs(rig.hidden) do
+		set(p, "Transparency", 1)
+		set(p, "CanCollide", false)
+		for _, d in ipairs(p:GetDescendants()) do
+			if d:IsA("SurfaceGui") or d:IsA("BillboardGui") or d:IsA("Light") then
+				set(d, "Enabled", false)
+			elseif d:IsA("Decal") then
+				set(d, "Transparency", 1)
+			end
+		end
+	end
+	return {
+		restore = function()
+			for i = #saved, 1, -1 do
+				local e = saved[i]
+				if e.inst.Parent then
+					(e.inst :: any)[e.prop] = e.value
+				end
+			end
+		end,
+	}
+end
+
 -- a vertical cylinder (Roblox cylinders lie along X, so turn it upright)
 local function cylinder(parent: Instance, name: string, radius: number, height: number, center: Vector3, color: Color3, mat: Enum.Material): Part
 	local c = part(
@@ -748,6 +932,7 @@ type Mountain = {
 	bars: { Bar },
 	gate: { BasePart },
 	spots: { Vector3 },
+	hubTop: Vector3?, -- where the chain hub sits on top of the tower when the mountain has risen
 }
 type Notch = { angle: number, half: number, y0: number, y1: number, inner: number }
 type Loop = { index: number, y: number, r: number, w: number, kind: string }
@@ -771,7 +956,7 @@ local function loopsAt(path: Path, angle: number): { Loop }
 	return found
 end
 
-local function buildMountain(path: Path): Mountain
+local function buildMountain(path: Path, rig: Rig?): Mountain
 	local model = Instance.new("Model")
 	model.Name = "MountOlympus"
 	local points = path.points
@@ -1080,6 +1265,25 @@ local function buildMountain(path: Path): Mountain
 	glow.Range = 40
 	glow.Brightness = 3
 	glow.Parent = bolt
+	-- the chain hub on the tower roof, round Zeus's feet: the long chains haul the mountain up by it
+	local hubTop: Vector3? = nil
+	if rig then
+		local top = on(0, 26, 65.4).Position + Vector3.new(0, 1.6, 0)
+		local hubCf = CFrame.new(top) * rig.hubRest.Rotation
+		for _, piece in ipairs(rig.hubPieces) do
+			local c = piece:Clone()
+			for _, d in ipairs(c:GetChildren()) do
+				d:Destroy()
+			end
+			c.Transparency = 0
+			c.CanCollide = false
+			c.CanQuery = false
+			c.CanTouch = false
+			c.CFrame = hubCf * rig.hubRest:ToObjectSpace(piece.CFrame)
+			c.Parent = deco
+		end
+		hubTop = top
+	end
 	-- side towers with gold domes, and two round shrines (tholoi) at the front corners of the citadel
 	for _, side in ipairs({ -1, 1 }) do
 		block("SideTower", Vector3.new(7, 20, 7), on(side * 19, 22, 16), MARBLE, false)
@@ -1390,7 +1594,7 @@ local function buildMountain(path: Path): Mountain
 			d.Anchored = false
 		end
 	end
-	local m: Mountain = { model = model, root = root, bars = bars, gate = gate, spots = spots }
+	local m: Mountain = { model = model, root = root, bars = bars, gate = gate, spots = spots, hubTop = hubTop }
 	return m
 end
 
@@ -1599,6 +1803,12 @@ function OlympusRoll.Run(ctx: any): { Player }
 	local doors: { DoorInfo } = {}
 	local mountain: Mountain? = nil
 	local tiled: Floor? = nil
+	local rig: Rig? = nil
+	local rigFolder: Folder? = nil
+	local hiddenRig: HiddenRig? = nil
+	local longChains: Chains? = nil
+	local chainHub: (() -> Vector3)? = nil -- where the long chains are pulled to right now
+	local chainsOn = false
 	local barConnection: RBXScriptConnection? = nil
 	local holdInBox = false
 
@@ -1638,7 +1848,8 @@ function OlympusRoll.Run(ctx: any): { Player }
 
 		-- the mountain is built now, hidden under the lava, while the countdown runs; the sand is swapped for
 		-- tiles so its rings can fall
-		local m = buildMountain(path)
+		rig = findRig()
+		local m = buildMountain(path, rig)
 		mountain = m
 		m.model.Parent = folder
 		local floorTiles = buildTiledFloor(folder)
@@ -1656,7 +1867,57 @@ function OlympusRoll.Run(ctx: any): { Player }
 		ctx.SetStatus("BOOM! The pit is open!")
 		task.wait(DOOR_TIME)
 
-		-- 2. the sand rings crack and crumble into the lava, one after another, out to the last ring
+		-- 2. the hanging scoreboard rides its chains down into the pit (the real rig is hidden and a copy moves),
+		-- while the sand rings crack and crumble into the lava, one after another, out to the last ring
+		local rigDone = true
+		local rigNow = rig
+		if rigNow and m.hubTop then
+			local f = Instance.new("Folder")
+			f.Name = "OlympusChains"
+			f.Parent = workspace
+			rigFolder = f
+			local low = m.hubTop - Vector3.new(0, RISE_DEPTH, 0)
+			local chains = buildLongChains(f, rigNow, low)
+			longChains = chains
+			local board = rigNow.template:Clone()
+			board.Parent = f
+			local start = board:GetPivot()
+			local fromY = rigNow.hubRest.Position.Y
+			local hubXZ = Vector3.new(rigNow.hubRest.Position.X, 0, rigNow.hubRest.Position.Z)
+			local y = fromY
+			chainHub = function()
+				return hubXZ + Vector3.new(0, y, 0)
+			end
+			layChains(chains, chainHub())
+			hiddenRig = hideRig(rigNow)
+			chainsOn = true
+			task.spawn(function()
+				while chainsOn do
+					local get = chainHub
+					if get then
+						layChains(chains, get())
+					end
+					task.wait(1 / CHAIN_HZ)
+				end
+			end)
+			rigDone = false
+			task.spawn(function()
+				local steps = math.floor(RIG_TIME * 30)
+				for i = 1, steps do
+					local t = i / steps
+					y = fromY + (low.Y - fromY) * (t * t * (3 - 2 * t))
+					board:PivotTo(start + Vector3.new(0, y - fromY, 0))
+					task.wait(1 / 30)
+				end
+				-- deep under the lava now: from here the chains pull on the hub on top of the mountain
+				local top = m.hubTop :: Vector3
+				chainHub = function()
+					return top + m.root.Position
+				end
+				board:Destroy()
+				rigDone = true
+			end)
+		end
 		for i = 1, #FALL_RINGS do
 			floorTiles.crack(i)
 			ctx.SetStatus(if i == 1 then "The arena is cracking apart!" else "The ground keeps crumbling!")
@@ -1665,8 +1926,12 @@ function OlympusRoll.Run(ctx: any): { Player }
 			task.wait(RING_GAP)
 		end
 
-		-- 3. Mount Olympus rises out of the lava
-		ctx.SetStatus("Mount Olympus is rising from the lava!")
+		while not rigDone do
+			task.wait(0.1)
+		end
+
+		-- 3. the chains haul Mount Olympus up out of the lava
+		ctx.SetStatus(if longChains then "The chains are hauling Mount Olympus out of the lava!" else "Mount Olympus is rising from the lava!")
 		moveMountain(m, true, RISE_TIME)
 
 		-- 4. everyone is shrunk into a ball on the summit
@@ -1895,6 +2160,37 @@ function OlympusRoll.Run(ctx: any): { Player }
 			if mountain then
 				moveMountain(mountain, false, 4)
 			end
+			-- the scoreboard rides back up out of the pit to its place, then the real rig is shown again
+			local rigNow = rig
+			local f = rigFolder
+			if rigNow and f and hiddenRig and mountain and mountain.hubTop then
+				local board = rigNow.template:Clone()
+				local start = board:GetPivot()
+				local fromY = rigNow.hubRest.Position.Y
+				local lowY = mountain.hubTop.Y - RISE_DEPTH
+				local hubXZ = Vector3.new(rigNow.hubRest.Position.X, 0, rigNow.hubRest.Position.Z)
+				local y = lowY
+				board:PivotTo(start + Vector3.new(0, y - fromY, 0))
+				board.Parent = f
+				chainHub = function()
+					return hubXZ + Vector3.new(0, y, 0)
+				end
+				local steps = math.floor(RIG_TIME * 30)
+				for i = 1, steps do
+					local t = i / steps
+					y = lowY + (fromY - lowY) * (t * t * (3 - 2 * t))
+					board:PivotTo(start + Vector3.new(0, y - fromY, 0))
+					task.wait(1 / 30)
+				end
+			end
+			chainsOn = false
+			if hiddenRig then
+				hiddenRig.restore()
+				hiddenRig = nil
+			end
+			if rigFolder then
+				rigFolder:Destroy()
+			end
 			if tiled then
 				tiled.restore()
 			end
@@ -1905,6 +2201,15 @@ function OlympusRoll.Run(ctx: any): { Player }
 		end)
 		if not reset then
 			warn("Mount Olympus Ball Roll cleanup error: " .. tostring(resetErr))
+			chainsOn = false
+			pcall(function()
+				if hiddenRig then
+					hiddenRig.restore()
+				end
+				if rigFolder then
+					rigFolder:Destroy()
+				end
+			end)
 			pcall(function()
 				if tiled then
 					tiled.restore()
@@ -1936,7 +2241,7 @@ function OlympusRoll.Preview(): Instance?
 	end
 	local folder = Instance.new("Folder")
 	folder.Name = "OlympusPreview"
-	local m = buildMountain(buildPath())
+	local m = buildMountain(buildPath(), findRig())
 	for _, d in ipairs(m.model:GetDescendants()) do
 		if d:IsA("WeldConstraint") then
 			d:Destroy()
