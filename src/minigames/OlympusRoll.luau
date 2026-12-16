@@ -32,8 +32,7 @@ OlympusRoll.Description =
 local START_DELAY = 3 -- countdown in the Emperor's Box before the pit opens
 local DOOR_TIME = 3.5 -- seconds for the pit doors to slide open (and sink)
 local RISE_TIME = 10 -- seconds for the mountain to rise out of the lava
-local RING_OPEN_TIME = 3 -- seconds for a ring of floor panels to slide open (like the pit doors)
-local RING_GAP = 1.5 -- seconds between one ring starting to open and the next
+local FLOOR_OPEN_TIME = 6 -- seconds for the sand rings to slide out into each other, under the last ring
 local RISE_DEPTH = 350 -- the mountain starts this far down (fully under the lava, Zeus included)
 local COUNTDOWN = 3 -- 3, 2, 1, GO on the summit
 local ROUND_LIMIT = 210 -- seconds of racing before the furthest ball wins
@@ -91,7 +90,7 @@ local SECTORS = 48 -- ... of this many wedges round (so ledges can be cut into i
 local BASE_Y = -46 -- the bottom of the rock
 local BASE_R = 194 -- the rock's foot (under the clouds) flares out to this
 
--- ===== the arena floor: after the pit doors, the sand rings slide open over the lava, so the mountain can fill the arena =====
+-- ===== the arena floor: after the pit doors, the sand rings slide out into each other over the lava, so the mountain can fill the arena =====
 local FALL_RINGS = { { 109.3, 140 }, { 140, 170 }, { 170, 200 } } -- fall in this order, pit edge first
 local FALL_OUTER = 200 -- lava out to here; the last ring (to SAND_OUTER) stays, with the finish on it
 local SAND_OUTER = 221
@@ -357,7 +356,50 @@ local function tileRing(
 	return tiles
 end
 
-type Floor = { restore: () -> (), open: (ring: number, seconds: number) -> (), close: (seconds: number) -> () }
+-- sand pouring and dust kicking up where the floor comes apart: a dust puff and falling grains, off by default
+local SAND_DUST = Color3.fromRGB(222, 198, 150)
+local function sandEffect(parent: Instance): { ParticleEmitter }
+	local dust = Instance.new("ParticleEmitter")
+	dust.Name = "SandDust"
+	dust.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	dust.Color = ColorSequence.new(SAND_DUST)
+	dust.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2), NumberSequenceKeypoint.new(1, 7) })
+	dust.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1) })
+	dust.Lifetime = NumberRange.new(1.2, 2.4)
+	dust.Speed = NumberRange.new(3, 9)
+	dust.SpreadAngle = Vector2.new(50, 50)
+	dust.Acceleration = Vector3.new(0, -4, 0)
+	dust.Drag = 1.5
+	dust.RotSpeed = NumberRange.new(-40, 40)
+	dust.Rotation = NumberRange.new(0, 360)
+	dust.Rate = 5
+	dust.Enabled = false
+	dust.Parent = parent
+	local grains = Instance.new("ParticleEmitter")
+	grains.Name = "SandGrains"
+	grains.Color = ColorSequence.new(Color3.fromRGB(196, 166, 112))
+	grains.LightEmission = 0
+	grains.Size = NumberSequence.new(0.35)
+	grains.Lifetime = NumberRange.new(1.5, 2.5)
+	grains.Speed = NumberRange.new(1, 4)
+	grains.SpreadAngle = Vector2.new(70, 70)
+	grains.Acceleration = Vector3.new(0, -45, 0)
+	grains.Rate = 14
+	grains.Enabled = false
+	grains.Parent = parent
+	return { dust, grains }
+end
+
+local function setSand(emitters: { ParticleEmitter }, on: boolean, burst: number?)
+	for _, e in ipairs(emitters) do
+		e.Enabled = on
+		if burst then
+			e:Emit(if e.Name == "SandDust" then burst else burst * 3)
+		end
+	end
+end
+
+type Floor = { restore: () -> (), open: (seconds: number) -> (), close: (seconds: number) -> () }
 
 local function buildTiledFloor(parent: Instance): Floor
 	local sand, collision, patterns, props = sandRefs()
@@ -372,17 +414,34 @@ local function buildTiledFloor(parent: Instance): Floor
 	f.Name = "TiledFloor"
 	f.Parent = parent
 	-- tiled copy of the sand: the rings that fall, then the last ring that stays
-	-- each ring slides out from the middle like the pit doors: every tile drops, slides outward under the ring
-	-- beyond it, then sinks into the lava
-	type Ring = { tiles: { BasePart }, closed: { CFrame }, out: { Vector3 }, width: number }
+	-- the rings slide out into each other like a telescope: the inner ring slides under the next one, then both
+	-- slide under the one after, and so on, until all of them are tucked under the last ring. Each ring dips just
+	-- below the next as it starts to move, so they pass underneath without clipping.
+	type Ring = { tiles: { BasePart }, closed: { CFrame }, out: { Vector3 }, dip: number, sand: { ParticleEmitter } }
 	local rings: { Ring } = {}
 	for i, ring in ipairs(FALL_RINGS) do
 		local tiles = tileRing(f, "FloorPanel", ring[1], ring[2], SAND_BOTTOM, SAND_TOP, sand, sandColor, Enum.Material.Sand, true)
-		local r: Ring = { tiles = {}, closed = {}, out = {}, width = ring[2] - ring[1] + 1 }
-		for _, t in ipairs(tiles) do
+		local r: Ring = { tiles = {}, closed = {}, out = {}, dip = 1.6 * (#FALL_RINGS - i + 1), sand = {} }
+		-- a little wider than needed, so no gaps open between the tiles as they spread outward
+		local wide = 2 * (ring[2] + (ring[2] - ring[1])) * math.sin(math.pi / TILE_COUNT) + 0.3
+		for n, t in ipairs(tiles) do
+			t.Size = Vector3.new(wide, t.Size.Y, t.Size.Z)
+			if n % 2 == 0 then
+				t.CFrame = t.CFrame - Vector3.new(0, 0.02, 0)
+			end
 			table.insert(r.tiles, t)
 			table.insert(r.closed, t.CFrame)
 			table.insert(r.out, Vector3.new(t.Position.X, 0, t.Position.Z).Unit)
+			if n % 4 == 0 then
+				-- sand spills off the moving inner edge
+				local at = Instance.new("Attachment")
+				at.Name = "SandEdge"
+				at.Position = Vector3.new(0, t.Size.Y / 2, t.Size.Z / 2)
+				at.Parent = t
+				for _, e in ipairs(sandEffect(at)) do
+					table.insert(r.sand, e)
+				end
+			end
 		end
 		rings[i] = r
 	end
@@ -445,57 +504,79 @@ local function buildTiledFloor(parent: Instance): Floor
 		end
 	end
 
-	local function placeRing(i: number, amount: number)
-		local r = rings[i]
-		if not r then
-			return
-		end
-		local drop, slide, sink = slideAmounts(amount)
-		local cfs: { CFrame } = {}
-		for n, cf in ipairs(r.closed) do
-			cfs[n] = cf + r.out[n] * (slide * r.width) - Vector3.new(0, drop + sink, 0)
-		end
-		workspace:BulkMoveTo(r.tiles, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	-- how far each ring has slid out when the innermost has gone `x` studs: each one starts moving when the ring
+	-- inside it reaches it, so they slide into each other
+	local starts: { number } = {}
+	local total = 0
+	for i, ring in ipairs(FALL_RINGS) do
+		starts[i] = total
+		total += ring[2] - ring[1]
 	end
-	local amounts: { number } = {}
-	local function animateRing(i: number, to: number, seconds: number)
-		local from = amounts[i] or 0
+	total += 1 -- all the way under the last ring
+	local function offsetOf(i: number, x: number): number
+		return math.max(0, x - starts[i])
+	end
+	local function place(x: number)
+		local parts: { BasePart } = {}
+		local cfs: { CFrame } = {}
+		for i, r in ipairs(rings) do
+			local d = offsetOf(i, x)
+			local dip = r.dip * math.clamp(d / 4, 0, 1)
+			for n, cf in ipairs(r.closed) do
+				table.insert(parts, r.tiles[n])
+				table.insert(cfs, cf + r.out[n] * d - Vector3.new(0, dip, 0))
+			end
+		end
+		workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+	local current = 0
+	local function slideTo(target: number, seconds: number, dusty: boolean)
+		local from = current
 		local steps = math.max(1, math.floor(seconds * 30))
+		local moving: { [number]: boolean } = {}
 		for n = 1, steps do
-			amounts[i] = from + (to - from) * (n / steps)
-			placeRing(i, amounts[i])
+			local t = n / steps
+			local x = from + (target - from) * (t * t * (3 - 2 * t))
+			if dusty then
+				for i, r in ipairs(rings) do
+					-- only the edge you can see pours sand: the top ring that is moving (the rings inside it
+					-- are tucked underneath, with their edges at the same place)
+					local next = rings[i + 1]
+					local now = offsetOf(i, x) > offsetOf(i, current)
+						and offsetOf(i, x) < total - starts[i]
+						and (next == nil or offsetOf(i + 1, x) <= 0)
+					if now ~= (moving[i] or false) then
+						moving[i] = now
+						setSand(r.sand, now, if now then 2 else nil)
+					end
+				end
+			end
+			current = x
+			place(x)
 			task.wait(1 / 30)
 		end
+		for _, r in ipairs(rings) do
+			setSand(r.sand, false)
+		end
 	end
-	local function open(i: number, seconds: number)
-		if i == 1 then
-			for _, w in ipairs(pitWalls) do
-				hide(w)
+	local function open(seconds: number)
+		for _, w in ipairs(pitWalls) do
+			hide(w)
+		end
+		for _, r in ipairs(rings) do
+			for _, tile in ipairs(r.tiles) do
+				tile.CanCollide = false
+				tile.CanQuery = false
 			end
 		end
-		if i == #FALL_RINGS then
-			for _, l in ipairs(lights) do
-				l.Enabled = true
-			end
+		for _, l in ipairs(lights) do
+			l.Enabled = true
 		end
-		for _, tile in ipairs(rings[i] and rings[i].tiles or {}) do
-			tile.CanCollide = false
-			tile.CanQuery = false
-		end
-		animateRing(i, 1, seconds)
+		slideTo(total, seconds, true)
 	end
-	-- all the rings slide shut again together (the restore puts the real sand back afterwards)
+	-- the rings slide shut again (the restore puts the real sand back afterwards)
 	local function close(seconds: number)
-		local left = #FALL_RINGS
-		for i = 1, #FALL_RINGS do
-			task.spawn(function()
-				animateRing(i, 0, seconds)
-				left -= 1
-			end)
-		end
-		while left > 0 do
-			task.wait(0.05)
-		end
+		slideTo(0, seconds, false)
 	end
 
 	local function restore()
@@ -1891,12 +1972,26 @@ function OlympusRoll.Run(ctx: any): { Player }
 		explode(Vector3.new(0, floorY + 2, 0), folder)
 		setPitOpen(true)
 		doors = doorInfos()
+		-- sand pours off the seam between the two doors as they part
+		local seam = part(folder, "SandSeam", Vector3.new(4, 0.2, 2 * FALL_RINGS[1][1]), CFrame.new(0, floorY, 0), SAND_DUST, Enum.Material.SmoothPlastic)
+		seam.Transparency = 1
+		seam.CanCollide = false
+		seam.CanQuery = false
+		seam.CanTouch = false
+		local seamSand = sandEffect(seam)
+		for _, e in ipairs(seamSand) do
+			e.Rate = if e.Name == "SandDust" then 40 else 120
+		end
+		setSand(seamSand, true, 30)
+		task.delay(DOOR_TIME * 0.6, function()
+			setSand(seamSand, false)
+		end)
 		task.spawn(moveTrapDoors, doors, true, DOOR_TIME)
 		ctx.SetStatus("BOOM! The pit is open!")
-		task.wait(DOOR_TIME * 0.7)
+		task.wait(DOOR_TIME)
 
 		-- 2. the hanging scoreboard rides its chains down into the pit (the real rig is hidden and a copy moves),
-		-- while the rest of the floor slides open ring by ring out from the pit, the same way as the pit doors
+		-- while the rest of the floor slides out ring into ring, until it is all tucked under the last ring
 		local rigDone = true
 		local rigNow = rig
 		if rigNow and m.hubTop then
@@ -1940,11 +2035,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 			end)
 		end
 		ctx.SetStatus("The whole arena floor is opening!")
-		for i = 1, #FALL_RINGS do
-			task.spawn(floorTiles.open, i, RING_OPEN_TIME)
-			task.wait(RING_GAP)
-		end
-		task.wait(RING_OPEN_TIME - RING_GAP)
+		floorTiles.open(FLOOR_OPEN_TIME)
 
 		while not rigDone do
 			task.wait(0.1)
