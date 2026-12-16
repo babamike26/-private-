@@ -901,6 +901,49 @@ end
 
 type HiddenRig = { restore: () -> () }
 
+-- hides the pieces of the Colosseum (arena wall, stands) that stand in the exit tunnel's way, so the tunnel opens
+-- through the wall; returns how to show them again exactly as they were. The floor is left alone.
+local function hideExitWall(box: CFrame, size: Vector3): HiddenRig
+	local lobby = workspace:FindFirstChild("Lobby")
+	local col = lobby and lobby:FindFirstChild("Colosseum")
+	local saved: { { inst: Instance, prop: string, value: any } } = {}
+	local function set(inst: Instance, prop: string, value: any)
+		table.insert(saved, { inst = inst, prop = prop, value = (inst :: any)[prop] })
+		;(inst :: any)[prop] = value
+	end
+	if col then
+		local params = OverlapParams.new()
+		params.FilterType = Enum.RaycastFilterType.Include
+		params.FilterDescendantsInstances = { col }
+		local floor = col:FindFirstChild("Floor")
+		local decor = col:FindFirstChild("FloorDecor")
+		for _, p in ipairs(workspace:GetPartBoundsInBox(box, size, params)) do
+			local onFloor = (floor and p:IsDescendantOf(floor)) or (decor and p:IsDescendantOf(decor))
+			if not onFloor and p.Transparency < 1 then
+				set(p, "Transparency", 1)
+				set(p, "CanCollide", false)
+				for _, d in ipairs(p:GetDescendants()) do
+					if d:IsA("Decal") then
+						set(d, "Transparency", 1)
+					elseif d:IsA("SurfaceGui") or d:IsA("Light") or d:IsA("ParticleEmitter") then
+						set(d, "Enabled", false)
+					end
+				end
+			end
+		end
+	end
+	return {
+		restore = function()
+			for i = #saved, 1, -1 do
+				local e = saved[i]
+				if e.inst.Parent then
+					(e.inst :: any)[e.prop] = e.value
+				end
+			end
+		end,
+	}
+end
+
 -- hides the real rig (parts, scoreboard screens, decals) and returns how to show it again exactly as it was
 local function hideRig(rig: Rig): HiddenRig
 	local saved: { { inst: Instance, prop: string, value: any } } = {}
@@ -1049,6 +1092,8 @@ type Mountain = {
 	gate: { BasePart },
 	spots: { Vector3 },
 	hubTop: Vector3?, -- where the chain hub sits on top of the tower when the mountain has risen
+	exitBox: CFrame?, -- the tunnel's space through the arena wall, when the mountain has risen ...
+	exitSize: Vector3?, -- ... (the map's wall and stands there are hidden during the game)
 }
 type Notch = { angle: number, half: number, y0: number, y1: number, inner: number }
 type Loop = { index: number, y: number, r: number, w: number, kind: string }
@@ -1383,6 +1428,8 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 	glow.Parent = bolt
 	-- the chain hub on the tower roof, round Zeus's feet: the long chains haul the mountain up by it
 	local hubTop: Vector3? = nil
+	local exitBox: CFrame? = nil
+	local exitSize: Vector3? = nil
 	if rig then
 		local top = on(0, 26, 65.4).Position + Vector3.new(0, 1.6, 0)
 		local hubCf = CFrame.new(top) * rig.hubRest.Rotation
@@ -1710,6 +1757,13 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			end
 		end
 		local endP = last + fu * (startDist + segs * segLen) - Vector3.new(0, segs * drop, 0)
+		do
+			local from = 3
+			local to = startDist + segs * segLen + 1
+			local mid = last + fu * ((from + to) / 2) + Vector3.new(0, 3, 0)
+			exitBox = CFrame.lookAt(mid, mid + fu)
+			exitSize = Vector3.new(tunnelW + 2.4, tunnelH + segs * drop + 4, to - from)
+		end
 		local endWall = part(model, "TunnelEnd", Vector3.new(tunnelW + 2.8, tunnelH + 1.4, 2), CFrame.lookAt(endP + Vector3.new(0, tunnelH / 2 - TRACK_T, 0), endP + Vector3.new(0, tunnelH / 2 - TRACK_T, 0) + fu), BLACK, Enum.Material.SmoothPlastic)
 		solid(endWall)
 		for _, s in ipairs({ -1, 1 }) do
@@ -1848,7 +1902,16 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			d.Anchored = false
 		end
 	end
-	local m: Mountain = { model = model, root = root, bars = bars, gate = gate, spots = spots, hubTop = hubTop }
+	local m: Mountain = {
+		model = model,
+		root = root,
+		bars = bars,
+		gate = gate,
+		spots = spots,
+		hubTop = hubTop,
+		exitBox = exitBox,
+		exitSize = exitSize,
+	}
 	return m
 end
 
@@ -2063,6 +2126,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 	local rig: Rig? = nil
 	local rigFolder: Folder? = nil
 	local hiddenRig: HiddenRig? = nil
+	local hiddenWall: HiddenRig? = nil
 	local longChains: Chains? = nil
 	local chainHub: (() -> Vector3)? = nil -- where the long chains are pulled to right now
 	local function syncChains()
@@ -2181,6 +2245,11 @@ function OlympusRoll.Run(ctx: any): { Player }
 		end
 		while not rigDone do
 			task.wait(0.1)
+		end
+
+		-- the arena wall opens where the exit tunnel goes through it
+		if m.exitBox and m.exitSize then
+			hiddenWall = hideExitWall(m.exitBox, m.exitSize)
 		end
 
 		-- 3. the chains haul Mount Olympus up out of the lava
@@ -2445,6 +2514,10 @@ function OlympusRoll.Run(ctx: any): { Player }
 				hiddenRig.restore()
 				hiddenRig = nil
 			end
+			if hiddenWall then
+				hiddenWall.restore()
+				hiddenWall = nil
+			end
 			if rigFolder then
 				rigFolder:Destroy()
 			end
@@ -2459,6 +2532,9 @@ function OlympusRoll.Run(ctx: any): { Player }
 		if not reset then
 			warn("Mount Olympus Ball Roll cleanup error: " .. tostring(resetErr))
 			pcall(function()
+				if hiddenWall then
+					hiddenWall.restore()
+				end
 				if hiddenRig then
 					hiddenRig.restore()
 				end
