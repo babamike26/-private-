@@ -28,6 +28,8 @@
 local Debris = game:GetService("Debris")
 
 local Cannon = require(script.Parent.Cannon)
+local Flotsam = require(script.Parent.Flotsam)
+local NavalAssets = require(script.Parent.NavalAssets)
 local ShipThemes = require(script.Parent.ShipThemes)
 
 local Ship = {}
@@ -60,6 +62,7 @@ export type Ship = {
 	breaches: { Breach },
 	standSpots: { CFrame },
 	debris: Instance,
+	center: Vector3, -- whirlpool centre (floating wreckage drifts round it)
 	water: number,
 	speed: number,
 	radial: number,
@@ -914,6 +917,7 @@ function Ship.new(
 			CFrame.new(-5, 18, 9),
 		},
 		debris = debris,
+		center = center,
 		water = 0,
 		speed = 0,
 		radial = 0,
@@ -946,6 +950,8 @@ function Ship.new(
 		Cannon.pose(gun)
 		Cannon.setLoaded(gun, true)
 	end
+	NavalAssets.dressShip(ship.model, ship.root, team.name)
+	Flotsam.markShip(ship.model)
 	Ship.updateLabel(ship)
 	return ship
 end
@@ -1015,6 +1021,7 @@ local function shatter(ship: Ship, part: BasePart, impulse: Vector3)
 			child:Destroy()
 		end
 	end
+	part:SetAttribute("NavalWasBreak", part:GetAttribute("NavalBreak"))
 	part:SetAttribute("NavalBreak", nil)
 	part.CanCollide = false
 	part.CanQuery = false
@@ -1024,7 +1031,16 @@ local function shatter(ship: Ship, part: BasePart, impulse: Vector3)
 	part.AssemblyLinearVelocity = impulse
 		+ Vector3.new(rng:NextNumber(-6, 6), rng:NextNumber(4, 14), rng:NextNumber(-6, 6))
 	part.AssemblyAngularVelocity = Vector3.new(rng:NextNumber(-7, 7), rng:NextNumber(-7, 7), rng:NextNumber(-7, 7))
-	Debris:AddItem(part, 3)
+	-- with the Naval meshes imported, the plank becomes floating debris pieces; without them the part itself floats
+	if NavalAssets.spawnDebris(part, ship.debris, ship.index, ship.center, ship.waterY, impulse) then
+		part:Destroy()
+		return
+	end
+	if math.max(part.Size.X, part.Size.Y, part.Size.Z) < 1.5 then
+		Debris:AddItem(part, 3) -- tiny bits just fly off
+		return
+	end
+	Flotsam.add(part, ship.index, ship.center, ship.waterY)
 end
 
 local function removeBreach(ship: Ship, breach: Breach)
@@ -1168,7 +1184,12 @@ local function fellMast(ship: Ship, mast: Mast, dir: Vector3)
 	flat = if flat.Magnitude > 0.01 then flat.Unit else Vector3.xAxis
 	post.AssemblyLinearVelocity = ship.root.AssemblyLinearVelocity + flat * 5
 	post.AssemblyAngularVelocity = Vector3.new(0, 1, 0):Cross(flat) * 0.9 -- topples the way the shot was going
-	Debris:AddItem(wreck, 7)
+	-- once it has toppled into the sea, the mast floats with the rest of the wreckage
+	task.delay(2.5, function()
+		if wreck.Parent then
+			Flotsam.add(wreck, ship.index, ship.center, ship.waterY)
+		end
+	end)
 end
 
 -- A cannonball hit `part` of this ship. Returns what happened:
