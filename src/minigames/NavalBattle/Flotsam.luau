@@ -23,7 +23,7 @@ local MAX_PER_SHIP = 40
 local LAND_TIME = 1.2 -- seconds of free flight before a piece settles on the water
 local DRIFT = 5 -- studs per second along the current at the rim (faster further in)
 local INWARD = 0.6 -- studs per second toward the centre
-local BOB = 0.35
+local BOB = 0.2
 local WALKABLE = 4 -- a piece with its longest side at least this long can be stood on
 
 type Item = {
@@ -39,6 +39,7 @@ type Item = {
 	yaw: number,
 	tilt: Vector3,
 	settled: boolean,
+	base: CFrame,
 }
 
 -- floating pieces never collide with the ships (a ship must not snag on a plank), only with players
@@ -141,13 +142,23 @@ local function step(dt: number)
 			0,
 			item.tilt.Z + math.cos(now * 1.1 + item.phase) * 0.06
 		)
-		setPivot(item.inst, CFrame.new(p.X, y, p.Z) * CFrame.Angles(0, item.yaw, 0) * rock)
+		setPivot(item.inst, CFrame.new(p.X, y, p.Z) * CFrame.Angles(0, item.yaw, 0) * rock * item.base)
 		i += 1
 	end
 	if #items == 0 and conn then
 		conn:Disconnect()
 		conn = nil
 	end
+end
+
+-- the rotation that turns the thinnest side of a piece to face up, so wreckage floats lying flat
+local function flatRotation(size: Vector3): CFrame
+	if size.X <= size.Y and size.X <= size.Z then
+		return CFrame.Angles(0, 0, math.pi / 2)
+	elseif size.Z <= size.Y then
+		return CFrame.Angles(math.pi / 2, 0, 0)
+	end
+	return CFrame.identity
 end
 
 -- Lets `inst` (already parented, still flying from the hit) float. `owner` is the ship index for the per-ship cap.
@@ -186,7 +197,8 @@ function Flotsam.add(inst: Instance, owner: number, center: Vector3, waterY: num
 		sinkAt = now + FLOAT_TIME + rng:NextNumber(-2, 2),
 		center = center,
 		waterY = waterY,
-		floatY = shortest * 0.15,
+		floatY = shortest * 0.5 + 0.3, -- rides on top of the water, so it stays visible
+		base = flatRotation(size),
 		spin = rng:NextNumber(-0.25, 0.25),
 		phase = rng:NextNumber(0, 6.28),
 		yaw = 0,
