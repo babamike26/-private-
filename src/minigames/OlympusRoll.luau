@@ -85,7 +85,7 @@ local WALL_H = 15 -- invisible walls stand this high over the road on both sides
 local RAIL_H = 4.5 -- rails are taller than half a ball, so a ball can't bounce over them
 local R_START = PLATEAU_R + 29 -- road centre where it leaves the summit
 local R_END = 186 -- road centre at the bottom of the spiral (the sand rings fall away out to FALL_OUTER)
-local R_FINISH = 190 -- the finish line: a short bridge off the foot of the spiral that ends in the air over the lava
+local R_FINISH = 188.6 -- the finish line: a short bridge off the foot of the spiral that ends in the air over the lava
 local TURNS = 3
 local SEG_LEN = 4 -- studs between track samples
 local BANK = math.rad(8) -- the spiral is banked: its outer edge is higher
@@ -492,10 +492,19 @@ local function buildTiledFloor(parent: Instance): Floor
 		hide(sand)
 	end
 	-- everything in the sand patterns (rake rings, sand, and the sand drifts that slope down into the pit)
+	-- they are not hidden: they ride outwards with the opening floor (see `place`) and fade out near the wall
+	type Mover = { inst: BasePart, cf: CFrame, dir: Vector3?, ext: number, tr: number }
+	local movers: { Mover } = {}
+	local function ride(d: BasePart, dir: Vector3?)
+		table.insert(saved, { inst = d, transparency = d.Transparency, collide = d.CanCollide })
+		d.CanCollide = false
+		table.insert(movers, { inst = d, cf = d.CFrame, dir = dir, ext = math.max(d.Size.X, d.Size.Z) / 2, tr = d.Transparency })
+	end
 	if patterns then
 		for _, d in ipairs(patterns:GetDescendants()) do
 			if d:IsA("BasePart") then
-				hide(d)
+				local flat = Vector3.new(d.Position.X, 0, d.Position.Z)
+				ride(d, if flat.Magnitude >= 3 then flat.Unit else nil)
 			end
 		end
 	end
@@ -504,9 +513,22 @@ local function buildTiledFloor(parent: Instance): Floor
 		for _, name in ipairs({ "PitDoorA", "PitDoorB" }) do
 			local door = floorFolder:FindFirstChild(name)
 			if door then
+				-- the door's own sand is hidden (the tiles stand in for it), but the seal and markings on it (dais,
+				-- sun rays, rake rings, seam) stay and slide away with their half of the floor
+				local sum = Vector3.zero
 				for _, d in ipairs(door:GetDescendants()) do
 					if d:IsA("BasePart") then
-						hide(d)
+						sum += Vector3.new(d.Position.X, 0, d.Position.Z)
+					end
+				end
+				local axis: Vector3? = if sum.Magnitude > 0.5 then sum.Unit else nil
+				for _, d in ipairs(door:GetDescendants()) do
+					if d:IsA("BasePart") then
+						if d.Name == "Sand" or d.Name == "DoorSand" then
+							hide(d)
+						else
+							ride(d, axis)
+						end
 					end
 				end
 			end
@@ -554,6 +576,17 @@ local function buildTiledFloor(parent: Instance): Floor
 				table.insert(cfs, cf + r.out[n] * x)
 			end
 		end
+		-- the seal and the markings ride out with the floor and fade away over the last 25 studs before the wall
+		for _, m in ipairs(movers) do
+			if m.inst.Parent then
+				local cf = if m.dir then m.cf + m.dir * x else m.cf
+				local reach = if m.dir then Vector3.new(cf.X, 0, cf.Z).Magnitude + m.ext else FALL_OUTER - 25 + x
+				local fade = math.clamp((reach - (FALL_OUTER - 25)) / 25, 0, 1)
+				m.inst.Transparency = m.tr + (1 - m.tr) * fade
+				table.insert(parts, m.inst)
+				table.insert(cfs, cf)
+			end
+		end
 		workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 	local current = 0
@@ -598,6 +631,11 @@ local function buildTiledFloor(parent: Instance): Floor
 		for _, l in ipairs(savedLights) do
 			if l.light.Parent then
 				l.light.Enabled = l.enabled
+			end
+		end
+		for _, m in ipairs(movers) do
+			if m.inst.Parent then
+				m.inst.CFrame = m.cf
 			end
 		end
 		for _, s0 in ipairs(saved) do
@@ -709,12 +747,8 @@ local function buildPath(): Path
 	local p = last
 	local n = 0
 	while Vector3.new(p.X, 0, p.Z).Magnitude < R_FINISH do
-		-- after the base temple the road turns, a little each step, to head straight out to the arena wall
+		-- dead straight, in line with the end of the spiral
 		n += 1
-		if n > 5 then
-			local radial = Vector3.new(p.X, 0, p.Z).Unit
-			dir = dir:Lerp(radial, 0.25).Unit
-		end
 		p = p + dir * SEG_LEN
 		table.insert(points, Vector3.new(p.X, Y_END, p.Z))
 		table.insert(widths, TRACK_W)
