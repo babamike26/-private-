@@ -47,8 +47,6 @@ because it changes what Rojo deletes/overwrites in Studio for both people.
 - Use `game:GetService("X")`, never `game.X`.
 - Server is authoritative: never trust values from RemoteEvents/RemoteFunctions without validating.
 - Only edit files under `src/` (and docs/config when asked). Never touch `*.rbxl`, `snapshots/`, `builds/`.
-- Exception (agreed Dec 16): Blender model scripts live in `tools/models/` and may be edited there (see its README).
-  Model exports (FBX, PNG) never go into the repo.
 - **Never run `rojo syncback`** unless the user explicitly asks — it can overwrite and delete files.
 - `rojo serve`: start it only for a local test copy (`tools/playtest.ps1` does this). Never serve to the live place
   without the Rojo lock in the Developer guide and your human's yes.
