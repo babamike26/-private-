@@ -112,7 +112,10 @@ report the results to your human in plain words:
   ready (not a draft, no `do-not-merge` label). Report a held PR to your human; do not merge it.
 - Review the other person's PR in a local test copy. Install code in the live place only after the merge.
 - A PR from one person needs the other person's OK before it is merged: a GitHub approval, or their "yes"
-  written in the PR. `main` requires 1 approving review.
+  written in the PR. This rule starts when the PR that adds it is merged; the repo owner then turns on
+  "Require 1 approving review" for `main`.
+- A hold on a PR does not stop another PR that contains the same commits. The guard for that is the rule
+  "start every branch from `main`" above.
 
 ### When wrapping up an update
 
