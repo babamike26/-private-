@@ -1,12 +1,51 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "enabledMcpjsonServers": ["Roblox_Studio"],
   "permissions": {
+    "allow": [
+      "mcp__Roblox_Studio__list_roblox_studios",
+      "mcp__Roblox_Studio__get_studio_state",
+      "mcp__Roblox_Studio__start_stop_play",
+      "mcp__Roblox_Studio__get_console_output",
+      "mcp__Roblox_Studio__execute_luau",
+      "mcp__Roblox_Studio__screen_capture",
+      "mcp__Roblox_Studio__script_read",
+      "mcp__Roblox_Studio__script_search",
+      "mcp__Roblox_Studio__script_grep",
+      "mcp__Roblox_Studio__search_game_tree",
+      "mcp__Roblox_Studio__inspect_instance",
+      "mcp__Roblox_Studio__character_navigation",
+      "mcp__Roblox_Studio__user_keyboard_input",
+      "mcp__Roblox_Studio__user_mouse_input",
+      "mcp__Roblox_Studio__video_capture",
+      "mcp__Roblox_Studio__list_plugin_guis",
+      "mcp__Roblox_Studio__capture_plugin_gui",
+      "mcp__Roblox_Studio__list_plugin_actions",
+      "mcp__Roblox_Studio__get_roblox_skill",
+      "mcp__Roblox_Studio__list_roblox_skills",
+      "mcp__Roblox_Studio__get_best_practices",
+      "mcp__Roblox_Studio__get_permissions",
+      "mcp__Roblox_Studio__http_get"
+    ],
     "deny": [
       "Read(./builds/**)",
       "Read(./snapshots/**)",
       "Read(./**/*.rbxl)",
       "Read(./**/*.rbxlx)",
-      "Read(./**/*.rbxm)"
+      "Read(./**/*.rbxm)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)",
+      "Read(./**/secrets/**)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push origin +*)",
+      "mcp__Roblox_Studio__submit_feedback",
+      "mcp__Roblox_Studio__upload_image",
+      "mcp__Roblox_Studio__request_permission_change"
     ]
   }
 }
