@@ -51,6 +51,14 @@ local STROKE_GAIN = 2 -- during a stroke the aim moves this many times further p
 local WIND_YAW = math.rad(85) -- wind-up for a sideways drag
 local WIND_HIGH = math.rad(90) -- wind-up for a downward drag: over the head
 local WIND_LOW = math.rad(50) -- wind-up for an upward drag: low, by the hip
+-- No wind-up when it would turn the aim further than this: the weapon is already at the end of an arc and the
+-- player keeps dragging the same way. Without this, a short pause there flung the weapon right across to the
+-- other side (J-Rose, Dec 16: "swung back the other way really hard").
+local WIND_MAX_TURN = math.rad(110)
+-- Pole weapons (character attribute PD_WeaponId) keep the point in front: a smaller side-to-side limit, so the
+-- long shaft does not swing round behind the body.
+local POLE_WEAPONS = { Spear = true, Trident = true }
+local POLE_YAW_LIMIT = math.rad(60)
 local GUARD_YAW, GUARD_PITCH = math.rad(8), math.rad(12) -- at rest the point is up, towards the opponent's face
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- block: blade held across the body
 local HAND_DISTANCE = DuelPose.HAND_REACH -- the tip rides a sphere this much bigger than the blade is long
@@ -444,6 +452,11 @@ local function smoothDamp(
 	return value, newVelocity
 end
 
+-- Side-to-side aim limit for the weapon in hand.
+local function yawLimit(s: Session): number
+	return if POLE_WEAPONS[s.character:GetAttribute("PD_WeaponId") or ""] then POLE_YAW_LIMIT else YAW_LIMIT
+end
+
 -- One frame of swing drag (`d` in pixels, X right, Y down). A quick drag after a rest starts a stroke: the aim
 -- jumps to the wind-up on the opposite side, and the drag made meanwhile is applied once the weapon is there.
 local function drag(s: Session, d: Vector2, sens: number, dt: number)
@@ -459,10 +472,13 @@ local function drag(s: Session, d: Vector2, sens: number, dt: number)
 	elseif s.idle >= STROKE_REST and speed >= STROKE_START then
 		local dir = d.Unit
 		s.idle = 0
-		s.yaw = -dir.X * WIND_YAW
-		s.pitch = GUARD_PITCH * (1 - math.abs(dir.Y)) + dir.Y * (if dir.Y > 0 then WIND_HIGH else WIND_LOW)
-		s.windUntil = now + STROKE_WINDUP
-		s.windBuffer = Vector2.zero
+		local windYaw = -dir.X * math.min(WIND_YAW, yawLimit(s))
+		local windPitch = GUARD_PITCH * (1 - math.abs(dir.Y)) + dir.Y * (if dir.Y > 0 then WIND_HIGH else WIND_LOW)
+		if math.max(math.abs(windYaw - s.aimYaw), math.abs(windPitch - s.aimPitch)) <= WIND_MAX_TURN then
+			s.yaw, s.pitch = windYaw, windPitch
+			s.windUntil = now + STROKE_WINDUP
+			s.windBuffer = Vector2.zero
+		end
 	elseif speed >= STROKE_START then
 		s.idle = 0
 	end
@@ -633,7 +649,8 @@ local function update(s: Session, dt: number)
 		s.pitch += (GUARD_PITCH - s.pitch) * a
 	end
 	-- Clamp before use: one big flick on a large mouse pad can add hundreds of degrees in a single frame.
-	s.yaw = math.clamp(s.yaw, -YAW_LIMIT, YAW_LIMIT)
+	local limit = yawLimit(s)
+	s.yaw = math.clamp(s.yaw, -limit, limit)
 	s.pitch = math.clamp(s.pitch, PITCH_MIN, PITCH_MAX)
 	local goalYaw, goalPitch = s.yaw, s.pitch
 	if s.blocking then
@@ -1092,7 +1109,7 @@ player:GetAttributeChangedSignal("PD_Active"):Connect(function()
 end)
 
 -- ===== Server events (shoves, hit numbers) =====
-local function onEvent(kind: string, a: any, b: any, c: any, d: any, e: any)
+local function onEvent(kind: string, a: any, b: any, c: any)
 	local s = session
 	if kind == "Shove" and s and typeof(a) == "Vector3" then
 		-- Push every loose body part (each ragdoll limb is its own assembly).
@@ -1101,15 +1118,8 @@ local function onEvent(kind: string, a: any, b: any, c: any, d: any, e: any)
 				part.AssemblyLinearVelocity += a
 			end
 		end
-	elseif kind == "Hit" and typeof(a) == "Vector3" then
-		local victim = d == true
-		popText(
-			a,
-			(e == true and "Stab " or "") .. tostring(b) .. (c == "Head" and "!" or ""),
-			victim and Color3.fromRGB(255, 80, 60) or Color3.fromRGB(255, 255, 255)
-		)
-	elseif kind == "Parry" and typeof(a) == "Vector3" then
-		popText(a, "Parried", Color3.fromRGB(255, 210, 90))
+		-- "Hit" (damage numbers, "Stab") and "Parry" ("Parried") popups are not shown (J-Rose, Dec 16): the server
+		-- still sends them, the client ignores them.
 	elseif kind == "Injury" and typeof(a) == "Vector3" and type(b) == "string" then
 		-- A joint got worse ("Left knee broken!"). Shown a little above the hit so it does not cover the number.
 		popText(
