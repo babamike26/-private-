@@ -138,6 +138,10 @@ local BLADE_PUSH = 0.7 -- share of a hit's push that follows the blade's travel 
 local HIT_DRIVE, HIT_DRIVE_MAX = 0.45, 0.8 -- share of the blade's speed the struck part takes, and the most
 local STAGGER_DAMAGE = 15
 local STAGGER_TIME = 0.6
+-- Buried blade (Dec 17, J-Rose: "you could bury the sword into the Roblox character"): a hit of LODGE_DAMAGE or
+-- more does not bounce off. The blade passes into the victim's body for LODGE_TIME (no collision between the
+-- two), and the attacker's client holds the blade in the struck part for that time before it pulls free.
+local LODGE_DAMAGE, LODGE_TIME = 10, 0.45
 local KNOCKDOWN_DAMAGE = 30
 local KNOCKDOWN_TIME = 1.4
 local DISARM_TIME = 2
@@ -779,6 +783,20 @@ local function applyHit(
 		attacker.NextThrust = now + THRUST_COOLDOWN
 	end
 	victim.Hp = math.max(0, victim.Hp - damage)
+	if damage >= LODGE_DAMAGE and not victim.IsDummy then
+		for _, d in ipairs(victim.Character:GetDescendants()) do
+			if d:IsA("BasePart") and d.CanCollide then
+				for _, blade in ipairs({ rig.Edge, rig.Handle }) do
+					local through = Instance.new("NoCollisionConstraint")
+					through.Name = "PD_Lodge"
+					through.Part0 = blade
+					through.Part1 = d
+					through.Parent = blade
+					Debris:AddItem(through, LODGE_TIME)
+				end
+			end
+		end
+	end
 	playSound(at, HIT_SOUND, 0.6 + damage / 60, fx)
 	flashPart(part)
 
@@ -835,7 +853,7 @@ local function applyHit(
 
 	for _, f in ipairs({ attacker, victim }) do
 		if f.Player then
-			remote:FireClient(f.Player, "Hit", at, damage, zone, f == victim, thrust)
+			remote:FireClient(f.Player, "Hit", at, damage, zone, f == victim, thrust, part)
 		end
 	end
 

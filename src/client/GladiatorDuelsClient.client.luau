@@ -74,6 +74,7 @@ local CAM_BACK, CAM_UP, CAM_SIDE = 11, 5, 2.5
 local CAM_SMOOTH = 9
 local SWING_BOOST = 2.2 -- the arm responds up to this many times faster during a fast swing
 local SWING_FORCE_BOOST = 1.45 -- and pulls up to this many times harder (more tosses the fighter's own body)
+local LODGE_DAMAGE, LODGE_TIME = 10, 0.4 -- a hit this hard buries the blade for up to this long (server: LODGE_*)
 local RECOIL_TIME, RECOIL_SLACK, RECOIL_BOUNCE = 0.2, 0.25, 0.5 -- your blade landing: slack arm, swing thrown back
 local SWING_BOOST_AT = math.rad(700) -- aim turning this fast (rad/s) gets the full boost
 local SHAKE_TIME = 0.22 -- seconds a hit shakes the camera
@@ -114,6 +115,9 @@ type Session = {
 	armPull: AlignPosition?, -- the weapon's pull (this client simulates it, so local changes take effect)
 	armForce: number, -- its MaxForce and Responsiveness as the server set them (weapon arm injuries change them)
 	armResponse: number,
+	lodgePart: BasePart?, -- the opponent's body part your blade is buried in
+	lodgeOffset: Vector3, -- where in that part (its own space)
+	lodgeUntil: number,
 	recoilUntil: number, -- os.clock() until which the weapon arm is slack after your own hit lands
 	shakeUntil: number, -- os.clock() until which the camera shakes after a hit
 	shakeSize: number, -- degrees
@@ -646,6 +650,19 @@ local function update(s: Session, dt: number)
 			handPos = rear + aimWorld * s.offGripLength
 			tipPos = handPos + aimWorld * s.bladeLength
 		end
+		-- Buried blade: the point stays in the struck part; the hand follows if the body moves out of reach.
+		local lodged = s.lodgePart
+		if lodged and lodged.Parent and os.clock() < s.lodgeUntil then
+			tipPos = lodged.CFrame:PointToWorldSpace(s.lodgeOffset)
+			local toTip = tipPos - handPos
+			if toTip.Magnitude > s.bladeLength then
+				handPos = tipPos - toTip.Unit * s.bladeLength
+			elseif toTip.Magnitude < 0.5 then
+				tipPos = handPos + aimWorld * 0.5
+			end
+		elseif lodged then
+			s.lodgePart = nil
+		end
 		local aim = (tipPos - handPos).Unit
 		local up = basis.UpVector
 		if math.abs(aim:Dot(up)) > 0.97 then
@@ -868,6 +885,9 @@ local function start()
 		armPull = nil,
 		armForce = 0,
 		armResponse = 0,
+		lodgePart = nil,
+		lodgeOffset = Vector3.zero,
+		lodgeUntil = 0,
 		recoilUntil = 0,
 		shakeUntil = 0,
 		shakeSize = 0,
@@ -1042,7 +1062,7 @@ player:GetAttributeChangedSignal("PD_Active"):Connect(function()
 end)
 
 -- ===== Server events (shoves, hit numbers) =====
-local function onEvent(kind: string, a: any, b: any, c: any, d: any)
+local function onEvent(kind: string, a: any, b: any, c: any, d: any, _e: any, f: any)
 	local s = session
 	if kind == "Shove" and s and typeof(a) == "Vector3" then
 		-- planted feet, the upper body rocks back, the struck part is driven by the blade
@@ -1060,6 +1080,15 @@ local function onEvent(kind: string, a: any, b: any, c: any, d: any)
 			-- Your own blade lands (Dec 17, "it goes both ways"): the arm goes slack for a moment and the swing
 			-- is thrown back, harder for a harder hit, so the blade bites and rebounds instead of sailing on.
 			local bite = math.clamp(b / 30, 0.3, 1)
+			if b >= LODGE_DAMAGE and typeof(a) == "Vector3" and typeof(f) == "Instance" and f:IsA("BasePart") then
+				-- A hard hit buries the blade: its point is held inside the struck part (the hit point, pulled
+				-- halfway to the part's middle) for a moment, moving with the body, then it pulls free.
+				s.lodgePart = f
+				s.lodgeOffset = f.CFrame:PointToObjectSpace(a:Lerp(f.Position, 0.5))
+				s.lodgeUntil = os.clock() + LODGE_TIME * (0.6 + 0.4 * bite)
+				s.aimYawVel, s.aimPitchVel = 0, 0
+				return
+			end
 			s.recoilUntil = os.clock() + RECOIL_TIME * bite
 			s.aimYawVel *= -RECOIL_BOUNCE * bite
 			s.aimPitchVel *= -RECOIL_BOUNCE * bite
