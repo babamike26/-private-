@@ -74,6 +74,7 @@ local CAM_BACK, CAM_UP, CAM_SIDE = 11, 5, 2.5
 local CAM_SMOOTH = 9
 local SWING_BOOST = 2.2 -- the arm responds up to this many times faster during a fast swing
 local SWING_FORCE_BOOST = 1.45 -- and pulls up to this many times harder (more tosses the fighter's own body)
+local RECOIL_TIME, RECOIL_SLACK, RECOIL_BOUNCE = 0.2, 0.25, 0.5 -- your blade landing: slack arm, swing thrown back
 local SWING_BOOST_AT = math.rad(700) -- aim turning this fast (rad/s) gets the full boost
 local SHAKE_TIME = 0.22 -- seconds a hit shakes the camera
 local SHAKE_PER_DAMAGE, SHAKE_MAX = 0.12, 5 -- degrees of shake per point of damage, and the most
@@ -113,6 +114,7 @@ type Session = {
 	armPull: AlignPosition?, -- the weapon's pull (this client simulates it, so local changes take effect)
 	armForce: number, -- its MaxForce and Responsiveness as the server set them (weapon arm injuries change them)
 	armResponse: number,
+	recoilUntil: number, -- os.clock() until which the weapon arm is slack after your own hit lands
 	shakeUntil: number, -- os.clock() until which the camera shakes after a hit
 	shakeSize: number, -- degrees
 	connections: { RBXScriptConnection },
@@ -612,7 +614,8 @@ local function update(s: Session, dt: number)
 		end
 		local turn = math.sqrt(s.aimYawVel * s.aimYawVel + s.aimPitchVel * s.aimPitchVel)
 		local t = math.clamp(turn / SWING_BOOST_AT, 0, 1)
-		pull.MaxForce = s.armForce * (1 + (SWING_FORCE_BOOST - 1) * t)
+		local slack = if os.clock() < s.recoilUntil then RECOIL_SLACK else 1
+		pull.MaxForce = s.armForce * (1 + (SWING_FORCE_BOOST - 1) * t) * slack
 		pull.Responsiveness = s.armResponse * (1 + (SWING_BOOST - 1) * t)
 	end
 
@@ -865,6 +868,7 @@ local function start()
 		armPull = nil,
 		armForce = 0,
 		armResponse = 0,
+		recoilUntil = 0,
 		shakeUntil = 0,
 		shakeSize = 0,
 		connections = {},
@@ -1041,11 +1045,25 @@ end)
 local function onEvent(kind: string, a: any, b: any, c: any, d: any)
 	local s = session
 	if kind == "Shove" and s and typeof(a) == "Vector3" then
-		DuelPose.Shove(s.character, a) -- planted feet, the upper body rocks back
+		-- planted feet, the upper body rocks back, the struck part is driven by the blade
+		DuelPose.Shove(
+			s.character,
+			a,
+			if type(b) == "string" then b else nil,
+			if typeof(c) == "Vector3" then c else nil
+		)
 		-- "Hit" and "Parry" popups are not shown (J-Rose, Dec 16). A hit shakes the camera instead (Dec 17).
 	elseif kind == "Hit" and s and type(b) == "number" then
 		s.shakeUntil = os.clock() + SHAKE_TIME
 		s.shakeSize = math.min(SHAKE_MAX, b * SHAKE_PER_DAMAGE * (if d == true then 1 else 0.6)) -- d: this player took the hit
+		if d ~= true then
+			-- Your own blade lands (Dec 17, "it goes both ways"): the arm goes slack for a moment and the swing
+			-- is thrown back, harder for a harder hit, so the blade bites and rebounds instead of sailing on.
+			local bite = math.clamp(b / 30, 0.3, 1)
+			s.recoilUntil = os.clock() + RECOIL_TIME * bite
+			s.aimYawVel *= -RECOIL_BOUNCE * bite
+			s.aimPitchVel *= -RECOIL_BOUNCE * bite
+		end
 	elseif kind == "Injury" and typeof(a) == "Vector3" and type(b) == "string" then
 		-- A joint got worse ("Left knee broken!"). Shown a little above the hit so it does not cover the number.
 		popText(

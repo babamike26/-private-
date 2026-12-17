@@ -538,7 +538,14 @@ local UPPER = {
 	["Left Arm"] = 0.8,
 	["Right Arm"] = 0.8,
 }
-function DuelPose.Shove(character: Model, velocity: Vector3)
+-- hitPart, hitVelocity (optional): the struck part also takes this velocity, whichever part it is.
+function DuelPose.Shove(character: Model, velocity: Vector3, hitPart: string?, hitVelocity: Vector3?)
+	if hitPart and hitVelocity then
+		local struck = character:FindFirstChild(hitPart)
+		if struck and struck:IsA("BasePart") and struck.Name ~= "HumanoidRootPart" and not struck.Anchored then
+			struck:ApplyImpulse(hitVelocity * struck.AssemblyMass)
+		end
+	end
 	local flat = Vector3.new(velocity.X, 0, velocity.Z)
 	local root = character:FindFirstChild("HumanoidRootPart")
 	for _, part in ipairs(character:GetDescendants()) do

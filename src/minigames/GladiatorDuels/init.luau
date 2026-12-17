@@ -134,6 +134,8 @@ local THRUST_MAX_SPEED = 30 -- thrust speed above this adds no more thrust damag
 local THRUST_ALIGN = 0.75 -- share of the edge's speed that must be along the blade (cosine of the angle)
 local THRUST_BASE = 12
 local THRUST_COOLDOWN = 0.9
+local BLADE_PUSH = 0.7 -- share of a hit's push that follows the blade's travel (the rest: away from the attacker)
+local HIT_DRIVE, HIT_DRIVE_MAX = 0.45, 0.8 -- share of the blade's speed the struck part takes, and the most
 local STAGGER_DAMAGE = 15
 local STAGGER_TIME = 0.6
 local KNOCKDOWN_DAMAGE = 30
@@ -733,12 +735,13 @@ local function isThrust(rig: Weapons.Rig, speed: number, velocity: Vector3): boo
 	return velocity.Unit:Dot(axis.Unit) >= THRUST_ALIGN
 end
 
-local function shove(f: Fighter, velocity: Vector3, remote: RemoteEvent)
+-- hitPart, hitVelocity: the struck body part and the extra velocity the blade drives into it.
+local function shove(f: Fighter, velocity: Vector3, remote: RemoteEvent, hitPart: string?, hitVelocity: Vector3?)
 	if f.Player then
-		remote:FireClient(f.Player, "Shove", velocity)
+		remote:FireClient(f.Player, "Shove", velocity, hitPart, hitVelocity)
 	elseif f.IsBot then
 		-- the server owns the bot's body: push it here (each ragdoll limb is its own assembly)
-		DuelPose.Shove(f.Character, velocity)
+		DuelPose.Shove(f.Character, velocity, hitPart, hitVelocity)
 	end
 end
 
@@ -753,7 +756,8 @@ local function applyHit(
 	at: Vector3,
 	now: number,
 	remote: RemoteEvent,
-	fx: Instance
+	fx: Instance,
+	velocity: Vector3
 )
 	local rig = attacker.Rig :: Weapons.Rig
 	local kind = DAMAGE_TYPES[rig.Def.DamageType] or DAMAGE_TYPES.Sharp
@@ -781,8 +785,18 @@ local function applyHit(
 	local away = victim.Root.Position - attacker.Root.Position
 	away = Vector3.new(away.X, 0, away.Z)
 	away = away.Magnitude > 0.1 and away.Unit or Vector3.new(0, 0, 1)
-	-- No upward pop since Dec 17: fighters stay on their feet and rock back (DuelPose.Shove).
-	shove(victim, away * damage * KNOCKBACK * kind.Knockback, remote)
+	-- The blow carries the blade's own direction (Dec 17, J-Rose: "the weight of the strike"): the body is
+	-- pushed mostly the way the blade was travelling, and the struck part is driven along with the blade
+	-- (a share of its speed, growing with the weapon's weight), so a cut to the arm throws the arm, a blow to
+	-- the head snaps the head. No upward pop: fighters stay on their feet and rock (DuelPose.Shove).
+	local flatVel = Vector3.new(velocity.X, 0, velocity.Z)
+	local dir = away
+	if flatVel.Magnitude > 1 then
+		local blend = flatVel.Unit * BLADE_PUSH + away * (1 - BLADE_PUSH)
+		dir = if blend.Magnitude > 0.05 then blend.Unit else away
+	end
+	local drive = velocity * math.min(HIT_DRIVE_MAX, HIT_DRIVE * rig.Def.Weight)
+	shove(victim, dir * damage * KNOCKBACK * kind.Knockback, remote, part.Name, drive)
 
 	-- Joint injury (players and bots; the training post has no joints)
 	local brokeWeaponArm = false
@@ -925,7 +939,7 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 		return
 	end
 	if bestPart then
-		applyHit(duel, attacker, victim, best, bestPart, speed, thrust, at, now, remote, fx)
+		applyHit(duel, attacker, victim, best, bestPart, speed, thrust, at, now, remote, fx, velocity)
 	end
 end
 
