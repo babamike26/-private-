@@ -33,7 +33,7 @@ local function expect(actual: any)
 		end
 	end
 	function e.toBeNear(expected: number, epsilon: number?)
-		if type(actual) ~= "number" or math.abs(actual - expected) > (epsilon or 1e-6) then
+		if type(actual) ~= "number" or not (math.abs(actual - expected) <= (epsilon or 1e-6)) then
 			fail(`expected {show(expected)} (+-{epsilon or 1e-6}), got {show(actual)}`)
 		end
 	end
@@ -58,6 +58,9 @@ local function expect(actual: any)
 		end
 	end
 	function e.toThrow(pattern: string?)
+		if type(actual) ~= "function" then
+			fail(`expected a function, got {show(actual)}`)
+		end
 		local ok, err = pcall(actual)
 		if ok then
 			fail("expected an error, got none")
@@ -150,7 +153,6 @@ local base: { [string]: any } = {
 	vector = vector,
 	warn = print,
 	xpcall = xpcall,
-	Random = Random,
 }
 for _, name in ROBLOX_TYPES do
 	base[name] = (roblox :: any)[name]
@@ -175,6 +177,12 @@ scan("src")
 local function sandbox()
 	local game = roblox.Instance.new("DataModel")
 	local cache: { [string]: any } = {}
+	local loading: { [string]: boolean } = {}
+	local random = table.clone(Random)
+	random.__index = random
+	function random.new(seed: number?)
+		return setmetatable({ state = math.floor(seed or os.clock() * 1e6) % 2147483647 + 1 }, random)
+	end
 	local loadFile: (file: string, script: any) -> any
 
 	local function node(path: string): any
@@ -229,14 +237,24 @@ local function sandbox()
 	end
 
 	function loadFile(file: string, script: any): any
+		if loading[file] then
+			error(`require: cyclic require of {file}`, 2)
+		end
 		if cache[file] == nil then
+			loading[file] = true
 			local env = table.clone(base)
+			env.Random = random
 			env.game = game
 			env.workspace = game:GetService("Workspace")
 			env.script = script
 			env.require = requireNode
 			local chunk = luau.load(fs.readFile(file), { debugName = file, environment = env :: any })
-			cache[file] = chunk()
+			local ok, result = pcall(chunk)
+			loading[file] = nil
+			if not ok then
+				error(result, 0)
+			end
+			cache[file] = result
 		end
 		return cache[file]
 	end
@@ -292,7 +310,16 @@ for _, spec in specs do
 			end,
 		})
 	else
-		register(t)
+		local registered, err = pcall(register, t)
+		if not registered then
+			table.insert(tests, {
+				file = spec,
+				name = "(register)",
+				fn = function()
+					error(err, 0)
+				end,
+			})
+		end
 	end
 end
 
