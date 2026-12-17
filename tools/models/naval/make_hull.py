@@ -6,7 +6,7 @@
 # Each panel also has a broken version (jagged hole with splinters) and there are loose splinter shards.
 # Texture: one atlas per fleet look; all panels share one UV layout (planar by hull position), so one
 # texture covers the whole ship. Outputs in this folder:
-#   HullPanels.fbx, HullPanelsBroken.fbx, Splinters.fbx, Hull_<look>.png, manifest.json, preview_hull.png
+#   HullPanels.fbx, HullPanelsBroken.fbx, Splinters.fbx, Hull_<look>.png, manifest_hull.json, preview_hull.png
 # Output: $NAVAL_OUT (default ~/Documents/roblox-assets/naval), never inside the repo.
 import bpy, bmesh, math, os, sys, random, json
 

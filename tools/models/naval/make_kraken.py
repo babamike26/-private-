@@ -17,13 +17,14 @@ from mathutils import Vector, Matrix, noise
 
 OUT = os.path.join(os.environ.get("NAVAL_OUT", os.path.join(os.path.expanduser("~"), "Documents", "roblox-assets", "naval")), "kraken")
 # Dec 16: J-Rose chose the armoured kraken (K2) with no horns, no barnacles and the saggy mantle: KR_FINAL is the game model.
-# Other values build the concept sketches into concepts/<VARIANT>; VARIANT=V2 rebuilds the old dome kraken.
+# Other values build the concept sketches into concepts/<VARIANT>; VARIANT=V2 rebuilds the old dome kraken
+# (into concepts/V2, so it never overwrites the game model).
 VARIANT = os.environ.get("VARIANT", "KR_FINAL")
+if VARIANT != "KR_FINAL":
+    OUT = os.path.join(OUT, "concepts", VARIANT)
+os.makedirs(OUT, exist_ok=True)
 if VARIANT == "V2":
     VARIANT = ""
-if VARIANT and VARIANT != "KR_FINAL":
-    OUT = os.path.join(OUT, "concepts", VARIANT)
-    os.makedirs(OUT, exist_ok=True)
 CURL_SIGN = float(os.environ.get("CURL_SIGN", "-1"))
 PREVIEW_NAME = os.environ.get("PREVIEW_NAME", "preview.png")
 SAMPLES = int(os.environ.get("SAMPLES", "64"))

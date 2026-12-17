@@ -87,7 +87,6 @@ def cabin_panel(name, size, center, door=False, broken=False):
     if broken:
         # splintered: the panel is knocked out, leaving jagged boards round a hole
         rng = random.Random(len(name) * 7)
-        g.objs = g.objs[:1]
         bpy.data.objects.remove(g.objs[0][0])
         g.objs = []
         L = sz if long_z else sx

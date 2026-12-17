@@ -3,7 +3,7 @@
 # Matches Ship.luau mast(z, top, lowerWidth): main mast (0, 50, 19), fore mast (-21, 44, 16), deck at Y 15.
 # Outputs (this folder): Mast{Main,Fore}.fbx (post, yards, nest, shrouds; textured), Sail{Main,Fore}{Lower,Upper}.fbx
 # (billowing sails, one texture per fleet look: Sail_<look>.png), SailBands*.fbx (untextured: the game paints
-# them in the team colour), Pennant.fbx (untextured, team colour), MastStump.fbx, MastBrokenTop.fbx, manifest.json
+# them in the team colour), Pennant.fbx (untextured, team colour), MastStump.fbx, MastBrokenTop.fbx, manifest_masts.json
 # Output: $NAVAL_OUT (default ~/Documents/roblox-assets/naval), never inside the repo.
 import bpy, bmesh, math, os, sys, random, json
 
