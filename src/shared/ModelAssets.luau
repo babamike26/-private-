@@ -80,6 +80,20 @@ local ModelAssets: { [string]: { [string]: MeshAsset } } = {
 			size = Vector3.new(5.36, 5.76, 4.05),
 		},
 	},
+	-- duel_weapons_v01 (Model Factory, Gladiator Duels). Uploaded Dec 17, 2026 from J-Rose's account (Mike's live
+	-- game needs a permission grant or a group upload). Pivot at the hand grip; centre offsets in the set's README.
+	duel_weapons_v01 = {
+		Gladius = {
+			mesh = "rbxassetid://85888504322448",
+			texture = "rbxassetid://76688889797935",
+			size = Vector3.new(0.8, 4.805, 0.522),
+		},
+		Shield = {
+			mesh = "rbxassetid://75607785094800",
+			texture = "rbxassetid://126078073542360",
+			size = Vector3.new(2.4, 0.99, 3.1),
+		},
+	},
 }
 
 return ModelAssets
