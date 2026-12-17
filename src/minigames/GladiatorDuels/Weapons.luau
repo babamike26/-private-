@@ -73,9 +73,9 @@ Weapons.Pool = {
 		Reach = 3.4,
 		DamageType = "Sharp",
 		Shield = true,
-		ArmForce = 5200,
-		ArmSpeed = 140,
-		ArmResponsiveness = 28,
+		ArmForce = 6500, -- 5200 / 28 felt "a little sluggish" (J-Rose); the client adds more in fast swings
+		ArmSpeed = 160,
+		ArmResponsiveness = 38,
 		WristResponsiveness = 30,
 	},
 } :: { Def }
@@ -825,6 +825,7 @@ end
 -- Weapon-arm injury: scales the grip's pull and wrist torque (1 = healthy).
 function Weapons.SetArmStrength(rig: Rig, mult: number)
 	rig.AlignPos.MaxForce = (rig.Def.ArmForce or ARM_FORCE) * mult
+	rig.AlignPos:SetAttribute("PD_BaseForce", rig.AlignPos.MaxForce) -- the owner's client boosts from this
 	rig.AlignRot.MaxTorque = WRIST_TORQUE * mult
 end
 

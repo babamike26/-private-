@@ -102,7 +102,7 @@ local BYE_SPOT = Vector3.new(0, 0, 45) -- where a player with a bye waits (Y is 
 local START_GAP = 6 -- each fighter starts this far from the ring centre
 local RING_OUT_MARGIN = 1.5 -- out when the root is this far past the ring edge
 local MIN_SPEED = 14 -- edge speed (studs/s) below which a touch does no damage
-local MAX_SPEED = 110 -- edge speed cap (also limits what a cheating client could do)
+local MAX_SPEED = 130 -- edge speed cap (also limits what a cheating client could do); 110 until Dec 17
 local DAMAGE_PER_SPEED = 1.1 -- 0.8 until Dec 17 (J-Rose: "stronger hits")
 local MAX_HIT = 60
 local HIT_COOLDOWN = 0.45 -- seconds between two hits by the same fighter
@@ -760,7 +760,9 @@ local function applyHit(
 )
 	local rig = attacker.Rig :: Weapons.Rig
 	local kind = DAMAGE_TYPES[rig.Def.DamageType] or DAMAGE_TYPES.Sharp
-	local raw = math.max(0, speed - MIN_SPEED) * DAMAGE_PER_SPEED * rig.Def.Weight
+	-- Faster swings hit disproportionately harder (Dec 17): +1% damage per stud/s above MIN_SPEED.
+	local over = math.max(0, speed - MIN_SPEED)
+	local raw = over * DAMAGE_PER_SPEED * (1 + over / 100) * rig.Def.Weight
 	if thrust then
 		-- A thrust never does less than the same speed as a swing would.
 		local push = math.min(speed, THRUST_MAX_SPEED) - THRUST_MIN_SPEED

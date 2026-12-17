@@ -72,6 +72,9 @@ local ARC_CENTRE = Vector3.new(0.25, -0.2, -0.8)
 local SPRINT_MULT = 1.5
 local CAM_BACK, CAM_UP, CAM_SIDE = 11, 5, 2.5
 local CAM_SMOOTH = 9
+local SWING_BOOST = 2.2 -- the arm responds up to this many times faster during a fast swing
+local SWING_FORCE_BOOST = 1.45 -- and pulls up to this many times harder (more tosses the fighter's own body)
+local SWING_BOOST_AT = math.rad(700) -- aim turning this fast (rad/s) gets the full boost
 local SHAKE_TIME = 0.22 -- seconds a hit shakes the camera
 local SHAKE_PER_DAMAGE, SHAKE_MAX = 0.12, 5 -- degrees of shake per point of damage, and the most
 
@@ -107,6 +110,9 @@ type Session = {
 	setSpeed: number?, -- the walk speed this script last set
 	phase: number,
 	camCF: CFrame?,
+	armPull: AlignPosition?, -- the weapon's pull (this client simulates it, so local changes take effect)
+	armForce: number, -- its MaxForce and Responsiveness as the server set them (weapon arm injuries change them)
+	armResponse: number,
 	shakeUntil: number, -- os.clock() until which the camera shakes after a hit
 	shakeSize: number, -- degrees
 	connections: { RBXScriptConnection },
@@ -595,6 +601,21 @@ local function update(s: Session, dt: number)
 	s.setSpeed = walkSpeed
 	local yaw, pitch = s.aimYaw, s.aimPitch
 
+	-- Swing acceleration (J-Rose, Dec 17: "the faster you swing ... more damage"): the faster the aim is turning,
+	-- the harder the arm pulls the weapon, up to SWING_BOOST times. A slow drag stays weighty; a fast flick
+	-- whips the blade up to a much higher speed, and the server's damage grows with that speed.
+	local pull = s.armPull
+	if pull and pull.Parent then
+		local server = pull:GetAttribute("PD_BaseForce")
+		if type(server) == "number" then
+			s.armForce = server -- injuries lower it on the server; follow that
+		end
+		local turn = math.sqrt(s.aimYawVel * s.aimYawVel + s.aimPitchVel * s.aimPitchVel)
+		local t = math.clamp(turn / SWING_BOOST_AT, 0, 1)
+		pull.MaxForce = s.armForce * (1 + (SWING_FORCE_BOOST - 1) * t)
+		pull.Responsiveness = s.armResponse * (1 + (SWING_BOOST - 1) * t)
+	end
+
 	-- Weapon targets
 	-- Everything is measured from points fixed to the root (the shoulder was measured once at the start). Using
 	-- the live, swaying body would make the target chase the body, and the body chase the target.
@@ -841,6 +862,9 @@ local function start()
 		setSpeed = nil,
 		phase = 0,
 		camCF = nil,
+		armPull = nil,
+		armForce = 0,
+		armResponse = 0,
 		shakeUntil = 0,
 		shakeSize = 0,
 		connections = {},
@@ -903,6 +927,11 @@ local function start()
 			end
 		end
 		s.tailLength = -lowest
+		local pull = handle and handle:FindFirstChild("PD_WeaponPos")
+		if pull and pull:IsA("AlignPosition") then
+			s.armPull = pull
+			s.armForce, s.armResponse = pull.MaxForce, pull.Responsiveness
+		end
 		local offGrip = handle and handle:FindFirstChild("PD_OffGrip")
 		if offGrip and offGrip:IsA("Attachment") then
 			s.offGripLength = (offGrip.WorldPosition - grip.WorldPosition).Magnitude
