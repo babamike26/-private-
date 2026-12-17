@@ -10,7 +10,13 @@
 -- The first player to touch Medusa wins. At the time limit, the player closest to her wins.
 -- Everything (Medusa, pedestal, start line, columns, statues) is made by this script and removed after the round.
 -- Server-only; no client script.
+-- Looks: J-Rose's medusa_v01 meshes (ReplicatedStorage.ModelAssets) are loaded once per server with
+-- AssetService:CreateMeshPartAsync and cloned each round. Anything that fails to load falls back to the old
+-- block version, so the game still runs. The meshes are only the look: collision and line of sight still use
+-- invisible parts with the same sizes as before (new decor pieces use box collision).
 
+local AssetService = game:GetService("AssetService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local MedusaGaze = {}
@@ -64,6 +70,103 @@ local EYE_ON = Color3.fromRGB(120, 255, 120)
 local MARBLE = Color3.fromRGB(225, 220, 208)
 local STONE = Color3.fromRGB(128, 128, 124)
 
+-- mesh version (colours from the medusa_v01 README)
+local MESH_EYE_OFF = Color3.fromRGB(209, 219, 199)
+local MESH_SNAKE_EYE_OFF = Color3.fromRGB(70, 110, 40)
+local MESH_SNAKE_EYE_ON = Color3.fromRGB(153, 255, 51)
+local MESH_EYE_OFFSET = Vector3.new(0, 10.46, -4.02) -- her eyes, from the pivot (middle of the pedestal top)
+-- where each mesh sits, from its pivot (manifest.json "center")
+local CENTER: { [string]: Vector3 } = {
+	Medusa_Body = Vector3.new(0.0111, 8.0028, -2.4252),
+	Medusa_Tail = Vector3.new(0.2811, 3.1301, 0.2401),
+	Medusa_Snakes = Vector3.new(0.2284, 12.871, -4.332),
+	Medusa_Eyes = Vector3.new(0, 10.4556, -4.0175),
+	Medusa_SnakeEyes = Vector3.new(0.1749, 13.21, -4.2709),
+	Pedestal = Vector3.new(0, 2.5, 0),
+	Column_Tall = Vector3.new(0, 7.3576, 0),
+	Column_Mid = Vector3.new(0, 5.3647, 0),
+	Column_Drum = Vector3.new(-0.1772, 2.2, -0.1072),
+	Rubble = Vector3.new(0.4887, 1.0965, 0.0373),
+	Statue_Run = Vector3.new(0.2948, 2.6211, -0.1),
+	Statue_Shield = Vector3.new(-0.031, 2.6925, -0.1),
+}
+local MEDUSA_PARTS = { "Medusa_Tail", "Medusa_Body", "Medusa_Snakes", "Medusa_Eyes", "Medusa_SnakeEyes" }
+-- extra cover in the field (pivot on the floor); they face Medusa
+local DECOR = {
+	{ name = "Statue_Run", at = Vector3.new(-25, 0, -80), yaw = 0 },
+	{ name = "Statue_Shield", at = Vector3.new(30, 0, 10), yaw = 0 },
+	{ name = "Column_Drum", at = Vector3.new(-45, 0, 60), yaw = 30 },
+	{ name = "Column_Drum", at = Vector3.new(35, 0, -130), yaw = -50 },
+}
+local LOAD_WAIT = 8 -- seconds a round waits for the meshes before using the block version
+
+-- mesh templates, loaded once per server
+local templates: { [string]: MeshPart } = {}
+local loading = false
+local loaded = false
+
+local function loadTemplates()
+	if loading then
+		return
+	end
+	loading = true
+	local ok, assets = pcall(function()
+		return require(ReplicatedStorage:WaitForChild("ModelAssets", 5) :: ModuleScript) :: any
+	end)
+	local set = ok and assets and assets.medusa_v01
+	if not set then
+		warn("[MedusaGaze] ModelAssets.medusa_v01 not found; using the block version")
+		loaded = true
+		return
+	end
+	local pending = 0
+	for name, a in pairs(set) do
+		pending += 1
+		task.spawn(function()
+			local okMesh, mp = pcall(function()
+				return AssetService:CreateMeshPartAsync(a.mesh, { CollisionFidelity = Enum.CollisionFidelity.Box })
+			end)
+			if okMesh and mp then
+				mp.Name = name
+				if a.texture then
+					mp.TextureID = a.texture
+				end
+				mp.Anchored = true
+				mp.CanCollide = false
+				mp.CanQuery = false
+				mp.CanTouch = false
+				templates[name] = mp
+			else
+				warn("[MedusaGaze] could not load mesh " .. name .. ": " .. tostring(mp))
+			end
+			pending -= 1
+			if pending == 0 then
+				loaded = true
+			end
+		end)
+	end
+end
+
+local function waitForTemplates()
+	loadTemplates()
+	local t = 0
+	while not loaded and t < LOAD_WAIT do
+		t += task.wait(0.1)
+	end
+end
+
+-- a copy of a loaded mesh at cf, or nil if it didn't load
+local function mesh(name: string, parent: Instance, cf: CFrame): MeshPart?
+	local t = templates[name]
+	if not t then
+		return nil
+	end
+	local m = t:Clone()
+	m.CFrame = cf
+	m.Parent = parent
+	return m
+end
+
 local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
 	local p = Instance.new("Part")
 	p.Name = name
@@ -86,10 +189,66 @@ local function lerp(range: { number }, k: number): number
 	return range[1] + (range[2] - range[1]) * math.clamp(k, 0, 1)
 end
 
-type Medusa = { model: Model, base: Vector3, snakes: { BasePart }, eyes: { BasePart }, light: SpotLight }
+type Medusa = {
+	model: Model,
+	base: Vector3,
+	snakes: { BasePart },
+	eyes: { BasePart },
+	light: SpotLight,
+	isMesh: boolean,
+}
+
+-- the light that shines from her eyes while she looks
+local function gazeLight(model: Model, cf: CFrame): SpotLight
+	local holder = part(model, "GazeLight", Vector3.new(0.2, 0.2, 0.2), cf, EYE_OFF, Enum.Material.SmoothPlastic)
+	holder.CanCollide = false
+	holder.CanQuery = false
+	holder.Transparency = 1
+	local light = Instance.new("SpotLight")
+	light.Color = EYE_ON
+	light.Range = 60
+	light.Angle = 70
+	light.Brightness = 0
+	light.Face = Enum.NormalId.Front
+	light.Parent = holder
+	return light
+end
+
+-- the medusa_v01 meshes around the pivot (middle of the pedestal top), facing -Z; nil if any didn't load
+local function buildMeshMedusa(parent: Instance, base: Vector3): Medusa?
+	for _, name in ipairs(MEDUSA_PARTS) do
+		if not templates[name] then
+			return nil
+		end
+	end
+	local model = Instance.new("Model")
+	model.Name = "Medusa"
+	local parts: { [string]: MeshPart } = {}
+	for _, name in ipairs(MEDUSA_PARTS) do
+		local m = mesh(name, model, CFrame.new(CENTER[name]))
+		if m then
+			parts[name] = m
+		end
+	end
+	local eyes = parts.Medusa_Eyes
+	eyes.Material = Enum.Material.Neon
+	eyes.Color = MESH_EYE_OFF
+	local snakeEyes = parts.Medusa_SnakeEyes
+	snakeEyes.Material = Enum.Material.SmoothPlastic
+	snakeEyes.Color = MESH_SNAKE_EYE_OFF
+	local light = gazeLight(model, CFrame.new(MESH_EYE_OFFSET + Vector3.new(0, 0, -0.6)))
+	model.WorldPivot = CFrame.new()
+	model.Parent = parent
+	model:PivotTo(CFrame.new(base))
+	return { model = model, base = base, snakes = { snakeEyes }, eyes = { eyes }, light = light, isMesh = true }
+end
 
 -- Medusa is built around her feet at the origin, facing -Z, then placed with PivotTo
 local function buildMedusa(parent: Instance, base: Vector3): Medusa
+	local meshMedusa = buildMeshMedusa(parent, base)
+	if meshMedusa then
+		return meshMedusa
+	end
 	local model = Instance.new("Model")
 	model.Name = "Medusa"
 	model.Parent = parent
@@ -135,7 +294,7 @@ local function buildMedusa(parent: Instance, base: Vector3): Medusa
 	light.Face = Enum.NormalId.Front
 	light.Parent = holder
 	model:PivotTo(CFrame.new(base))
-	return { model = model, base = base, snakes = snakes, eyes = eyes, light = light }
+	return { model = model, base = base, snakes = snakes, eyes = eyes, light = light, isMesh = false }
 end
 
 -- turn Medusa: 0 = back to the players (facing -Z), 180 = looking at them
@@ -145,14 +304,18 @@ end
 
 local function glowSnakes(m: Medusa, on: boolean)
 	for _, s in ipairs(m.snakes) do
-		s.Color = if on then SNAKE_GLOW else SNAKE
+		if m.isMesh then
+			s.Color = if on then MESH_SNAKE_EYE_ON else MESH_SNAKE_EYE_OFF
+		else
+			s.Color = if on then SNAKE_GLOW else SNAKE
+		end
 		s.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
 	end
 end
 
 local function eyesOn(m: Medusa, on: boolean)
 	for _, e in ipairs(m.eyes) do
-		e.Color = if on then EYE_ON else EYE_OFF
+		e.Color = if on then EYE_ON elseif m.isMesh then MESH_EYE_OFF else EYE_OFF
 	end
 	m.light.Brightness = if on then 3 else 0
 end
@@ -213,8 +376,13 @@ function MedusaGaze.Run(ctx: any): { Player }
 	cover.Parent = folder
 
 	-- the pedestal, Medusa, the start line, broken columns
-	part(folder, "Pedestal", Vector3.new(PEDESTAL_H, PEDESTAL_R * 2, PEDESTAL_R * 2), CFrame.new(0, floorY + PEDESTAL_H / 2, MEDUSA_Z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
-	part(folder, "PedestalStep", Vector3.new(1.5, PEDESTAL_R * 2 + 4, PEDESTAL_R * 2 + 4), CFrame.new(0, floorY + 0.75, MEDUSA_Z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
+	waitForTemplates()
+	local pedestal = part(folder, "Pedestal", Vector3.new(PEDESTAL_H, PEDESTAL_R * 2, PEDESTAL_R * 2), CFrame.new(0, floorY + PEDESTAL_H / 2, MEDUSA_Z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
+	local step = part(folder, "PedestalStep", Vector3.new(1.5, PEDESTAL_R * 2 + 4, PEDESTAL_R * 2 + 4), CFrame.new(0, floorY + 0.75, MEDUSA_Z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
+	if mesh("Pedestal", folder, CFrame.new(Vector3.new(0, floorY, MEDUSA_Z) + CENTER.Pedestal)) then
+		pedestal.Transparency = 1 -- the mesh is the look; these stay for collision
+		step.Transparency = 1
+	end
 	local medusa = buildMedusa(folder, Vector3.new(0, floorY + PEDESTAL_H, MEDUSA_Z))
 	face(medusa, 0)
 	local line = part(folder, "StartLine", Vector3.new(START_HALF * 2 + 8, 0.2, 2), CFrame.new(0, floorY + 0.1, START_Z - 4), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
@@ -222,9 +390,30 @@ function MedusaGaze.Run(ctx: any): { Player }
 	line.CanQuery = false
 	for i, c in ipairs(COLUMNS) do
 		local h = 9 + (i * 7) % 8
-		part(cover, "Column", Vector3.new(h, 5, 5), CFrame.new(c.X, floorY + h / 2, c.Z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
+		-- Column_Tall for 13 studs and up, Column_Mid below that; the collision column takes the mesh's height
+		local colName = if h >= 13 then "Column_Tall" else "Column_Mid"
+		local colLook = templates[colName]
+		if colLook then
+			h = colLook.Size.Y
+		end
+		local column = part(cover, "Column", Vector3.new(h, 5, 5), CFrame.new(c.X, floorY + h / 2, c.Z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
+		if mesh(colName, folder, CFrame.new(c.X, floorY + CENTER[colName].Y, c.Z) * CFrame.Angles(0, math.rad(i * 45), 0)) then
+			column.Transparency = 1
+		end
+		local rubbleCf = CFrame.new(c.X + 4, floorY, c.Z + 2) * CFrame.Angles(0, math.rad(i * 37), 0)
 		local chunk = part(cover, "Rubble", Vector3.new(4, 2, 3), CFrame.new(c.X + 4, floorY + 1, c.Z + 2) * CFrame.Angles(0, math.rad(i * 37), math.rad(10)), MARBLE, Enum.Material.Marble)
 		chunk.CanQuery = false
+		if mesh("Rubble", folder, rubbleCf * CFrame.new(CENTER.Rubble)) then
+			chunk.Transparency = 1
+		end
+	end
+	-- fallen column drums and old stone statues (only with the meshes): they block her view too
+	for _, d in ipairs(DECOR) do
+		local m = mesh(d.name, cover, CFrame.new(d.at.X, floorY, d.at.Z) * CFrame.Angles(0, math.rad(d.yaw), 0) * CFrame.new(CENTER[d.name]))
+		if m then
+			m.CanCollide = true
+			m.CanQuery = true
+		end
 	end
 
 	-- players onto the start line, frozen until GO
@@ -252,7 +441,7 @@ function MedusaGaze.Run(ctx: any): { Player }
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { cover }
 	local function canSee(target: Vector3): boolean
-		local eye = medusa.base + Vector3.new(0, 14.3, 0)
+		local eye = if medusa.isMesh then medusa.model:GetPivot():PointToWorldSpace(MESH_EYE_OFFSET) else medusa.base + Vector3.new(0, 14.3, 0)
 		local hit = workspace:Raycast(eye, target - eye, params)
 		return hit == nil
 	end
@@ -425,5 +614,8 @@ function MedusaGaze.Run(ctx: any): { Player }
 	end)
 	return winners
 end
+
+-- start loading the meshes as soon as the server loads this module, so the first round rarely waits
+task.spawn(loadTemplates)
 
 return MedusaGaze
