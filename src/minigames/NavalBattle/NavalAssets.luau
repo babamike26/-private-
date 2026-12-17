@@ -14,6 +14,8 @@
 --
 -- Fleet looks: each team uses one look. Override for tests with the ServerStorage attribute NavalLook.
 
+local AssetService = game:GetService("AssetService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Flotsam = require(script.Parent.Flotsam)
@@ -38,10 +40,84 @@ local DEBRIS_FOR: { [string]: { string } } = {
 	Deck = { "DebrisDeckChunk" },
 }
 
+-- Second source: the uploaded naval_v01 set in ReplicatedStorage.ModelAssets (mesh and texture IDs). When the
+-- Studio folder above is missing, the server makes the MeshParts from those IDs once (AssetService), in the
+-- background from the first time this module loads. The round countdown gives it time; a ship built before a mesh
+-- is ready keeps that plain part.
+local MESH_SET = "naval_v01"
+local LOAD_WORKERS = 8 -- meshes loaded at the same time
+local meshCache: Folder? = nil
+
+local function loadMeshSet(): Folder?
+	local module = ReplicatedStorage:FindFirstChild("ModelAssets")
+	if not (module and module:IsA("ModuleScript")) then
+		return nil
+	end
+	local ok, assets = pcall(require, module)
+	local set = if ok and type(assets) == "table" then (assets :: any)[MESH_SET] else nil
+	if type(set) ~= "table" then
+		return nil
+	end
+	local cache = Instance.new("Folder")
+	cache.Name = "NavalMeshCache"
+	cache.Parent = ServerStorage
+	local queue: { { name: string, mesh: string, texture: string?, size: Vector3? } } = {}
+	for name, entry in pairs(set :: { [string]: any }) do
+		if type(entry) == "table" and type(entry.mesh) == "string" then
+			table.insert(queue, { name = name, mesh = entry.mesh, texture = entry.texture, size = entry.size })
+		end
+	end
+	local failed = 0
+	local pending = 0
+	local function worker()
+		while #queue > 0 do
+			local item = table.remove(queue) :: any
+			local options = { CollisionFidelity = Enum.CollisionFidelity.Box }
+			local okMesh, part = pcall(function()
+				return (AssetService :: any):CreateMeshPartAsync(Content.fromUri(item.mesh), options)
+			end)
+			if not okMesh then
+				-- older engines take the asset id as a string
+				okMesh, part = pcall(function()
+					return (AssetService :: any):CreateMeshPartAsync(item.mesh, options)
+				end)
+			end
+			if okMesh and part then
+				part.Name = item.name
+				part.Anchored = true
+				if typeof(item.size) == "Vector3" then
+					part.Size = item.size
+				end
+				if type(item.texture) == "string" then
+					part.TextureID = item.texture
+				end
+				part.Parent = cache
+			else
+				failed += 1
+				if failed <= 3 then
+					warn("[NavalAssets] could not load mesh " .. item.name .. ": " .. tostring(part))
+				end
+			end
+		end
+		pending -= 1
+		if pending == 0 then
+			print(string.format("[NavalAssets] %s: %d meshes ready, %d failed", MESH_SET, #cache:GetChildren(), failed))
+		end
+	end
+	for _ = 1, LOAD_WORKERS do
+		pending += 1
+		task.spawn(worker)
+	end
+	return cache
+end
+
 function NavalAssets.folder(): Folder?
 	local assets = ServerStorage:FindFirstChild("Assets")
 	local naval = assets and assets:FindFirstChild("Naval")
-	return if naval and naval:IsA("Folder") then naval else nil
+	if naval and naval:IsA("Folder") then
+		return naval
+	end
+	return meshCache
 end
 
 function NavalAssets.lookFor(teamName: string): string
@@ -193,6 +269,14 @@ function NavalAssets.spawnDebris(
 		end
 	end
 	return spawned
+end
+
+-- start loading the uploaded meshes now, unless the Studio folder is there
+do
+	local assets = ServerStorage:FindFirstChild("Assets")
+	if not (assets and assets:FindFirstChild("Naval")) then
+		meshCache = loadMeshSet()
+	end
 end
 
 return NavalAssets
