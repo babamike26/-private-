@@ -57,6 +57,7 @@ local Debris = game:GetService("Debris")
 local Weapons = require(script.Weapons)
 local Ragdoll = require(script.Ragdoll)
 local Bot = require(script.Bot)
+local DuelPose = require(ReplicatedStorage:WaitForChild("DuelPose"))
 
 local GladiatorDuels = {}
 GladiatorDuels.Name = "Gladiator Duels"
@@ -736,12 +737,8 @@ local function shove(f: Fighter, velocity: Vector3, remote: RemoteEvent)
 	if f.Player then
 		remote:FireClient(f.Player, "Shove", velocity)
 	elseif f.IsBot then
-		-- the server owns the bot's body: push every loose part here (each ragdoll limb is its own assembly)
-		for _, part in ipairs(f.Character:GetDescendants()) do
-			if part:IsA("BasePart") and part.AssemblyRootPart == part and not part.Anchored then
-				part.AssemblyLinearVelocity += velocity
-			end
-		end
+		-- the server owns the bot's body: push it here (each ragdoll limb is its own assembly)
+		DuelPose.Shove(f.Character, velocity)
 	end
 end
 
@@ -784,7 +781,8 @@ local function applyHit(
 	local away = victim.Root.Position - attacker.Root.Position
 	away = Vector3.new(away.X, 0, away.Z)
 	away = away.Magnitude > 0.1 and away.Unit or Vector3.new(0, 0, 1)
-	shove(victim, away * damage * KNOCKBACK * kind.Knockback + Vector3.new(0, damage * 0.2, 0), remote)
+	-- No upward pop since Dec 17: fighters stay on their feet and rock back (DuelPose.Shove).
+	shove(victim, away * damage * KNOCKBACK * kind.Knockback, remote)
 
 	-- Joint injury (players and bots; the training post has no joints)
 	local brokeWeaponArm = false

@@ -1041,12 +1041,7 @@ end)
 local function onEvent(kind: string, a: any, b: any, c: any, d: any)
 	local s = session
 	if kind == "Shove" and s and typeof(a) == "Vector3" then
-		-- Push every loose body part (each ragdoll limb is its own assembly).
-		for _, part in ipairs(s.character:GetDescendants()) do
-			if part:IsA("BasePart") and part.AssemblyRootPart == part and not part.Anchored then
-				part.AssemblyLinearVelocity += a
-			end
-		end
+		DuelPose.Shove(s.character, a) -- planted feet, the upper body rocks back
 		-- "Hit" and "Parry" popups are not shown (J-Rose, Dec 16). A hit shakes the camera instead (Dec 17).
 	elseif kind == "Hit" and s and type(b) == "number" then
 		s.shakeUntil = os.clock() + SHAKE_TIME

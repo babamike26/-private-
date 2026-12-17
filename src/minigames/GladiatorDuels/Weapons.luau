@@ -740,6 +740,29 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 		end
 	end
 	model.Parent = character
+	-- Dec 17 (J-Rose: "more collision"): the shield is solid against the other fighter's body and blade (it can
+	-- bump and push), but never against its owner's own body or weapon.
+	if shield then
+		local own: { BasePart } = {}
+		for _, d in ipairs(character:GetDescendants()) do
+			if d:IsA("BasePart") and not d:IsDescendantOf(shield) then
+				table.insert(own, d)
+			end
+		end
+		for _, p in ipairs(shield:GetDescendants()) do
+			if p:IsA("BasePart") and p.Name ~= "PD_Look" then
+				p.CollisionGroup = "PD_Edge"
+				p.CanCollide = true
+				for _, d in ipairs(own) do
+					local off = Instance.new("NoCollisionConstraint")
+					off.Name = "PD_OwnBody"
+					off.Part0 = p
+					off.Part1 = d
+					off.Parent = p
+				end
+			end
+		end
+	end
 	local weld = weldTo(rightHand, handle, handGrip, grip, "PD_GripWeld")
 
 	local att = Instance.new("Attachment")

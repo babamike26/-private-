@@ -520,4 +520,42 @@ end
 
 DuelPose.HAND_REACH = HAND_REACH
 
+-- A hit's push (Dec 17, J-Rose: "on their feet"). The fighter is planted: the root (and so the feet) slides
+-- at most ROOT_SHOVE studs/s and never up, the upper body takes the whole push and rocks back on its muscles,
+-- and the legs take none. velocity: studs/s, from the server.
+local ROOT_SHOVE = 14
+local UPPER = {
+	UpperTorso = 1,
+	Torso = 1,
+	Head = 1.1,
+	LowerTorso = 0.5,
+	LeftUpperArm = 0.8,
+	RightUpperArm = 0.8,
+	LeftLowerArm = 0.8,
+	RightLowerArm = 0.8,
+	LeftHand = 0.8,
+	RightHand = 0.8,
+	["Left Arm"] = 0.8,
+	["Right Arm"] = 0.8,
+}
+function DuelPose.Shove(character: Model, velocity: Vector3)
+	local flat = Vector3.new(velocity.X, 0, velocity.Z)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") and part.AssemblyRootPart == part and not part.Anchored then
+			if part == root then
+				local push = if flat.Magnitude > ROOT_SHOVE then flat.Unit * ROOT_SHOVE else flat
+				part.AssemblyLinearVelocity += push
+			else
+				local share = UPPER[part.Name]
+				if share then
+					part.AssemblyLinearVelocity += flat * share
+				elseif part.Parent ~= character then
+					part.AssemblyLinearVelocity += flat -- a loose piece (a dropped weapon or shield)
+				end
+			end
+		end
+	end
+end
+
 return DuelPose
