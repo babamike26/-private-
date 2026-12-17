@@ -11,12 +11,16 @@
 -- effects.
 -- It also animates two things on every client so they cost no network traffic: the whirlpool's foam rings
 -- (attribute Spin) and the kraken's idle tentacles (ReplicatedStorage.NavalKrakenPose).
+-- Sound and feel: Creator Store sounds for every effect, looped waves and a whirlpool roar during the battle, and
+-- a camera shake on cannon fire, hits, kraken attacks and thunder (stronger when closer).
 
+local ContentProvider = game:GetService("ContentProvider")
 local ContextActionService = game:GetService("ContextActionService")
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local UserInputService = game:GetService("UserInputService")
 
 local KrakenPose = require(ReplicatedStorage:WaitForChild("NavalKrakenPose"))
@@ -470,7 +474,6 @@ local lastAim = 0
 RunService.RenderStepped:Connect(function()
 	local now = os.clock()
 	animateScenery(now)
-	entranceCamera()
 
 	local role = player:GetAttribute("NavalRole")
 	if type(role) ~= "string" then
@@ -535,15 +538,43 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ===== effects (sent by the server) =====
+-- Free Creator Store sounds (Roblox and the ProSoundEffect library that Roblox publishes).
 local SOUNDS: { [string]: { id: string, volume: number, range: number, pitch: number } } = {
-	Boom = { id = "rbxasset://sounds/Rocket shot.wav", volume = 1, range = 400, pitch = 0.6 },
-	Splash = { id = "rbxasset://sounds/impact_water.mp3", volume = 0.8, range = 250, pitch = 0.8 },
-	Crack = { id = "rbxasset://sounds/collide.wav", volume = 1, range = 300, pitch = 0.7 },
-	Hit = { id = "rbxasset://sounds/snap.mp3", volume = 0.9, range = 200, pitch = 0.9 },
-	Crunch = { id = "rbxasset://sounds/snap.mp3", volume = 2, range = 600, pitch = 0.45 },
-	Roar = { id = "rbxasset://sounds/HalloweenGhost.wav", volume = 1.6, range = 700, pitch = 0.5 },
-	Thunder = { id = "rbxasset://sounds/HalloweenThunder.wav", volume = 1, range = 900, pitch = 1 },
+	Boom = { id = "rbxassetid://3149249837", volume = 1.3, range = 500, pitch = 0.9 }, -- "Cannon_Explode" (Roblox)
+	Splash = { id = "rbxassetid://9120585530", volume = 0.9, range = 260, pitch = 1 }, -- "Water Splash Big ... 3"
+	Crack = { id = "rbxassetid://9126242477", volume = 1.4, range = 350, pitch = 0.9 }, -- "Wood Crate Smash ... Splinter"
+	Hit = { id = "rbxassetid://9125870973", volume = 1, range = 250, pitch = 1 }, -- "Rock Hitting Wood Crash Bangs"
+	Crunch = { id = "rbxassetid://9126239755", volume = 2, range = 600, pitch = 0.8 }, -- "Wood Crack Thick Splintering"
+	Roar = { id = "rbxassetid://9113980319", volume = 2, range = 800, pitch = 0.6 }, -- "Giant Crab Monster Roar Growl 1"
+	Thunder = { id = "rbxassetid://9120016037", volume = 1.3, range = 2000, pitch = 1 }, -- "Thunder Cracks Big Rumbling"
 }
+-- looped ambience while a naval battle runs: the open sea everywhere, and the whirlpool's roar at its centre
+local WAVES_SOUND = "rbxassetid://9112871350" -- "Ship Stern Wash 2" (ProSoundEffect)
+local POOL_ROAR_SOUND = "rbxassetid://9114437912" -- "Fire Hose Constant Water Rushing 1", pitched down
+local POOL_SWIRL_SOUND = "rbxassetid://9120673937" -- "Whirlpool Flowing 2"
+
+-- load every sound once, so the first shot is not silent; report any sound that will not load
+task.spawn(function()
+	local preload: { Instance } = {}
+	for _, id in ipairs({ WAVES_SOUND, POOL_ROAR_SOUND, POOL_SWIRL_SOUND }) do
+		local s = Instance.new("Sound")
+		s.SoundId = id
+		table.insert(preload, s)
+	end
+	for _, def in pairs(SOUNDS) do
+		local s = Instance.new("Sound")
+		s.SoundId = def.id
+		table.insert(preload, s)
+	end
+	ContentProvider:PreloadAsync(preload, function(id: string, status: Enum.AssetFetchStatus)
+		if status ~= Enum.AssetFetchStatus.Success then
+			warn("[NavalSound] could not load " .. id .. ": " .. status.Name)
+		end
+	end)
+	for _, s in ipairs(preload) do
+		s:Destroy()
+	end
+end)
 
 local function holderAt(pos: Vector3, life: number): Part
 	local holder = Instance.new("Part")
@@ -565,7 +596,7 @@ local function playSound(kind: string, pos: Vector3)
 	if not def then
 		return
 	end
-	local holder = holderAt(pos, 5)
+	local holder = holderAt(pos, 10)
 	local sound = Instance.new("Sound")
 	sound.SoundId = def.id
 	sound.Volume = def.volume
@@ -576,6 +607,125 @@ local function playSound(kind: string, pos: Vector3)
 	sound.Parent = holder
 	sound:Play()
 end
+
+-- ===== camera shake =====
+-- Each effect adds "trauma" (0..1), less the farther it is from your character; the camera shakes by trauma
+-- squared and the trauma fades. Only cannon fire, hits, kraken attacks and thunder shake the camera.
+local SHAKES: { [string]: { amount: number, range: number? } } = {
+	Boom = { amount = 0.35, range = 90 },
+	Crack = { amount = 0.55, range = 80 },
+	Hit = { amount = 0.25, range = 50 },
+	Crunch = { amount = 0.85, range = 160 },
+	Roar = { amount = 0.4, range = 260 },
+	Thunder = { amount = 0.2 }, -- the storm is overhead: the same for everyone
+}
+local SHAKE_DECAY = 1.4 -- trauma lost per second
+local SHAKE_ANGLE = math.rad(2.2) -- the largest tilt, at full trauma
+local SHAKE_MOVE = 0.5 -- studs, at full trauma
+local trauma = 0
+
+local function addShake(kind: string, pos: Vector3)
+	local def = SHAKES[kind]
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not def or not (root and root:IsA("BasePart")) then
+		return
+	end
+	local amount = def.amount
+	if def.range then
+		amount *= math.clamp(1 - (root.Position - pos).Magnitude / def.range, 0, 1)
+	end
+	trauma = math.min(1, trauma + amount)
+end
+
+local function applyShake(dt: number)
+	if trauma <= 0 then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	if camera then
+		local s = trauma * trauma
+		local t = os.clock() * 18
+		camera.CFrame = camera.CFrame
+			* CFrame.new(math.noise(t, 1.3) * SHAKE_MOVE * s, math.noise(t, 2.7) * SHAKE_MOVE * s, 0)
+			* CFrame.Angles(
+				math.noise(t, 4.1) * SHAKE_ANGLE * s,
+				math.noise(t, 5.9) * SHAKE_ANGLE * s,
+				math.noise(t, 7.3) * SHAKE_ANGLE * s
+			)
+	end
+	trauma = math.max(0, trauma - SHAKE_DECAY * dt)
+end
+
+-- ===== ambience =====
+-- Looped sounds while a naval battle exists: waves everywhere (not positional), and at the whirlpool's centre a
+-- deep roar and a swirl that grow louder as you get closer (positional, so Roblox fades them with distance).
+local ambience: { Instance } = {}
+local ambiencePool = false
+
+local function loop(id: string, volume: number, pitch: number, parent: Instance, minRange: number?, maxRange: number?)
+	local sound = Instance.new("Sound")
+	sound.Name = "NavalAmbience"
+	sound.SoundId = id
+	sound.Looped = true
+	sound.Volume = volume
+	sound.PlaybackSpeed = pitch
+	if minRange and maxRange then
+		sound.RollOffMode = Enum.RollOffMode.InverseTapered
+		sound.RollOffMinDistance = minRange
+		sound.RollOffMaxDistance = maxRange
+	end
+	sound.Parent = parent
+	sound:Play()
+	table.insert(ambience, sound)
+end
+
+local function stopAmbience()
+	for _, item in ipairs(ambience) do
+		item:Destroy()
+	end
+	table.clear(ambience)
+	ambiencePool = false
+end
+
+local function updateAmbience()
+	if not scenery then
+		if #ambience > 0 then
+			stopAmbience()
+		end
+		return
+	end
+	if ambiencePool and not (rings[1] and rings[1].model.Parent) then
+		-- the whirlpool is gone (the round drained it): drop its sounds, the waves start again below
+		stopAmbience()
+	end
+	if #ambience == 0 then
+		loop(WAVES_SOUND, 0.45, 1, SoundService)
+	end
+	if not ambiencePool and #rings > 0 then
+		ambiencePool = true
+		local holder = Instance.new("Part")
+		holder.Name = "NavalAmbience"
+		holder.Anchored = true
+		holder.CanCollide = false
+		holder.CanQuery = false
+		holder.CanTouch = false
+		holder.Transparency = 1
+		holder.Size = Vector3.one * 0.2
+		holder.CFrame = CFrame.new(sceneCenter)
+		holder.Parent = workspace.CurrentCamera
+		table.insert(ambience, holder)
+		loop(POOL_ROAR_SOUND, 1.6, 0.45, holder, 40, 420)
+		loop(POOL_SWIRL_SOUND, 1.2, 0.75, holder, 30, 260)
+	end
+end
+
+-- after the default camera has moved: the kraken's entrance view, then the shake
+RunService:BindToRenderStep("NavalCamera", Enum.RenderPriority.Camera.Value + 1, function(dt: number)
+	entranceCamera()
+	applyShake(dt)
+	updateAmbience()
+end)
 
 local function burst(
 	pos: Vector3,
@@ -676,6 +826,7 @@ local function onEffect(kind: any, pos: any, extra: any)
 		return
 	end
 	playSound(kind, pos)
+	addShake(kind, pos)
 	if kind == "Splash" then
 		burst(pos, Color3.fromRGB(220, 240, 255), 30, 34, 1.8, true)
 	elseif kind == "Boom" then
