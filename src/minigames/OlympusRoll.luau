@@ -1044,7 +1044,7 @@ local function cliffTemple(parent: Instance, cf: CFrame, hw: number, d: number, 
 	part(model, "Step", Vector3.new(hw * 2 - 4, 1.6, 1.2), at(0, -0.2, 0.6), MARBLE_DARK, Enum.Material.Marble)
 	part(model, "Podium", Vector3.new(hw * 2, P + 1, d - 1.2), at(0, (P - 1) / 2, 1.2 + (d - 1.2) / 2), MARBLE_DARK, Enum.Material.Marble)
 	-- the front columns
-	local n = if hw >= 14 then 6 else 4
+	local n = if hw >= 12 then 6 else 4
 	local r = math.clamp(hw * 2 / (n * 5), 0.8, 1.3)
 	for c = 0, n - 1 do
 		local x = -(hw - 1.9) + c * (2 * (hw - 1.9)) / (n - 1)
@@ -1439,12 +1439,12 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 	-- the kinds of building: half width, depth, and the lowest and highest they can be
 	local KINDS: { [string]: { hw: number, d: number, hMin: number, hMax: number } } = {
 		theatre = { hw = 28, d = 29, hMin = 20, hMax = 20 },
-		temple = { hw = 16, d = 19, hMin = 22, hMax = 30 },
-		smallTemple = { hw = 13, d = 17, hMin = 17, hMax = 24 },
+		temple = { hw = 13, d = 17, hMin = 20, hMax = 28 },
+		smallTemple = { hw = 10.5, d = 14, hMin = 16, hMax = 22 },
 		tholos = { hw = 9, d = 16, hMin = 15, hMax = 21 },
 		exedra = { hw = 12, d = 9, hMin = 10, hMax = 12 },
 	}
-	local CYCLE = { "temple", "tholos", "smallTemple", "exedra", "tholos" }
+	local CYCLE = { "temple", "tholos", "smallTemple", "exedra", "temple", "smallTemple" }
 	local templeRunStart = path.helixEnd
 	for i = 2, path.helixEnd do
 		if path.kinds[i] == "temple" then
@@ -1483,7 +1483,7 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 					local k = math.ceil(spec.hw / SEG_LEN) + 1
 					local up = points[math.max(2, lower.index - k)]
 					local down = points[math.min(path.helixEnd, lower.index + k)]
-					local level = math.abs(up.Y - down.Y) <= 3.5
+					local level = math.abs(up.Y - down.Y) <= 4.5
 					if level and room >= spec.hMin then
 						local h = math.min(room, spec.hMax)
 						-- the box's front is straight but the road curves: set it back by the sag of the curve, so
