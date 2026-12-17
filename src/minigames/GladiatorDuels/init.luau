@@ -58,6 +58,7 @@ local Weapons = require(script.Weapons)
 local Ragdoll = require(script.Ragdoll)
 local Bot = require(script.Bot)
 local DuelPose = require(ReplicatedStorage:WaitForChild("DuelPose"))
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
 
 local GladiatorDuels = {}
 GladiatorDuels.Name = "Gladiator Duels"
@@ -475,7 +476,7 @@ local function giveOwnership(f: Fighter)
 		if d:IsA("BasePart") and not d.Anchored then
 			local ok = d:CanSetNetworkOwnership()
 			if ok then
-				d:SetNetworkOwner(player)
+				TestBots.setNetworkOwner(d, player) -- a TestBots bot is not a real Player: its parts stay on the server
 			end
 		end
 	end
@@ -764,7 +765,7 @@ end
 -- hitPart, hitVelocity: the struck body part and the extra velocity the blade drives into it.
 local function shove(f: Fighter, velocity: Vector3, remote: RemoteEvent, hitPart: string?, hitVelocity: Vector3?)
 	if f.Player then
-		remote:FireClient(f.Player, "Shove", velocity, hitPart, hitVelocity)
+		TestBots.fireClient(remote, f.Player, "Shove", velocity, hitPart, hitVelocity)
 	elseif f.IsBot then
 		-- the server owns the bot's body: push it here (each ragdoll limb is its own assembly)
 		DuelPose.Shove(f.Character, velocity, hitPart, hitVelocity)
@@ -847,7 +848,7 @@ local function applyHit(
 			brokeWeaponArm = isWeaponArm(key) and victim.JointStage[key] == 2
 			for _, f in ipairs({ attacker, victim }) do
 				if f.Player then
-					remote:FireClient(f.Player, "Injury", part.Position, message, f == victim)
+					TestBots.fireClient(remote, f.Player, "Injury", part.Position, message, f == victim)
 				end
 			end
 		end
@@ -889,7 +890,7 @@ local function applyHit(
 
 	for _, f in ipairs({ attacker, victim }) do
 		if f.Player then
-			remote:FireClient(f.Player, "Hit", at, damage, zone, f == victim, thrust, part)
+			TestBots.fireClient(remote, f.Player, "Hit", at, damage, zone, f == victim, thrust, part)
 		end
 	end
 
@@ -971,7 +972,7 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 		end
 		for _, f in ipairs({ attacker, victim }) do
 			if f.Player and broke then
-				remote:FireClient(f.Player, "Injury", at, "Shield broken!", f == victim)
+				TestBots.fireClient(remote, f.Player, "Injury", at, "Shield broken!", f == victim)
 			end
 		end
 		if victim.Player then
@@ -990,7 +991,7 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 		end
 		for _, f in ipairs({ attacker, victim }) do
 			if f.Player then
-				remote:FireClient(f.Player, "Parry", at)
+				TestBots.fireClient(remote, f.Player, "Parry", at)
 			end
 		end
 		return
