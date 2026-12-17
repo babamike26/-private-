@@ -78,12 +78,12 @@ local Y_TOP = 190 -- the summit plaza (and the top of the road)
 local Y_END = 2 -- bottom of the spiral and the final straight (the sand top is about 1)
 local PLATEAU_R = 52 -- summit plaza radius (the citadel stands on its back half)
 local CS = PLATEAU_R / 40 -- the citadel's scale
-local TRACK_W = 42 -- normal road width: room for all 20 balls at once (SECTIONS change it)
+local TRACK_W = 50 -- normal road width: room for all 20 balls at once (SECTIONS change it)
 local TRACK_T = 1.5 -- road thickness
 local WALL_H = 15 -- invisible walls stand this high over the road on both sides
 local RAIL_H = 4.5 -- rails are taller than half a ball, so a ball can't bounce over them
-local R_START = PLATEAU_R + 20 -- road centre where it leaves the summit
-local R_END = 178 -- road centre at the bottom of the spiral (the sand rings fall away out to FALL_OUTER)
+local R_START = PLATEAU_R + 24 -- road centre where it leaves the summit
+local R_END = 180 -- road centre at the bottom of the spiral (the sand rings fall away out to FALL_OUTER)
 local R_FINISH = 204 -- the finish line, on the sand strip that stays: the arch stands close to the arena wall and the exit tunnel runs into it
 local TURNS = 3
 local SEG_LEN = 4 -- studs between track samples
@@ -105,15 +105,15 @@ local TILE_COUNT = 72
 
 -- the road, top to bottom: from / to (share of the spiral's length), kind, width, steepness (relative)
 local SECTIONS = {
-	{ 0.00, 0.07, "colonnade", 40, 1.3 }, -- along a colonnade below the citadel
-	{ 0.07, 0.16, "temple", 50, 0.45 }, -- through a long roofed temple: weave between its columns
-	{ 0.16, 0.21, "columns", 42, 1.0 }, -- the legion's road blocks (shield walls, carts, amphorae, barricades)
-	{ 0.21, 0.28, "stairs", 42, 3.0 }, -- the grand staircase: bounce down the steps
-	{ 0.28, 0.40, "theatre", 44, 0.9 }, -- past the theatre
-	{ 0.40, 0.58, "lightning", 42, 1.0 }, -- Jupiter's spinning lightning bars
-	{ 0.58, 0.70, "gaps", 42, 1.0 }, -- the leap: a ramp and a hole in the road (miss it and you're out)
-	{ 0.70, 0.80, "cliff", 36, 1.1 }, -- a narrower cliff path
-	{ 0.80, 1.00, "mixed", 42, 0.9 }, -- road blocks and bars down to the base temple
+	{ 0.00, 0.07, "colonnade", 48, 1.3 }, -- along a colonnade below the citadel
+	{ 0.07, 0.16, "temple", 58, 0.45 }, -- through a long roofed temple: weave between its columns
+	{ 0.16, 0.21, "columns", 50, 1.0 }, -- the legion's road blocks (shield walls, carts, amphorae, barricades)
+	{ 0.21, 0.28, "stairs", 50, 3.0 }, -- the grand staircase: bounce down the steps
+	{ 0.28, 0.40, "theatre", 52, 0.9 }, -- past the theatre
+	{ 0.40, 0.58, "lightning", 50, 1.0 }, -- spinning blades of fire
+	{ 0.58, 0.70, "gaps", 50, 1.0 }, -- the leap: a ramp and a hole in the road (miss it and you're out)
+	{ 0.70, 0.80, "cliff", 44, 1.1 }, -- a narrower cliff path, with the second leap
+	{ 0.80, 1.00, "mixed", 50, 0.9 }, -- road blocks and bars down to the base temple
 }
 
 -- obstacles: placed between checkpoints (sample 15k + 7), so a put-back ball never lands on one
@@ -137,6 +137,7 @@ local ROCK_BLUE = Color3.fromRGB(116, 128, 142)
 local PINE = Color3.fromRGB(38, 66, 46)
 local PINE_LIGHT = Color3.fromRGB(56, 88, 60)
 local LIGHTNING = Color3.fromRGB(120, 220, 255)
+local FIRE = Color3.fromRGB(255, 120, 20)
 local CLOUD = Color3.fromRGB(250, 250, 255)
 local CLOUD_SHADE = Color3.fromRGB(204, 204, 224)
 
@@ -731,14 +732,20 @@ end
 -- the leap: one hole in the road with a ramp before it, in the first even checkpoint stretch of the "gaps"
 -- section (even stretches have no road block). Segments ramp0..hole0-1 carry the ramp; hole0..hole1 have no floor.
 type Jump = { ramp0: number, hole0: number, hole1: number }
-local function jumpRange(path: Path): Jump?
-	for g = 2, math.floor(path.helixEnd / CHECKPOINT_EVERY) - 1, 2 do
-		local base = g * CHECKPOINT_EVERY
-		if path.kinds[base + 2] == "gaps" and path.kinds[base + 12] == "gaps" then
-			return { ramp0 = base + 4, hole0 = base + 6, hole1 = base + 8 }
+local function jumpRanges(path: Path): { Jump }
+	local jumps: { Jump } = {}
+	local function find(kind: string, evenOnly: boolean)
+		for g = 2, math.floor(path.helixEnd / CHECKPOINT_EVERY) - 1 do
+			local base = g * CHECKPOINT_EVERY
+			if (not evenOnly or g % 2 == 0) and path.kinds[base + 2] == kind and path.kinds[base + 12] == kind then
+				table.insert(jumps, { ramp0 = base + 4, hole0 = base + 6, hole1 = base + 8 })
+				return
+			end
 		end
 	end
-	return nil
+	find("gaps", true) -- even stretches of "gaps" have no road block
+	find("cliff", false) -- the cliff path has no obstacles
+	return jumps
 end
 
 -- the road's inner edge radius at a height: the rock surface there (the mountain is sized to fit under the road)
@@ -1859,7 +1866,7 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 	-- ===== the road =====
 	local templeStart, templeEnd = math.huge, 0
 	local lastPier: Vector3? = nil -- the arcade's previous pier foot (to span an arch from it)
-	local jump = jumpRange(path)
+	local jumps = jumpRanges(path)
 	for i = 2, #points - 1 do
 		local a, b = points[i], points[i + 1]
 		local kind = path.kinds[i]
@@ -1897,7 +1904,16 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			then (if i % 2 == 0 then MARBLE else MARBLE_SHADE)
 			elseif math.floor(i / 6) % 2 == 0 then MARBLE
 			else MARBLE_DARK
-		local inHole = jump ~= nil and i >= jump.hole0 and i <= jump.hole1
+		local inHole = false
+		local rampJump: Jump? = nil
+		for _, jp in ipairs(jumps) do
+			if i >= jp.hole0 and i <= jp.hole1 then
+				inHole = true
+			end
+			if i == jp.ramp0 then
+				rampJump = jp
+			end
+		end
 		if not inHole then
 			local floor = part(model, "Track", Vector3.new(width, TRACK_T, floorLen), cf, shade, Enum.Material.Marble)
 			solid(floor)
@@ -1939,8 +1955,8 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			end
 		end
 		-- the ramp before the leap: it rises 2 studs to a gold lip at the edge of the hole
-		if jump and i == jump.ramp0 then
-			local p1 = points[jump.hole0] + edgeUp * 2
+		if rampJump then
+			local p1 = points[rampJump.hole0] + edgeUp * 2
 			local dir = (p1 - a).Unit
 			local upv = (-dir):Cross(right).Unit
 			local rcf = CFrame.fromMatrix((a + p1) / 2 - upv * 0.5, right, upv)
@@ -2054,16 +2070,30 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 					barricade(model, deco, bcf, blockLen)
 				end
 			elseif wantBar then
-				-- Jupiter's lightning bar: spins across the whole road around a post in the middle
+				-- a blade of fire: a glowing blade wrapped in flames, spinning across the whole road around a post
 				local barCenter = a + Vector3.new(0, 2.4, 0)
-				local bar = part(model, "LightningBar", Vector3.new(width - 1.5, 1.2, 1.2), CFrame.new(barCenter), LIGHTNING, Enum.Material.Neon)
+				local bar = part(model, "FireBlade", Vector3.new(width - 1.5, 2, 0.6), CFrame.new(barCenter), FIRE, Enum.Material.Neon)
 				solid(bar)
-				local post = cylinder(model, "LightningPost", 0.7, 3, a + Vector3.new(0, 1.2, 0), GOLD, Enum.Material.Metal)
+				local post = cylinder(model, "FireBladePost", 0.7, 3, a + Vector3.new(0, 1.2, 0), Color3.fromRGB(60, 50, 46), Enum.Material.Metal)
 				solid(post)
+				local flames = Instance.new("ParticleEmitter")
+				flames.Texture = "rbxasset://textures/particles/fire_main.dds"
+				flames.Color = ColorSequence.new(Color3.fromRGB(255, 220, 90), Color3.fromRGB(230, 60, 10))
+				flames.LightEmission = 0.8
+				flames.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.6), NumberSequenceKeypoint.new(1, 0.4) })
+				flames.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) })
+				flames.Lifetime = NumberRange.new(0.4, 0.8)
+				flames.Rate = 140
+				flames.Speed = NumberRange.new(2, 5)
+				flames.EmissionDirection = Enum.NormalId.Top
+				flames.SpreadAngle = Vector2.new(20, 20)
+				flames.Rotation = NumberRange.new(0, 360)
+				flames.LockedToPart = false
+				flames.Parent = bar
 				local light = Instance.new("PointLight")
-				light.Color = LIGHTNING
-				light.Range = 14
-				light.Brightness = 2
+				light.Color = FIRE
+				light.Range = 18
+				light.Brightness = 2.5
 				light.Parent = bar
 				table.insert(bars, { part = bar, post = post, center = barCenter, phase = gap * 1.3 })
 			end
@@ -2591,7 +2621,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 		local points = path.points
 		local last = #points
 		local exit = exitGeometry(path)
-		local jump = jumpRange(path)
+		local jumps = jumpRanges(path)
 		-- a finished ball doesn't stop at the line: it glides on into the dark tunnel, through the veils, and parks
 		-- behind the last (solid) one, out of sight
 		local function glideIntoTunnel(r: Racer)
@@ -2754,7 +2784,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 		end
 		ctx.SetStatus("GO!")
 
-		-- Jupiter's lightning bars spin
+		-- the blades of fire spin
 		barConnection = RunService.Heartbeat:Connect(function()
 			local t = os.clock() - raceStart
 			for _, bar in ipairs(m.bars) do
@@ -2788,13 +2818,15 @@ function OlympusRoll.Run(ctx: any): { Player }
 				return
 			end
 			-- missed the leap: out of the race, back to the Emperor's Box to watch
-			if jump and r.prog >= jump.ramp0 - 1 and r.prog <= jump.hole1 + 2 and pos.Y < points[jump.hole1 + 1].Y - 6 then
-				local player = r.player
-				unmakeRacer(r)
-				if boxSpot then
-					ctx.Teleport(player, boxSpot * CFrame.new(math.random(-16, 16), 3, math.random(-3, 2)))
+			for _, jp in ipairs(jumps) do
+				if r.prog >= jp.ramp0 - 1 and r.prog <= jp.hole1 + 2 and pos.Y < points[jp.hole1 + 1].Y - 6 then
+					local player = r.player
+					unmakeRacer(r)
+					if boxSpot then
+						ctx.Teleport(player, boxSpot * CFrame.new(math.random(-16, 16), 3, math.random(-3, 2)))
+					end
+					return
 				end
-				return
 			end
 			if pos.Y < LAVA_Y then
 				putBack(r, now)
