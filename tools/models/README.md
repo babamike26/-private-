@@ -6,7 +6,7 @@ there are no .blend files). Run them headless with Blender 3.4+, one Blender pro
     blender -b --factory-startup -P tools/models/naval/make_hull.py
 
 - `lib/rbxkit.py`: shared helpers (Roblox-to-Blender axes, 1 unit = 1 stud FBX export, painted materials,
-  texture bake, manifest JSON). Keep it the same as the factory copy (`roblox-assets/lib/rbxkit.py`).
+  texture bake, manifest JSON). Same code as the factory copy (`roblox-assets/lib/rbxkit.py`); keep them in step.
 - `naval/`: one script per part of the Naval Battle model set `naval_v01`. Outputs go under `$NAVAL_OUT`
   (default `~/Documents/roblox-assets/naval`), never into the repo: `ship/` (hull, masts and sails),
   `ship/debris/`, `ship/fittings/` (`ship/fittings_<Look>/` for other looks), `ship/looks/`, `cannon/`, `crew/`

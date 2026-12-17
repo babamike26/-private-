@@ -1,8 +1,3 @@
-# Deck fittings for the Naval Battle ship (Ship.luau positions, ship space) and the whirlpool water skin.
-#   blender -b --factory-startup -P make_fittings.py
-# Every group's origin is the centre of the code part it replaces, so MeshPart.CFrame = part.CFrame * center offset
-# (manifest_fittings.json). Breakable cabin walls keep their own meshes (with a broken variant).
-# Output: $NAVAL_OUT (default ~/Documents/roblox-assets/naval), never inside the repo.
 import bpy, bmesh, math, os, sys, json, random
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
@@ -19,7 +14,7 @@ R = K.R
 WOOD = K.painted("FitWood", (112, 80, 50), "wood")
 DARK = K.painted("FitDark", (64, 44, 30), "wood")
 PLANK = K.painted("FitPlank", (118, 86, 56), "plank")
-TRIM = K.painted("FitTrim", TRIMS[LOOK], "wood")  # look colour (Roman red); the other looks repaint the texture
+TRIM = K.painted("FitTrim", TRIMS[LOOK], "wood")
 GOLD = K.painted("FitGold", (150, 122, 66), "bronze", rough=0.35)
 BRONZE = K.painted("FitBronze", (128, 98, 58), "bronze")
 IRON = K.painted("FitIron", (46, 46, 50), "metal")
@@ -28,7 +23,6 @@ ROPE = K.painted("FitRope", (132, 108, 76), "rope")
 
 groups = []
 
-# ---------------------------------------------------------------- stern castle (static: CabinBack, QuarterRails, Quarterdeck look)
 sc = K.Group("SternCastle", (0, 18.5, 25.25))
 o = Vector(sc.origin)
 
@@ -38,14 +32,12 @@ def at(x, y, z):
 
 
 sc.box((18.2, 1.0, 10.7), at(0, 18.5, 25.25), PLANK, bevel=0.05)
-sc.box((18.6, 0.4, 11.0), at(0, 18.15, 25.3), DARK, bevel=0.05)  # deck edge moulding
+sc.box((18.6, 0.4, 11.0), at(0, 18.15, 25.3), DARK, bevel=0.05)
 sc.box((18, 3, 1), at(0, 16.5, 30.5), TRIM, bevel=0.08)
 for s in (-1, 1):
-    # gallery windows on the back, with gold frames
     sc.box((2.6, 1.8, 0.25), at(s * 4.5, 16.6, 31.0), GOLD, bevel=0.04)
     sc.box((2.2, 1.4, 0.3), at(s * 4.5, 16.6, 31.05), GLASS, bevel=0.02)
     sc.box((0.15, 1.4, 0.35), at(s * 4.5, 16.6, 31.08), GOLD, bevel=0)
-# rails with turned balusters: side rails (z 20..30.5), front rails either side of the stair, back rail
 def rail(x0, z0, x1, z1):
     d = Vector((x1 - x0, 0, z1 - z0))
     n = max(2, int(d.length / 0.9))
@@ -62,18 +54,16 @@ for s in (-1, 1):
     rail(s * 8.75, 20.25, s * 8.75, 30.25)
     rail(s * 8.75, 20.25, s * 3.0, 20.25)
 rail(-8.75, 30.25, 8.75, 30.25)
-for s in (-1, 1):  # gold finials on the corners
+for s in (-1, 1):
     for z in (20.25, 30.25):
         sc.ball(0.55, at(s * 8.75, 21.4, z), GOLD, seg=10)
 groups.append(sc)
 
-# ---------------------------------------------------------------- breakable cabin walls (intact and broken)
 def cabin_panel(name, size, center, door=False, broken=False):
     g = K.Group(name, center)
     sx, sy, sz = size
     g.box(size, (0, 0, 0), TRIM, bevel=0.08)
     long_z = sz > sx
-    # raised panels and a gold beading line
     n = 3 if long_z else 2
     for k in range(n):
         t = (k + 0.5) / n - 0.5
@@ -85,7 +75,6 @@ def cabin_panel(name, size, center, door=False, broken=False):
     if door:
         g.box((1.6, 2.5, 0.15), (-sx / 2 + 1.2 if center[0] > 0 else sx / 2 - 1.2, -0.25, -(sz / 2 + 0.06)), DARK, bevel=0.05)
     if broken:
-        # splintered: the panel is knocked out, leaving jagged boards round a hole
         rng = random.Random(len(name) * 7)
         bpy.data.objects.remove(g.objs[0][0])
         g.objs = []
@@ -109,7 +98,6 @@ for s, tag in ((-1, "P"), (1, "S")):
         groups.append(cabin_panel(f"CabinWall_{tag}{sfx}", (1, 3, 10), (s * 8.5, 16.5, 25), broken=broken))
         groups.append(cabin_panel(f"CabinFront_{tag}{sfx}", (5.5, 3, 0.8), (s * 5.75, 16.5, 20.4), door=True, broken=broken))
 
-# ---------------------------------------------------------------- stair (WedgePart 6 x 4 x 6, high end toward +Z)
 st = K.Group("Stair", (0, 17, 17))
 for k in range(6):
     y = -2 + (k + 0.5) * 4 / 6
@@ -118,15 +106,14 @@ for k in range(6):
     st.box((5.4, 4 / 6, 0.15), (0, y - 0.1, z - 0.45), DARK, bevel=0.02)
 for s in (-1, 1):
     st.box((0.35, 0.6, 7.3), (s * 2.85, 0, 0), WOOD, bevel=0.06, rot=(-math.atan2(4, 6), 0, 0))
-    st.box((0.25, 0.25, 7.2), (s * 2.85, 1.6, 0.2), TRIM, bevel=0.06, rot=(-math.atan2(4, 6), 0, 0))  # hand rail
+    st.box((0.25, 0.25, 7.2), (s * 2.85, 1.6, 0.2), TRIM, bevel=0.06, rot=(-math.atan2(4, 6), 0, 0))
     for k in range(4):
         z = -2.4 + k * 1.6
         st.cyl(1.5, 0.16, (s * 2.85, -1.6 + (z + 3) * 4 / 6 + 0.9, z), "y", WOOD, seg=6)
 groups.append(st)
 
-# ---------------------------------------------------------------- the ship's wheel (spins about Roblox X in code)
 wh = K.Group("Wheel", (0, 21.9, 24.5))
-for k in range(20):  # the rim: short curved segments
+for k in range(20):
     a = (k + 0.5) / 20 * math.pi * 2
     a0, a1 = k / 20 * math.pi * 2, (k + 1) / 20 * math.pi * 2
     p0 = Vector((0, math.cos(a0) * 1.58, math.sin(a0) * 1.58))
@@ -138,7 +125,7 @@ for k in range(8):
     a = k / 8 * math.pi * 2
     c, s = math.cos(a), math.sin(a)
     wh.lathe([(0, 0.09), (1.0, 0.11), (1.6, 0.09)], (0, c * 0.35, s * 0.35), (0, c, s), WOOD, seg=6)
-    wh.lathe([(0, 0.13), (0.15, 0.17), (0.4, 0.12), (0.55, 0.0)], (0, c * 1.65, s * 1.65), (0, c, s), WOOD, seg=8)  # handles
+    wh.lathe([(0, 0.13), (0.15, 0.17), (0.4, 0.12), (0.55, 0.0)], (0, c * 1.65, s * 1.65), (0, c, s), WOOD, seg=8)
 groups.append(wh)
 wp = K.Group("WheelPost", (0, 20.4, 24.8))
 wp.box((0.8, 2.8, 0.8), (0, 0, 0), DARK, bevel=0.1)
@@ -146,16 +133,15 @@ wp.box((1.1, 0.3, 1.1), (0, -1.25, 0), DARK, bevel=0.06)
 wp.ball(0.5, (0, 1.4, 0), GOLD, seg=10)
 groups.append(wp)
 
-# ---------------------------------------------------------------- bow: stem post with a carved scroll, bronze ram, bowsprit
 stem = K.Group("Stem", (0, 9, -46.6))
 stem.box((1.3, 22, 1.3), (0, 0, 0), TRIM, bevel=0.15)
-stem.lathe([(0, 0.0), (0, 0.9), (0.5, 1.0), (1.1, 0.7), (1.4, 0.0)], (0, 11, 0), (0, 1, -0.4), GOLD, seg=14)  # scroll knob
+stem.lathe([(0, 0.0), (0, 0.9), (0.5, 1.0), (1.1, 0.7), (1.4, 0.0)], (0, 11, 0), (0, 1, -0.4), GOLD, seg=14)
 for y in (-6, -1, 4, 8):
     stem.box((1.45, 0.3, 1.45), (0, y, 0), GOLD, bevel=0.04)
 groups.append(stem)
 ram = K.Group("Ram", (0, -0.6, -49))
 ram.lathe([(-3.5, 0.0), (-3.4, 0.35), (-2.6, 0.5), (0, 0.72), (2.6, 0.8), (3.5, 0.85), (3.5, 0.0)], (0, 0, 0), (0, 0, 1), BRONZE, seg=4)
-for z in (-2.4, -1.2):  # three-bladed fins of a classical ram
+for z in (-2.4, -1.2):
     ram.box((2.3, 0.16, 0.5), (0, 0.2, z), BRONZE, bevel=0.04)
     ram.box((0.16, 1.5, 0.5), (0, 0, z), BRONZE, bevel=0.04)
 groups.append(ram)
@@ -167,15 +153,13 @@ for t in (-6, 0, 5):
 bs.ball(0.7, tuple(d * 9.1), GOLD, seg=10)
 groups.append(bs)
 
-# ---------------------------------------------------------------- rudder (hinged, iron straps)
 ru = K.Group("Rudder", (0, -0.5, 32.6))
 ru.box((0.6, 7, 3.4), (0, 0, 0.1), TRIM, bevel=0.1)
-ru.box((0.8, 7.6, 0.6), (0, 0.3, -1.6), DARK, bevel=0.1)  # the stock
+ru.box((0.8, 7.6, 0.6), (0, 0.3, -1.6), DARK, bevel=0.1)
 for y in (-2.4, 0, 2.4):
     ru.box((0.75, 0.3, 3.0), (0, y, -0.2), IRON, bevel=0.03)
 groups.append(ru)
 
-# ---------------------------------------------------------------- stern lantern (glass is a separate group: Neon in game)
 la = K.Group("LanternFrame", (0, 24, 0))
 la.lathe([(0, 0.0), (0, 0.7), (0.12, 0.7), (0.12, 0.0)], (0, -0.66, 0), (0, 1, 0), IRON, seg=6)
 la.lathe([(0, 0.75), (0.35, 0.4), (0.45, 0.12), (0.55, 0.0)], (0, 0.6, 0), (0, 1, 0), IRON, seg=6)
@@ -194,7 +178,6 @@ with open(os.path.join(OUT, "manifest.json")) as f:
     man = json.load(f)
 os.remove(os.path.join(OUT, "manifest.json"))
 
-# ---------------------------------------------------------------- whirlpool skin: the funnel plus an outer current ring
 FUNNEL = [(50, 2), (40, 5), (31, 9), (23, 13), (16, 18)]
 
 
@@ -253,7 +236,6 @@ def ring_mesh(name, r_in, r_out, seg_a, seg_r, height, img):
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
-    # face up
     for p in me.polygons:
         p.use_smooth = True
     ob = bpy.data.objects.new(name, me)
@@ -293,7 +275,6 @@ with open(os.path.join(OUT, "manifest_fittings.json"), "w") as f:
     json.dump(man, f, indent=1)
 print("FITTINGS_TRIS", sum(g["triangles"] for g in man["groups"].values()))
 
-# ---------------------------------------------------------------- preview: the stern castle area, then the whirlpool
 if LOOK != "Roman":
     print("DONE")
     raise SystemExit

@@ -1,7 +1,3 @@
-# rbxkit: helpers to build Roblox meshes in Blender, headless.
-# Coordinates are given in Roblox space (studs, Y up, -Z forward) and converted here.
-# One "group" = one FBX = one Roblox Model. Inside it, one mesh object per Roblox color+material,
-# so the game can set MeshPart.Color and MeshPart.Material (same look as the existing parts).
 import bpy, bmesh, math, os, json
 from mathutils import Vector, Matrix
 
@@ -13,12 +9,10 @@ def reset():
 
 
 def R(x, y, z):
-    """Roblox point to Blender (x, -z, y)."""
     return Vector((x, -z, y))
 
 
 def rmat(rot):
-    """Roblox CFrame.Angles(x, y, z) as a Blender 4x4 matrix (Rx * Ry * Rz in Roblox axes)."""
     x, y, z = rot
     return Matrix.Rotation(x, 4, "X") @ Matrix.Rotation(y, 4, "Z") @ Matrix.Rotation(-z, 4, "Y")
 
@@ -36,14 +30,12 @@ class Swatch:
 
 
 class Group:
-    """A set of pieces that move together. origin = the Roblox-space point the code pivots on."""
 
     def __init__(self, name, origin=(0, 0, 0)):
         self.name = name
         self.origin = Vector(origin)
-        self.objs = []  # (obj, swatch)
+        self.objs = []
 
-    # every builder takes Roblox-space values, relative to the group origin
     def _place(self, o, swatch):
         o.location += R(*self.origin)
         o.data.materials.append(swatch.mat)
@@ -58,7 +50,6 @@ class Group:
         o.scale = (sx, sz, sy)
         bpy.ops.object.transform_apply(scale=True)
         if any(rot):
-            # rot is Roblox Euler (x, y, z) in radians, applied about the box centre
             o.data.transform(rmat(rot))
         if bevel:
             md = o.modifiers.new("Bevel", "BEVEL")
@@ -68,7 +59,6 @@ class Group:
         return self._place(o, swatch)
 
     def cyl(self, length, dia, center, axis, swatch, seg=SEG, bevel=0.0, name="Cyl"):
-        """axis 'x', 'y' or 'z' in Roblox space."""
         bpy.ops.mesh.primitive_cylinder_add(vertices=seg, radius=dia / 2, depth=length, location=R(*center))
         o = bpy.context.object
         o.name = name
@@ -93,7 +83,6 @@ class Group:
         return self._place(o, swatch)
 
     def lathe(self, profile, center, axis_dir, swatch, seg=SEG, name="Lathe", ranges=None):
-        """profile: [(t, radius)] along axis_dir (Roblox unit vector) from center. Returns the object."""
         c = Vector(center)
         a = Vector(axis_dir).normalized()
         u = a.orthogonal().normalized()
@@ -126,7 +115,6 @@ class Group:
         return self._place(o, swatch)
 
     def mesh(self, verts, faces, swatch, name="Mesh", smooth=False):
-        """Raw mesh from Roblox-space verts (relative to the origin)."""
         me = bpy.data.meshes.new(name)
         me.from_pydata([R(*p) for p in verts], [], faces)
         me.validate()
@@ -156,7 +144,6 @@ def _apply_mods(o):
 
 
 def finish(groups, out_dir, tri_limit=20000):
-    """Join each group's pieces per swatch, export one FBX per group and write manifest.json."""
     os.makedirs(out_dir, exist_ok=True)
     manifest = {"units": "studs", "axes": "Roblox (Y up, -Z forward)", "groups": {}}
     joined_all = []
@@ -175,7 +162,6 @@ def finish(groups, out_dir, tri_limit=20000):
                 bpy.ops.object.join()
             j = bpy.context.view_layer.objects.active
             j.name = f"{g.name}_{swname}"
-            # origin of every mesh object = the group origin, so the parts line up on import
             bpy.context.scene.cursor.location = R(*g.origin)
             bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
             tris = sum(len(p.vertices) - 2 for p in j.data.polygons)
@@ -191,7 +177,6 @@ def finish(groups, out_dir, tri_limit=20000):
                     "color": list(sw.rgb),
                     "material": sw.material,
                     "triangles": tris,
-                    # MeshPart centre relative to the group origin, in Roblox space
                     "center": [round(mid.x, 4), round(mid.z, 4), round(-mid.y, 4)],
                     "size": [round(size.x, 4), round(size.z, 4), round(size.y, 4)],
                 }
@@ -229,8 +214,6 @@ def _srgb(rgb):
 
 
 def painted(name, rgb, kind="wood", material=None, rough=None):
-    """A Swatch whose Blender material is procedural paint (baked to a texture by finish_textured).
-    kind: wood (grain along Roblox Z), plank, metal, bronze, cloth, rope, plain."""
     sw = Swatch(name, rgb, material or {"wood": "Wood", "plank": "WoodPlanks", "metal": "Metal", "bronze": "Metal", "cloth": "Fabric", "rope": "Fabric"}.get(kind, "SmoothPlastic"))
     nt = sw.mat.node_tree
     N, L = nt.nodes, nt.links
@@ -242,7 +225,7 @@ def painted(name, rgb, kind="wood", material=None, rough=None):
     if kind in ("wood", "plank"):
         wave = N.new("ShaderNodeTexWave")
         wave.wave_type = "BANDS"
-        wave.bands_direction = "Y"  # Blender Y = Roblox Z: grain runs along the length
+        wave.bands_direction = "Y"
         wave.inputs["Scale"].default_value = 1.6
         wave.inputs["Distortion"].default_value = 6
         wave.inputs["Detail"].default_value = 3
@@ -254,7 +237,6 @@ def painted(name, rgb, kind="wood", material=None, rough=None):
         L.new(wave.outputs["Color"], mix.inputs["Color2"])
         out = mix.outputs["Color"]
         if kind == "plank":
-            # dark seams every 0.9 studs across (Blender X)
             br = N.new("ShaderNodeTexBrick")
             br.inputs["Scale"].default_value = 1.0
             br.inputs["Mortar Size"].default_value = 0.02
@@ -299,7 +281,6 @@ def painted(name, rgb, kind="wood", material=None, rough=None):
         out = mix.outputs["Color"]
         b.inputs["Roughness"].default_value = 0.85
     if WEAR > 0 and kind != "glow":
-        # weathering: blotchy grime (darker), small scuffs (lighter), a little less saturation
         hs = N.new("ShaderNodeHueSaturation")
         hs.inputs["Saturation"].default_value = 1 - 0.12 * WEAR
         L.new(out, hs.inputs["Color"])
@@ -343,14 +324,11 @@ def painted(name, rgb, kind="wood", material=None, rough=None):
 
 
 def weather_np(img, x, y, seed=0, amount=1.0):
-    """Numpy weathering for generated textures. img HxWx3 in 0..1 (display colour); x, y in studs (HxW).
-    Blotchy grime, vertical drip streaks, light scuffs and a little desaturation."""
     import numpy as np
 
     rs = np.random.RandomState(seed)
 
     def vnoise(f):
-        # smooth value noise from random sine sums (no scipy needed)
         n = np.zeros_like(x)
         for k in range(6):
             a = rs.uniform(0, 2 * math.pi, 3)
@@ -370,11 +348,6 @@ def weather_np(img, x, y, seed=0, amount=1.0):
 
 
 def finish_textured(groups, out_dir, tex_size=512, tri_limit=20000, decimate=None, plain=None):
-    """Join each group into ONE mesh, smart-UV it, bake its paint to <group>_color.png, export <group>.fbx
-    with that texture, and write manifest.json (MeshPart centre offset from the group origin, Roblox space).
-    tex_size: one number, or {group name: size} (512 for names not listed).
-    plain: {group name: {"color": [r, g, b], "material": "Neon"}} for groups with no texture (the game sets
-    MeshPart.Color and Material, for example glowing eyes)."""
     plain = plain or {}
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -394,7 +367,6 @@ def finish_textured(groups, out_dir, tex_size=512, tri_limit=20000, decimate=Non
         j = bpy.context.view_layer.objects.active
         j.name = g.name
         if decimate and g.name in decimate:
-            # phone budget: collapse to a ratio of the triangles (keeps the silhouette, drops round detail)
             mod = j.modifiers.new("Dec", "DECIMATE")
             mod.ratio = decimate[g.name]
             mod.use_collapse_triangulate = True
@@ -426,7 +398,6 @@ def finish_textured(groups, out_dir, tex_size=512, tri_limit=20000, decimate=Non
             img.filepath_raw = png
             img.file_format = "PNG"
             img.save()
-            # one material with the baked image, so Roblox gets one MeshPart with one texture
             bm_ = bpy.data.materials.new(g.name + "_Baked")
             bm_.use_nodes = True
             t = bm_.node_tree.nodes.new("ShaderNodeTexImage")

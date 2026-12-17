@@ -1,6 +1,3 @@
-# Writes src/minigames/NavalBattle/NavalMeshMap.luau from the Blender manifests (roblox-assets/naval/...).
-#   python tools/models/gen_meshmap.py <path to roblox-assets/naval>
-# Then format it: stylua src/minigames/NavalBattle/NavalMeshMap.luau (main holds the formatted file).
 import json, os, sys
 
 src = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.expanduser("~"), "Documents", "roblox-assets", "naval")
