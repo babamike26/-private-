@@ -27,7 +27,7 @@ local Bot = {}
 -- ===== The same control numbers as GladiatorDuelsClient =====
 local YAW_LIMIT = math.rad(60)
 local AIM_SLEW = math.rad(500)
-local PITCH_MIN, PITCH_MAX = math.rad(-40), math.rad(35)
+local PITCH_MIN, PITCH_MAX = math.rad(-40), math.rad(80)
 local GUARD_YAW, GUARD_PITCH = math.rad(8), math.rad(12)
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30)
 local HAND_DISTANCE = DuelPose.HAND_REACH
@@ -39,6 +39,9 @@ local CLOSE_TO = 4.2 -- walk to this distance from the opponent
 local EDGE_MARGIN = 3.5 -- back off when this close to the ring edge
 local WINDUP_YAW, WINDUP_PITCH = math.rad(55), math.rad(28) -- where a swing starts (side is random)
 local STRIKE_YAW, STRIKE_PITCH = math.rad(50), math.rad(-25) -- where it ends, on the other side
+-- Overhead chop (Dec 16: the bot uses the player's four slashes too): from over the head down to low in front.
+local CHOP_CHANCE = 0.3
+local CHOP_YAW, CHOP_HIGH, CHOP_LOW = math.rad(15), math.rad(75), math.rad(-35)
 local WINDUP_TIME = 0.35
 local STRIKE_TIME = 0.3
 local THREAT_RANGE = 8 -- an enemy edge this close and this fast is a swing to block
@@ -280,7 +283,12 @@ function Bot.stepController(ctl: Controller, model: Model, root: BasePart, dt: n
 	local goalYaw = math.clamp(ctl.yaw, -YAW_LIMIT, YAW_LIMIT)
 	local goalPitch = math.clamp(ctl.pitch, PITCH_MIN, PITCH_MAX)
 	if ctl.blocking then
-		goalYaw, goalPitch = BLOCK_YAW, BLOCK_PITCH
+		-- With a shield the left arm raises it (DuelPose) and the sword stays at guard.
+		if model:GetAttribute("PD_Shield") == true then
+			goalYaw, goalPitch = GUARD_YAW, GUARD_PITCH
+		else
+			goalYaw, goalPitch = BLOCK_YAW, BLOCK_PITCH
+		end
 	end
 	local step = ctl.slew * dt
 	ctl.aimYaw += math.clamp(goalYaw - ctl.aimYaw, -step, step)
@@ -398,7 +406,8 @@ function Bot.actions(info: Info, ctl: Controller, humanoid: Humanoid, root: Base
 				return "running"
 			end,
 		},
-		-- The opponent's weapon is swinging in fast: raise the blade across the body (after the reaction delay).
+		-- The opponent's weapon is swinging in fast: raise the shield (or the blade across the body) after the
+		-- reaction delay. The delay is rolled for each swing, so a slow roll blocks too late.
 		{
 			name = "Block",
 			commit = BLOCK_TIME,
@@ -423,8 +432,11 @@ function Bot.actions(info: Info, ctl: Controller, humanoid: Humanoid, root: Base
 					return 0
 				end
 				local since = (bot.memory.threatSince or now) :: number
-				bot.memory.threatSince = since
-				if now - since < bot.rng:NextNumber(bot.skill.reactMin, bot.skill.reactMax) * 0.4 then
+				if not bot.memory.threatSince then
+					bot.memory.threatSince = since
+					bot.memory.reactDelay = bot.rng:NextNumber(bot.skill.reactMin, bot.skill.reactMax) * 0.5
+				end
+				if now - since < ((bot.memory.reactDelay or 0) :: number) then
 					return 0 -- not seen it yet
 				end
 				return 0.7
@@ -481,10 +493,16 @@ function Bot.actions(info: Info, ctl: Controller, humanoid: Humanoid, root: Base
 				local perr = math.rad(bot.skill.aimPitch)
 				bot.memory.swingSide = side
 				bot.memory.swingStart = now
-				bot.memory.strikeYaw = side * STRIKE_YAW + bot.rng:NextNumber(-err, err)
-				bot.memory.strikePitch = STRIKE_PITCH + bot.rng:NextNumber(-perr, perr)
 				ctl.slew = AIM_SLEW * bot.skill.speed
-				ctl.yaw, ctl.pitch = -side * WINDUP_YAW, WINDUP_PITCH
+				if bot.rng:NextNumber() < CHOP_CHANCE then
+					bot.memory.strikeYaw = CHOP_YAW + bot.rng:NextNumber(-err, err)
+					bot.memory.strikePitch = CHOP_LOW + bot.rng:NextNumber(-perr, perr)
+					ctl.yaw, ctl.pitch = CHOP_YAW, CHOP_HIGH
+				else
+					bot.memory.strikeYaw = side * STRIKE_YAW + bot.rng:NextNumber(-err, err)
+					bot.memory.strikePitch = STRIKE_PITCH + bot.rng:NextNumber(-perr, perr)
+					ctl.yaw, ctl.pitch = -side * WINDUP_YAW, WINDUP_PITCH
+				end
 			end,
 			run = function(bot: BotT, _dt: number, now: number)
 				local t = now - (bot.memory.swingStart :: number)

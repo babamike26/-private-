@@ -186,7 +186,7 @@ function Ragdoll.Setup(character: Model): boolean
 
 	-- Collision groups (see Weapons.SetupCollisionGroups)
 	for _, d in ipairs(character:GetDescendants()) do
-		if d:IsA("BasePart") and not d:FindFirstAncestor("PD_Weapon") then
+		if d:IsA("BasePart") and not d:FindFirstAncestor("PD_Weapon") and not d:FindFirstAncestor("PD_Shield") then
 			s.groups[d] = d.CollisionGroup
 			s.collide[d] = d.CanCollide
 			d.CollisionGroup = (d == root) and "PD_Root" or "PD_Body"
@@ -395,6 +395,7 @@ function Ragdoll.Teardown(character: Model)
 			and not d:IsA("Model")
 			and d.Parent
 			and not d:FindFirstAncestor("PD_Weapon")
+			and not d:FindFirstAncestor("PD_Shield")
 		then
 			if
 				d:IsA("Attachment")

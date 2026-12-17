@@ -19,6 +19,7 @@
 -- Looks: each Edge has a Trail ("PD_Trail", off by default). Every client switches trails on while a weapon
 -- is moving fast and plays the swing sound (see GladiatorDuelsClient).
 
+local Debris = game:GetService("Debris")
 local PhysicsService = game:GetService("PhysicsService")
 
 local Weapons = {}
@@ -31,6 +32,7 @@ export type Def = {
 	Reach: number, -- grip to tip, studs (used to validate hits)
 	DamageType: string, -- "Sharp" (cuts: wears joints down fast), "Blunt" (heavy knockback, can break a joint in one hit) "Pierce" (weak cuts, strong thrusts), "Lash" (the whip: stings) or "Slap" (little damage, big knockback)
 	OffGrip: number?, -- studs between the hands on the shaft (default OFF_GRIP); pole weapons hold wider
+	Shield: boolean?, -- one-handed: the left hand carries a shield instead of holding the hilt
 }
 
 export type Rig = {
@@ -40,14 +42,31 @@ export type Rig = {
 	Edge: BasePart,
 	Probe: BasePart, -- unseen copy of the Edge, a little bigger: what it overlaps counts as touched by the edge
 	Grip: Attachment,
-	OffHand: AlignPosition?, -- pulls the left hand to the hilt (nil if the rig has no left hand)
+	OffHand: AlignPosition?, -- pulls the left hand to the hilt (nil if the rig has no left hand, or a shield)
+	Shield: Model?, -- the shield on the left hand (Def.Shield)
+	ShieldWeld: Weld?,
 	Weld: Weld,
 	AlignPos: AlignPosition,
 	AlignRot: AlignOrientation,
 }
 
 -- Matched loadouts: both fighters in a duel get the same one.
+-- Since 2026-12-16 (J-Rose: "keep it simple for the kids and teens"): every duel is gladius and shield.
 Weapons.Pool = {
+	{
+		Id = "GladiusShield",
+		Name = "Gladius and shield",
+		Weight = 0.9,
+		Mass = 2.5,
+		Reach = 3.4,
+		DamageType = "Sharp",
+		Shield = true,
+	},
+} :: { Def }
+
+-- Hidden: built and equippable, but not picked at random since 2026-12-16. The test attribute DuelsWeapon
+-- (a weapon Id) still gives one.
+Weapons.Hidden = {
 	{ Id = "Longsword", Name = "Longsword", Weight = 1.0, Mass = 4, Reach = 4.8, DamageType = "Sharp" },
 	{ Id = "Mace", Name = "War mace", Weight = 1.35, Mass = 5, Reach = 4.5, DamageType = "Blunt" },
 	-- Pole weapons: long reach, strong thrusts, weak cuts. Held with the hands wide apart.
@@ -323,7 +342,7 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame, BasePa
 		off.Part1 = handle
 		off.Parent = edge
 		addTrail(edge, Vector3.new(0, -0.5, 0), Vector3.new(0, 0.5, 0))
-	elseif def.Id == "Gladius" then
+	elseif def.Id == "Gladius" or def.Id == "GladiusShield" then
 		handle =
 			makePart(model, "Handle", Vector3.new(0.28, 1.3, 0.28), CFrame.new(0, -0.3, 0), WOOD, Enum.Material.Wood)
 		makePart(model, "Guard", Vector3.new(0.8, 0.25, 0.45), CFrame.new(0, 0.45, 0), BRONZE, Enum.Material.Metal)
@@ -539,6 +558,60 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame, BasePa
 	return model, handle, edge, grip, probe
 end
 
+-- The shield: a red legionary's board with a bronze rim and boss, held by a grip behind the boss. Built with the
+-- grip at the origin; the board's face points along -Y (out of the fist), its height along Z, its width along X.
+-- Every part is a guard (a blade that touches it is blocked) and marked PD_Shield (blocks are counted).
+local SHIELD_SIZE = Vector3.new(2.3, 0.22, 3.0)
+local SHIELD_RED = Color3.fromRGB(150, 30, 30)
+local function buildShield(): (Model, BasePart)
+	local model = Instance.new("Model")
+	model.Name = "PD_Shield"
+	local board = makePart(model, "Board", SHIELD_SIZE, CFrame.new(0, -0.45, 0), SHIELD_RED, Enum.Material.Wood)
+	local rimT = 0.16
+	for _, z in ipairs({ -1, 1 }) do
+		makePart(
+			model,
+			"Rim",
+			Vector3.new(SHIELD_SIZE.X + rimT, 0.26, rimT),
+			CFrame.new(0, -0.45, z * SHIELD_SIZE.Z / 2),
+			BRONZE,
+			Enum.Material.Metal
+		)
+	end
+	for _, x in ipairs({ -1, 1 }) do
+		makePart(
+			model,
+			"Rim",
+			Vector3.new(rimT, 0.26, SHIELD_SIZE.Z),
+			CFrame.new(x * SHIELD_SIZE.X / 2, -0.45, 0),
+			BRONZE,
+			Enum.Material.Metal
+		)
+	end
+	makePart(
+		model,
+		"Boss",
+		Vector3.new(0.7, 0.7, 0.7),
+		CFrame.new(0, -0.6, 0),
+		BRONZE,
+		Enum.Material.Metal,
+		Enum.PartType.Ball
+	)
+	for _, p in ipairs(model:GetChildren()) do
+		if p:IsA("BasePart") then
+			p:SetAttribute("PD_Guard", true)
+			p:SetAttribute("PD_Shield", true)
+		end
+	end
+	model.PrimaryPart = board
+	for _, p in ipairs(model:GetChildren()) do
+		if p:IsA("BasePart") and p ~= board then
+			weldTo(board, p, board.CFrame:Inverse() * p.CFrame, CFrame.identity, "PD_PartWeld")
+		end
+	end
+	return model, board
+end
+
 local function findPart(character: Model, names: { string }): BasePart?
 	for _, n in ipairs(names) do
 		local p = character:FindFirstChild(n)
@@ -564,6 +637,19 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	local handGrip = (isR15 and CFrame.new(0, -0.15, 0) or CFrame.new(0, -1, 0))
 		* CFrame.Angles(math.pi + GRIP_TILT, 0, 0)
 	model:PivotTo(rightHand.CFrame * handGrip * grip:Inverse())
+	-- Shield on the left hand, put on before the no-collision pass below so the own blade never hits it.
+	local leftHand = findPart(character, { "LeftHand", "Left Arm" })
+	local shield: Model? = nil
+	local shieldWeld: Weld? = nil
+	if def.Shield and leftHand then
+		local s, board = buildShield()
+		local handHold = if leftHand.Name == "LeftHand" then CFrame.new(0, -0.15, 0) else CFrame.new(0, -1, 0)
+		s:PivotTo(leftHand.CFrame * handHold)
+		s.Parent = character
+		shieldWeld = weldTo(leftHand, board, handHold * CFrame.new(0, -0.45, 0), CFrame.identity, "PD_ShieldWeld")
+		shield = s
+		character:SetAttribute("PD_Shield", true)
+	end
 	-- The blade and hilt collide with bodies, but never with their owner's.
 	for _, d in ipairs(character:GetDescendants()) do
 		if d:IsA("BasePart") then
@@ -623,8 +709,7 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	offGrip.CFrame = grip * CFrame.new(0, -(def.OffGrip or OFF_GRIP), 0)
 	offGrip.Parent = handle
 	local offHand: AlignPosition? = nil
-	local leftHand = findPart(character, { "LeftHand", "Left Arm" })
-	if leftHand then
+	if leftHand and not def.Shield then
 		local palm = Instance.new("Attachment")
 		palm.Name = "PD_OffHand"
 		palm.Position = if leftHand.Name == "LeftHand" then Vector3.new(0, -0.15, 0) else Vector3.new(0, -1, 0)
@@ -645,6 +730,8 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	character:SetAttribute("PD_WeaponId", def.Id)
 	return {
 		OffHand = offHand,
+		Shield = shield,
+		ShieldWeld = shieldWeld,
 		Def = def,
 		Model = model,
 		Handle = handle,
@@ -692,7 +779,61 @@ function Weapons.Regrip(rig: Rig)
 	rig.AlignRot.Enabled = true
 end
 
+-- Knocks the shield off the hand (lowered: the fighter cannot block) until RegripShield.
+function Weapons.DropShield(rig: Rig)
+	if rig.ShieldWeld then
+		rig.ShieldWeld.Enabled = false
+	end
+	local character = rig.Model.Parent
+	if character then
+		character:SetAttribute("PD_Shield", false)
+	end
+end
+
+function Weapons.RegripShield(rig: Rig)
+	local w, shield = rig.ShieldWeld, rig.Shield
+	if not w or not shield or not shield.Parent then
+		return
+	end
+	if w.Part0 then
+		shield:PivotTo(w.Part0.CFrame * w.C0 * w.C1:Inverse())
+	end
+	w.Enabled = true
+	local character = rig.Model.Parent
+	if character then
+		character:SetAttribute("PD_Shield", true)
+	end
+end
+
+-- The shield breaks: its pieces fall off and are cleared a few seconds later. The fighter fights on with the
+-- sword only.
+function Weapons.BreakShield(rig: Rig)
+	local shield = rig.Shield
+	Weapons.DropShield(rig)
+	rig.Shield = nil
+	rig.ShieldWeld = nil
+	if shield then
+		for _, d in ipairs(shield:GetDescendants()) do
+			if d:IsA("Weld") then
+				d:Destroy()
+			elseif d:IsA("BasePart") then
+				d:SetAttribute("PD_Guard", nil)
+				d:SetAttribute("PD_Shield", nil)
+				d.CanQuery = false
+			end
+		end
+		shield.Parent = workspace
+		Debris:AddItem(shield, 4)
+	end
+end
+
 function Weapons.Unequip(character: Model?, rig: Rig?)
+	if rig and rig.Shield then
+		rig.Shield:Destroy()
+	end
+	if character then
+		character:SetAttribute("PD_Shield", nil)
+	end
 	if rig then
 		if rig.OffHand and rig.OffHand.Attachment0 then
 			rig.OffHand.Attachment0:Destroy()

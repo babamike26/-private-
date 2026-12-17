@@ -106,7 +106,23 @@ local MAX_HIT = 60
 local HIT_COOLDOWN = 0.45 -- seconds between two hits by the same fighter
 local SPEED_WINDOW = 0.1 -- seconds of edge positions used to measure its speed
 local REACH_MARGIN = 5 -- the edge must be within Reach + this of its owner's root
-local ZONE_MULT: { [string]: number } = { Head = 1.6, Torso = 1.0, LeftArm = 0.5, RightArm = 0.5, Leg = 0.5 }
+-- Body zones (J-Rose, Dec 16: more hitboxes): one per R15 body part, each with its own damage multiplier.
+-- Arm and leg zones carry no side in this table: "LeftLowerArm" uses LowerArm.
+local ZONE_MULT: { [string]: number } = {
+	Head = 1.6,
+	UpperTorso = 1.0,
+	LowerTorso = 0.9,
+	UpperArm = 0.6,
+	LowerArm = 0.5,
+	Hand = 0.4,
+	UpperLeg = 0.6,
+	LowerLeg = 0.5,
+	Foot = 0.35,
+}
+local HAND_DROP_DAMAGE = 8 -- a hand hit this hard knocks the weapon (right) or shield (left) out of it
+local SHIELD_HITS = 8 -- blocked blows before the shield breaks
+local SHIELD_PUSH = 7 -- shove speed (studs/s) on the defender for each blocked blow
+local SHIELD_BACK_TIME = 2.5 -- seconds before a knocked-off shield is back on the arm
 -- Thrust (stab): the edge moving along the blade, tip first. A thrust is slower than a swing, so it has its own
 -- damage: THRUST_BASE + (speed - THRUST_MIN_SPEED) x DAMAGE_PER_SPEED, times weapon weight and the damage type's
 -- Thrust multiplier. Its own cooldown stops a client from poking back and forth for cheap hits.
@@ -208,6 +224,8 @@ type Fighter = {
 	KnockUntil: number,
 	SlowUntil: number,
 	WeaponBackAt: number,
+	ShieldBackAt: number, -- > 0: the shield was knocked off the hand and comes back at this time
+	ShieldHits: number, -- blows the shield has blocked (it breaks at SHIELD_HITS)
 	JointHp: { [string]: number }, -- limb joint health (LIMB_JOINTS)
 	JointStage: { [string]: number }, -- 0 healthy, 1 hurt, 2 broken
 	KO: boolean,
@@ -350,6 +368,8 @@ local function newFighter(player: Player?, name: string, character: Model, root:
 		KnockUntil = 0,
 		SlowUntil = 0,
 		WeaponBackAt = 0,
+		ShieldBackAt = 0,
+		ShieldHits = 0,
 		JointHp = jointHp,
 		JointStage = {},
 		KO = false,
@@ -400,6 +420,7 @@ local PLAYER_ATTRIBUTES = {
 	"PD_FightAt",
 	"PD_Result",
 	"PD_Disarmed",
+	"PD_ShieldLeft",
 }
 
 local function clearAttributes(player: Player)
@@ -482,16 +503,34 @@ local function zoneOf(part: BasePart): string?
 		return "Guard"
 	end
 	local n = part.Name
-	if n == "Head" then
-		return "Head"
-	elseif n == "UpperTorso" or n == "LowerTorso" or n == "Torso" then
-		return "Torso"
-	elseif string.find(n, "Arm") or string.find(n, "Hand") then
-		return string.find(n, "Left") and "LeftArm" or "RightArm"
-	elseif string.find(n, "Leg") or string.find(n, "Foot") then
-		return "Leg"
+	if n == "Head" or n == "UpperTorso" or n == "LowerTorso" then
+		return n
+	elseif n == "Torso" then -- R6
+		return "UpperTorso"
 	end
-	return nil -- root, accessories
+	local side = if string.sub(n, 1, 4) == "Left" then "Left" elseif string.sub(n, 1, 5) == "Right" then "Right" else nil
+	if not side then
+		return nil -- root, accessories
+	end
+	local rest = string.sub(n, #side + 1)
+	if ZONE_MULT[rest] then
+		return n
+	elseif rest == " Arm" then -- R6
+		return side .. "UpperArm"
+	elseif rest == " Leg" then
+		return side .. "UpperLeg"
+	end
+	return nil
+end
+
+-- Damage multiplier of a zone ("LeftLowerArm" -> LowerArm).
+local function zoneMult(zone: string): number
+	local part = string.match(zone, "^Left(%u.*)$") or string.match(zone, "^Right(%u.*)$") or zone
+	return ZONE_MULT[part] or 0
+end
+
+local function isLegZone(zone: string): boolean
+	return string.find(zone, "Leg") ~= nil or string.find(zone, "Foot") ~= nil
 end
 
 -- The limb joint nearest a body part (R15 and R6), or nil for the head, torso and anything else.
@@ -565,6 +604,10 @@ local function sever(victim: Fighter, key: string)
 	local rig = victim.Rig
 	if rig and side == "Left" and (joint == "Shoulder" or joint == "Elbow" or joint == "Wrist") then
 		Weapons.ReleaseOffHand(rig) -- the cut arm no longer holds the hilt
+		if rig.Shield then
+			Weapons.DropShield(rig) -- nor the shield, for the rest of the duel
+			victim.ShieldBackAt = math.huge
+		end
 	end
 	if rig and isWeaponArm(key) then
 		Weapons.Drop(rig)
@@ -696,7 +739,7 @@ local function applyHit(
 		raw = math.max(raw, (THRUST_BASE + push * DAMAGE_PER_SPEED) * rig.Def.Weight * kind.Thrust)
 	end
 	local base = math.min(raw, MAX_HIT) -- before body zones
-	local damage = math.floor(math.min(raw * (ZONE_MULT[zone] or 0), MAX_HIT) + 0.5)
+	local damage = math.floor(math.min(raw * zoneMult(zone), MAX_HIT) + 0.5)
 	if damage < 1 then
 		return
 	end
@@ -730,10 +773,15 @@ local function applyHit(
 	local vrig = victim.Rig
 	-- Disarm: only when this hit broke a joint of the weapon arm. (Until 2026-12-14 any weapon-arm hit of
 	-- DISARM_DAMAGE or more did it; with both hands on the hilt in front of the body that was most hits.)
-	if brokeWeaponArm and vrig and victim.WeaponBackAt == 0 then
+	-- A hard hand hit (Dec 16) knocks the weapon (right hand) or the shield (left hand) out of it.
+	local handHit = damage >= HAND_DROP_DAMAGE
+	if vrig and victim.WeaponBackAt == 0 and (brokeWeaponArm or (handHit and zone == "RightHand")) then
 		Weapons.Drop(vrig)
 		victim.WeaponBackAt = now + DISARM_TIME
-	elseif zone == "Leg" then
+	elseif vrig and vrig.Shield and victim.ShieldBackAt == 0 and handHit and zone == "LeftHand" then
+		Weapons.DropShield(vrig)
+		victim.ShieldBackAt = now + SHIELD_BACK_TIME
+	elseif isLegZone(zone) then
 		victim.SlowUntil = now + SLOW_TIME
 	end
 	if damage >= KNOCKDOWN_DAMAGE then
@@ -764,7 +812,8 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 	if now < attacker.NextHit or attacker.KO or now < attacker.KnockUntil or attacker.WeaponBackAt > 0 then
 		return
 	end
-	local thrust = now >= attacker.NextThrust and isThrust(rig, speed, velocity)
+	-- No thrusts with gladius and shield (Dec 16: the Thrust move was removed; only the four slashes).
+	local thrust = not rig.Def.Shield and now >= attacker.NextThrust and isThrust(rig, speed, velocity)
 	if speed < MIN_SPEED and not thrust then
 		return
 	end
@@ -788,9 +837,9 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 	for _, part in ipairs(touched) do
 		local zone = if part:GetAttribute("PD_Severed") then nil else zoneOf(part)
 		if zone == "Guard" then
-			best = "Guard"
+			best = if part:GetAttribute("PD_Shield") then "Shield" else "Guard"
 			break
-		elseif zone and (not best or (ZONE_MULT[zone] or 0) > (ZONE_MULT[best] or 0)) then
+		elseif zone and (not best or zoneMult(zone) > zoneMult(best)) then
 			best = zone
 			bestPart = part
 		end
@@ -799,7 +848,31 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 		return
 	end
 	local at = edgePoint(rig)
-	if best == "Guard" then
+	if best == "Shield" then
+		-- Blocked by the shield (Dec 16): no damage, a small push back. It breaks after SHIELD_HITS blocks.
+		attacker.NextHit = now + HIT_COOLDOWN
+		playSound(at, CLANG_SOUND, 0.9, fx)
+		local away = victim.Root.Position - attacker.Root.Position
+		away = Vector3.new(away.X, 0, away.Z)
+		if away.Magnitude > 0.1 then
+			shove(victim, away.Unit * SHIELD_PUSH, remote)
+		end
+		victim.ShieldHits += 1
+		local vrig = victim.Rig
+		local broke = victim.ShieldHits >= SHIELD_HITS and vrig ~= nil and vrig.Shield ~= nil
+		if broke and vrig then
+			Weapons.BreakShield(vrig)
+		end
+		for _, f in ipairs({ attacker, victim }) do
+			if f.Player and broke then
+				remote:FireClient(f.Player, "Injury", at, "Shield broken!", f == victim)
+			end
+		end
+		if victim.Player then
+			victim.Player:SetAttribute("PD_ShieldLeft", if broke then 0 else SHIELD_HITS - victim.ShieldHits)
+		end
+		return
+	elseif best == "Guard" then
 		attacker.NextHit = now + HIT_COOLDOWN
 		playSound(at, CLANG_SOUND, 0.8, fx)
 		if speed >= PARRY_HARD_SPEED then
@@ -859,6 +932,12 @@ local function updateFighter(f: Fighter, now: number, fighting: boolean)
 	if rig and f.WeaponBackAt > 0 and now >= f.WeaponBackAt then
 		f.WeaponBackAt = 0
 		Weapons.Regrip(rig)
+	end
+	if rig and f.ShieldBackAt > 0 and now >= f.ShieldBackAt then
+		f.ShieldBackAt = 0
+		if (f.JointStage.LeftWrist or 0) < 3 then
+			Weapons.RegripShield(rig)
+		end
 	end
 
 	local player = f.Player
@@ -1137,7 +1216,7 @@ local function runRound(
 		local def = Weapons.Pool[math.random(1, #Weapons.Pool)]
 		-- ServerStorage attribute DuelsWeapon (a weapon Id, e.g. "Flail") gives every duel that weapon: for testing.
 		local forced = game:GetService("ServerStorage"):GetAttribute("DuelsWeapon")
-		for _, list in ipairs({ Weapons.Pool, Weapons.Shelved }) do
+		for _, list in ipairs({ Weapons.Pool, Weapons.Hidden, Weapons.Shelved }) do
 			for _, d in ipairs(list) do
 				if d.Id == forced then
 					def = d
