@@ -369,9 +369,13 @@ def weather_np(img, x, y, seed=0, amount=1.0):
     return np.clip(img, 0, 1)
 
 
-def finish_textured(groups, out_dir, tex_size=512, tri_limit=20000, decimate=None):
+def finish_textured(groups, out_dir, tex_size=512, tri_limit=20000, decimate=None, plain=None):
     """Join each group into ONE mesh, smart-UV it, bake its paint to <group>_color.png, export <group>.fbx
-    with that texture, and write manifest.json (MeshPart centre offset from the group origin, Roblox space)."""
+    with that texture, and write manifest.json (MeshPart centre offset from the group origin, Roblox space).
+    tex_size: one number, or {group name: size} (512 for names not listed).
+    plain: {group name: {"color": [r, g, b], "material": "Neon"}} for groups with no texture (the game sets
+    MeshPart.Color and Material, for example glowing eyes)."""
+    plain = plain or {}
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 8
@@ -397,37 +401,39 @@ def finish_textured(groups, out_dir, tex_size=512, tri_limit=20000, decimate=Non
             bpy.ops.object.modifier_apply(modifier=mod.name)
         bpy.context.scene.cursor.location = R(*g.origin)
         bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
-        bpy.ops.object.mode_set(mode="EDIT")
-        bpy.ops.mesh.select_all(action="SELECT")
-        bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.006)
-        bpy.ops.object.mode_set(mode="OBJECT")
-        png = os.path.join(out_dir, g.name + "_color.png")
-        img = bpy.data.images.new(g.name + "_color", tex_size, tex_size)
-        for m in j.data.materials:
-            nt = m.node_tree
-            # the diffuse colour pass scales by (1 - metallic): bake metals as plain colour
-            if "Principled BSDF" in nt.nodes:
-                nt.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.0
-            t = nt.nodes.new("ShaderNodeTexImage")
+        if g.name not in plain:
+            bpy.ops.object.mode_set(mode="EDIT")
+            bpy.ops.mesh.select_all(action="SELECT")
+            bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.006)
+            bpy.ops.object.mode_set(mode="OBJECT")
+            png = os.path.join(out_dir, g.name + "_color.png")
+            ts = tex_size.get(g.name, 512) if isinstance(tex_size, dict) else tex_size
+            img = bpy.data.images.new(g.name + "_color", ts, ts)
+            for m in j.data.materials:
+                nt = m.node_tree
+                # the diffuse colour pass scales by (1 - metallic): bake metals as plain colour
+                if "Principled BSDF" in nt.nodes:
+                    nt.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.0
+                t = nt.nodes.new("ShaderNodeTexImage")
+                t.image = img
+                nt.nodes.active = t
+            scene.cycles.bake_type = "DIFFUSE"
+            scene.render.bake.use_pass_direct = False
+            scene.render.bake.use_pass_indirect = False
+            scene.render.bake.use_pass_color = True
+            scene.render.bake.margin = 4
+            bpy.ops.object.bake(type="DIFFUSE")
+            img.filepath_raw = png
+            img.file_format = "PNG"
+            img.save()
+            # one material with the baked image, so Roblox gets one MeshPart with one texture
+            bm_ = bpy.data.materials.new(g.name + "_Baked")
+            bm_.use_nodes = True
+            t = bm_.node_tree.nodes.new("ShaderNodeTexImage")
             t.image = img
-            nt.nodes.active = t
-        scene.cycles.bake_type = "DIFFUSE"
-        scene.render.bake.use_pass_direct = False
-        scene.render.bake.use_pass_indirect = False
-        scene.render.bake.use_pass_color = True
-        scene.render.bake.margin = 4
-        bpy.ops.object.bake(type="DIFFUSE")
-        img.filepath_raw = png
-        img.file_format = "PNG"
-        img.save()
-        # one material with the baked image, so Roblox gets one MeshPart with one texture
-        bm_ = bpy.data.materials.new(g.name + "_Baked")
-        bm_.use_nodes = True
-        t = bm_.node_tree.nodes.new("ShaderNodeTexImage")
-        t.image = img
-        bm_.node_tree.links.new(t.outputs["Color"], bm_.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
-        j.data.materials.clear()
-        j.data.materials.append(bm_)
+            bm_.node_tree.links.new(t.outputs["Color"], bm_.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+            j.data.materials.clear()
+            j.data.materials.append(bm_)
         tris = sum(len(p.vertices) - 2 for p in j.data.polygons)
         assert tris <= tri_limit, f"{j.name}: {tris} triangles"
         ws = [j.matrix_world @ v.co for v in j.data.vertices]
@@ -452,7 +458,7 @@ def finish_textured(groups, out_dir, tex_size=512, tri_limit=20000, decimate=Non
         manifest["groups"][g.name] = {
             "origin": list(g.origin),
             "triangles": tris,
-            "texture": os.path.basename(png),
+            **(plain[g.name] if g.name in plain else {"texture": g.name + "_color.png"}),
             "center": [round(mid.x, 4), round(mid.z, 4), round(-mid.y, 4)],
             "size": [round(size.x, 4), round(size.z, 4), round(size.y, 4)],
         }

@@ -12,7 +12,7 @@ import bpy, bmesh, math, os, sys, random, json
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 import rbxkit as K
-from mathutils import Vector, noise
+from mathutils import Vector
 
 OUT = os.path.join(os.environ.get("NAVAL_OUT", os.path.join(os.path.expanduser("~"), "Documents", "roblox-assets", "naval")), "ship")
 K.reset()

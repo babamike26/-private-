@@ -7,7 +7,6 @@ import bpy, math, os, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 import rbxkit as K
-from mathutils import Vector
 
 OUT = os.path.join(os.environ.get("NAVAL_OUT", os.path.join(os.path.expanduser("~"), "Documents", "roblox-assets", "naval")), "cannon")
 K.reset()
@@ -114,8 +113,6 @@ total = sum(g["triangles"] for g in m["groups"].values())
 print("CANNON_TOTAL_TRIS", total)
 
 # ---------------------------------------------------------------- preview: the assembled gun, slightly elevated barrel
-from mathutils import Matrix
-
 b = bpy.data.objects["CannonBarrel"]
 b.rotation_euler = (math.radians(6), 0, 0)
 for name in ("Cannonball",):

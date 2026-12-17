@@ -5,7 +5,7 @@
 # "walkable" in the manifest are big enough for players to stand on (CanCollide on, light density).
 # Origins are the centre of each piece; the long axis is Roblox X.
 # Output: $NAVAL_OUT (default ~/Documents/roblox-assets/naval), never inside the repo.
-import bpy, bmesh, math, os, sys, random, json
+import bpy, math, os, sys, random, json
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 import rbxkit as K
@@ -59,8 +59,6 @@ def jagged_plank(g, length, width, thick, center=(0, 0, 0), sw=WOOD, top_sw=None
     for i in (0, n):
         faces.append((T[0][i], T[1][i], Bm[1][i], Bm[0][i]))
     o = g.mesh(verts, faces, sw, name="Plank")
-    from mathutils import Matrix
-
     if any(rot):
         o.data.transform(K.rmat(rot))
     o.location += K.R(cx, cy, cz)

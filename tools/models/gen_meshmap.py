@@ -1,5 +1,6 @@
 # Writes src/minigames/NavalBattle/NavalMeshMap.luau from the Blender manifests (roblox-assets/naval/...).
 #   python tools/models/gen_meshmap.py <path to roblox-assets/naval>
+# Then format it: stylua src/minigames/NavalBattle/NavalMeshMap.luau (main holds the formatted file).
 import json, os, sys
 
 src = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.expanduser("~"), "Documents", "roblox-assets", "naval")
@@ -25,5 +26,5 @@ for n, g in debris["groups"].items():
     out.append('\t\t%s = { kind = "%s", walkable = %s },' % (n, g["kind"], "true" if g["walkable"] else "false"))
 out.append("\t},")
 out.append("}")
-open(os.path.join(os.path.dirname(__file__), "..", "..", "src", "minigames", "NavalBattle", "NavalMeshMap.luau"), "w", encoding="utf-8").write("\n".join(out) + "\n")
+open(os.path.join(os.path.dirname(__file__), "..", "..", "src", "minigames", "NavalBattle", "NavalMeshMap.luau"), "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")
 print("hull panels", len(hull["panels"]), "debris", len(debris["groups"]))
