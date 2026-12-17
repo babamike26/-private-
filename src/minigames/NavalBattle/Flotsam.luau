@@ -145,7 +145,16 @@ local function step(dt: number)
 			0,
 			item.tilt.Z + math.cos(now * 1.1 + item.phase) * 0.06
 		)
+		local before = cf.Position
 		setPivot(item.inst, CFrame.new(p.X, y, p.Z) * CFrame.Angles(0, item.yaw, 0) * rock * item.base)
+		if item.walkable and dt > 0 then
+			-- An anchored part that is moved by PivotTo does not carry a player who stands on it. A velocity on an
+			-- anchored part does (conveyor rule), so the piece gets the velocity of its own drift.
+			local vel = (pivotOf(item.inst).Position - before) / dt
+			eachPart(item.inst, function(part: BasePart)
+				part.AssemblyLinearVelocity = vel
+			end)
+		end
 		i += 1
 	end
 	if #items == 0 and conn then
