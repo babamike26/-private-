@@ -1003,67 +1003,154 @@ local function banner(parent: Instance, cf: CFrame, w: number, h: number)
 	return cloth
 end
 
--- a classical temple front: steps, a row of columns, the entablature, a pediment and a roof, with the cella
--- behind. `cf` is the middle of its front edge at floor level, facing out (LookVector = outwards).
-local function temple(parent: Instance, cf: CFrame, width: number, depth: number, height: number, columns: number, gilded: boolean?)
-	local model = Instance.new("Model")
-	model.Name = "Temple"
-	model.Parent = parent
-	local function at(x: number, y: number, z: number): CFrame
-		-- x across, y up, z inwards (behind the front)
-		return cf * CFrame.new(x, y, z)
-	end
-	-- stylobate: three steps (the lowest runs down a little, so the temple never floats over a sloping road)
-	for s = 0, 2 do
-		part(model, "Step", Vector3.new(width + 3 - s * 1.5, 1 + (if s == 0 then 3 else 0), depth + 2 - s * 1.5), at(0, 0.5 + s - (if s == 0 then 1.5 else 0), depth / 2 + s * 0.4), if s % 2 == 0 then MARBLE_DARK else MARBLE, Enum.Material.Marble)
-	end
-	local floorY = 3
-	local colH = math.max(6, height - 7)
-	local colR = math.clamp(width / (columns * 4.2), 0.7, 1.4)
-	-- front columns, and a few down each side
-	for c = 0, columns - 1 do
-		local x = -width / 2 + 1.5 + c * (width - 3) / math.max(1, columns - 1)
-		column(model, at(x, floorY, 1.2).Position, colH, colR, false, gilded)
-	end
-	for _, side in ipairs({ -1, 1 }) do
-		for s = 1, math.max(1, math.floor(depth / 5)) do
-			column(model, at(side * (width / 2 - 1.5), floorY, 1.2 + s * 4.2).Position, colH, colR, false, gilded)
-		end
-	end
-	-- the cella (the shrine inside), set back behind the columns and narrower than the porch, so the side columns
-	-- stand free beside its walls instead of passing through them
-	local cellaW = math.max(6, width - 3 - colR * 4 - 1)
-	part(model, "Cella", Vector3.new(cellaW, colH, math.max(2, depth - 6)), at(0, floorY + colH / 2, depth / 2 + 2.5), MARBLE_SHADE, Enum.Material.Marble)
-	local cellaFront = depth / 2 + 2.5 - math.max(2, depth - 6) / 2
-	part(model, "Door", Vector3.new(3, colH * 0.6, 0.3), at(0, floorY + colH * 0.3, cellaFront - 0.1), Color3.fromRGB(110, 74, 40), Enum.Material.Wood)
-	for _, side in ipairs({ -1, 1 }) do
-		banner(model, at(side * 3.4, floorY + colH * 0.55, cellaFront - 0.2), 2, colH * 0.5)
-	end
-	-- entablature, with a gold frieze
-	local top = floorY + colH
-	part(model, "Architrave", Vector3.new(width + 1, 1.4, depth + 1), at(0, top + 0.7, depth / 2 + 0.6), MARBLE, Enum.Material.Marble)
-	part(model, "Frieze", Vector3.new(width + 1.1, 0.5, 0.3), at(0, top + 1.1, 0.05), GOLD, Enum.Material.Metal)
-	part(model, "Cornice", Vector3.new(width + 2, 0.6, depth + 2), at(0, top + 1.7, depth / 2 + 0.6), MARBLE_DARK, Enum.Material.Marble)
-	-- the pediment (two wedges make the triangle) and the roof
-	local pedH = math.min(5, width * 0.18)
-	local roofY = top + 2
+-- ===== the buildings on the cliffs =====
+-- Every building is drawn inside its own box and nothing of it reaches outside: `cf` is the middle of the box's
+-- front edge at floor level, x across, y up, z into the cliff (fromMatrix's third vector is +Z), and the box is
+-- `hw` either side of x = 0, `d` deep and `h` tall. The placer checks the box against the road and the other
+-- buildings and cuts the rock to the box's back, so a building can't clip into anything.
+
+-- a gable roof (two wedges) over the full width, from z0 to z1, its ridge `pedH` above `y`
+local function gableRoof(parent: Instance, cf: CFrame, hw: number, y: number, z0: number, z1: number, pedH: number, color: Color3)
 	for _, side in ipairs({ -1, 1 }) do
 		local wedge = Instance.new("WedgePart")
-		wedge.Name = "PedimentWedge"
+		wedge.Name = "Roof"
 		wedge.Anchored = true
 		wedge.CanCollide = false
 		wedge.CanTouch = false
 		wedge.CanQuery = false
-		wedge.Size = Vector3.new(depth + 1.6, pedH, width / 2 + 0.6)
-		wedge.CFrame = at(side * (width / 4 + 0.15), roofY + pedH / 2, depth / 2 + 0.6) * CFrame.Angles(0, side * -math.pi / 2, 0)
-		wedge.Color = ROOF
+		wedge.Size = Vector3.new(z1 - z0, pedH, hw)
+		wedge.CFrame = cf * CFrame.new(side * hw / 2, y + pedH / 2, (z0 + z1) / 2) * CFrame.Angles(0, side * -math.pi / 2, 0)
+		wedge.Color = color
 		wedge.Material = Enum.Material.Slate
-		wedge.Parent = model
+		wedge.Parent = parent
 	end
-	-- gold acroteria on the gable and the corners
-	part(model, "Acroterion", Vector3.new(1, 1.6, 1), at(0, roofY + pedH + 0.8, 0.2), GOLD, Enum.Material.Metal)
+end
+
+-- a Roman temple (prostyle): a podium with a step, a row of columns across the front only, the cella (shrine)
+-- behind them as wide as the podium, the entablature and a gable roof. No columns down the sides, so none can
+-- pass through the cella walls. Needs h of at least 17.
+local function cliffTemple(parent: Instance, cf: CFrame, hw: number, d: number, h: number, gilded: boolean)
+	local model = Instance.new("Model")
+	model.Name = "Temple"
+	model.Parent = parent
+	local function at(x: number, y: number, z: number): CFrame
+		return cf * CFrame.new(x, y, z)
+	end
+	local P = 1.4 -- podium height
+	local E = 1.8 -- architrave and cornice
+	local pedH = math.clamp(hw * 0.3, 3, 5.5)
+	local colH = h - P - E - pedH - 1.2
+	-- the step at the front and the podium behind it (the podium runs 1 stud into the rock below, so it never floats)
+	part(model, "Step", Vector3.new(hw * 2 - 4, 1.6, 1.2), at(0, -0.2, 0.6), MARBLE_DARK, Enum.Material.Marble)
+	part(model, "Podium", Vector3.new(hw * 2, P + 1, d - 1.2), at(0, (P - 1) / 2, 1.2 + (d - 1.2) / 2), MARBLE_DARK, Enum.Material.Marble)
+	-- the front columns
+	local n = if hw >= 14 then 6 else 4
+	local r = math.clamp(hw * 2 / (n * 5), 0.8, 1.3)
+	for c = 0, n - 1 do
+		local x = -(hw - 1.9) + c * (2 * (hw - 1.9)) / (n - 1)
+		column(model, at(x, P, 3).Position, colH, r, false, gilded)
+	end
+	-- the cella: from behind the porch to the back of the box, as wide as the podium
+	local cz0 = 3 + r * 1.4 + 1.6
+	part(model, "Cella", Vector3.new(hw * 2 - 1, colH, d - cz0 - 0.3), at(0, P + colH / 2, cz0 + (d - cz0 - 0.3) / 2), MARBLE_SHADE, Enum.Material.Marble)
+	part(model, "Door", Vector3.new(3.2, math.min(colH * 0.62, 8), 0.3), at(0, P + math.min(colH * 0.62, 8) / 2, cz0 - 0.1), WOOD, Enum.Material.Wood)
 	for _, side in ipairs({ -1, 1 }) do
-		part(model, "Acroterion", Vector3.new(0.8, 1.2, 0.8), at(side * (width / 2 + 0.4), roofY + 0.6, 0.2), GOLD, Enum.Material.Metal)
+		banner(model, at(side * 3.6, P + colH * 0.55, cz0 - 0.2), 2, math.min(colH * 0.45, 7))
+	end
+	-- entablature: architrave with a gold frieze, then the cornice
+	local top = P + colH
+	part(model, "Architrave", Vector3.new(hw * 2 - 0.4, 1.2, d - 1.4), at(0, top + 0.6, 1.2 + (d - 1.4) / 2), MARBLE, Enum.Material.Marble)
+	part(model, "Frieze", Vector3.new(hw * 2 - 0.3, 0.45, 0.2), at(0, top + 0.75, 1.1), GOLD, Enum.Material.Metal)
+	part(model, "Cornice", Vector3.new(hw * 2, 0.6, d - 0.8), at(0, top + 1.5, 0.8 + (d - 0.8) / 2), MARBLE, Enum.Material.Marble)
+	-- the gable roof and a gold acroterion on the front of the ridge
+	gableRoof(model, cf, hw, top + E, 0.8, d, pedH, ROOF)
+	part(model, "Acroterion", Vector3.new(1, 1.2, 1), at(0, top + E + pedH + 0.6, 1.3), GOLD, Enum.Material.Metal)
+	return model
+end
+
+-- a tholos: a round shrine with a ring of columns and a stepped bronze dome. Box: hw 9, d 16, h at least 15.
+local function cliffTholos(parent: Instance, cf: CFrame, h: number)
+	local model = Instance.new("Model")
+	model.Name = "Tholos"
+	model.Parent = parent
+	local function at(x: number, y: number, z: number): Vector3
+		return (cf * CFrame.new(x, y, z)).Position
+	end
+	local P = 1.4
+	local colH = h - P - 1.2 - 3.6 - 1
+	local cz = 8.5 -- the middle of the round building
+	part(model, "Step", Vector3.new(7, 1.6, 1.4), cf * CFrame.new(0, -0.2, 0.7), MARBLE_DARK, Enum.Material.Marble)
+	cylinder(model, "Podium", 7.4, P + 1, at(0, (P - 1) / 2, cz), MARBLE_DARK, Enum.Material.Marble)
+	cylinder(model, "Cella", 4, colH, at(0, P + colH / 2, cz), MARBLE_SHADE, Enum.Material.Marble)
+	part(model, "Door", Vector3.new(2.2, math.min(colH * 0.6, 6), 0.3), cf * CFrame.new(0, P + math.min(colH * 0.6, 6) / 2, cz - 4.05), WOOD, Enum.Material.Wood)
+	for k = 0, 9 do
+		local a = (k + 0.5) / 10 * 2 * math.pi
+		column(model, at(math.cos(a) * 6, P, cz + math.sin(a) * 6), colH, 0.55, false, k % 2 == 0)
+	end
+	local top = P + colH
+	cylinder(model, "Entablature", 6.9, 1.2, at(0, top + 0.6, cz), MARBLE, Enum.Material.Marble)
+	cylinder(model, "Frieze", 6.95, 0.4, at(0, top + 0.6, cz), GOLD, Enum.Material.Metal)
+	for k, rr in ipairs({ 6.2, 4.6, 2.8 }) do
+		cylinder(model, "Dome", rr, 1.2, at(0, top + 1.2 + (k - 0.5) * 1.2, cz), BRONZE, Enum.Material.Metal)
+	end
+	cylinder(model, "Finial", 0.4, 1, at(0, top + 1.2 + 3.6 + 0.5, cz), GOLD, Enum.Material.Metal)
+	return model
+end
+
+-- an exedra: a curved marble wall with a bench and three statues on pedestals, for low ledges.
+-- Box: hw 12, d 9, h at least 10.
+local function cliffExedra(parent: Instance, cf: CFrame, h: number)
+	local model = Instance.new("Model")
+	model.Name = "Exedra"
+	model.Parent = parent
+	local wallH = math.min(h - 0.8, 12)
+	part(model, "Floor", Vector3.new(24, 1.4, 9), cf * CFrame.new(0, -0.3, 4.5), MARBLE_DARK, Enum.Material.Marble)
+	-- the wall: seven straight pieces round a half circle (radius 8, centre 1 stud in from the front)
+	local segs = 7
+	for k = 0, segs - 1 do
+		local th = (k + 0.5) / segs * math.pi -- 0 = right end, pi = left end, pi/2 = the back
+		local x, z = math.cos(th) * 8, 1 + math.sin(th) * 7.2
+		local seg = 8 * math.pi / segs * 1.1
+		local wcf = cf * CFrame.new(x, 0.4 + wallH / 2, z) * CFrame.Angles(0, -th + math.pi / 2, 0)
+		part(model, "ExedraWall", Vector3.new(seg, wallH, 1), wcf, MARBLE, Enum.Material.Marble)
+		part(model, "ExedraCoping", Vector3.new(seg + 0.2, 0.4, 1.3), wcf * CFrame.new(0, wallH / 2 + 0.2, 0), GOLD, Enum.Material.Metal)
+		part(model, "Bench", Vector3.new(seg, 1, 1.2), cf * CFrame.new(math.cos(th) * 6.8, 0.9, 1 + math.sin(th) * 6.1) * CFrame.Angles(0, -th + math.pi / 2, 0), MARBLE_DARK, Enum.Material.Marble)
+	end
+	-- three statues standing in front of the wall
+	for _, x in ipairs({ -4.5, 0, 4.5 }) do
+		local z = 1 + math.sqrt(math.max(0, 64 - x * x)) * 0.9 - 3.4
+		local base = cf * CFrame.new(x, 0.4, z)
+		part(model, "Pedestal", Vector3.new(1.8, 1.6, 1.8), base * CFrame.new(0, 0.8, 0), MARBLE_DARK, Enum.Material.Marble)
+		part(model, "StatueRobe", Vector3.new(1.4, 3.2, 1), base * CFrame.new(0, 3.2, 0), MARBLE, Enum.Material.Marble)
+		part(model, "StatueHead", Vector3.new(0.9, 0.9, 0.9), base * CFrame.new(0, 5.25, 0), MARBLE, Enum.Material.Marble, Enum.PartType.Ball)
+	end
+	return model
+end
+
+-- a Roman theatre: a half-bowl of seats rising up and back into the cliff, facing out over the road, with a ring
+-- of statues on columns round its top. Box: hw 28, d 29, h at least 20.
+local function cliffTheatre(parent: Instance, cf: CFrame)
+	local model = Instance.new("Model")
+	model.Name = "Theatre"
+	model.Parent = parent
+	local center = cf * CFrame.new(0, 0, 1.5)
+	cylinder(model, "Orchestra", 3.5, 0.3, (center * CFrame.new(0, 0.15, 2)).Position, MARBLE, Enum.Material.Marble)
+	for tier = 1, 12 do
+		local rho = 3 + tier * 1.8
+		local segs = 12
+		for k = 0, segs - 1 do
+			local th = (k + 0.5) / segs * math.pi -- 0..pi, the bowl opens towards the road
+			local hh = tier * 1.1
+			local segLen = rho * math.pi / segs * 1.12
+			local seatCf = center * CFrame.new(math.cos(th) * rho, hh / 2, math.sin(th) * rho) * CFrame.Angles(0, -th + math.pi / 2, 0)
+			part(model, "Seat", Vector3.new(segLen, hh, 1.9), seatCf, if tier % 2 == 0 then MARBLE else MARBLE_DARK, Enum.Material.Marble)
+		end
+	end
+	for k = 0, 8 do
+		local th = k / 8 * math.pi
+		local rho = 3 + 12 * 1.8
+		local pos = (center * CFrame.new(math.cos(th) * rho, 0, math.sin(th) * rho)).Position
+		column(model, pos + Vector3.new(0, 13.2, 0), 6, 0.7, false, k % 2 == 0)
 	end
 	return model
 end
@@ -1078,17 +1165,6 @@ local function cypress(parent: Instance, base: Vector3, height: number)
 		local leaf = part(parent, "Pine", Vector3.new(r * 2 * f, height * 0.42, r * 2 * f), CFrame.new(base + Vector3.new(0, y, 0)), if k % 2 == 0 then PINE else PINE_LIGHT, Enum.Material.Grass, Enum.PartType.Ball)
 		leaf.CastShadow = true
 	end
-end
-
--- an Italian stone pine (umbrella pine): a tall bare trunk with a wide flat crown, the tree of Roman roads
-local function stonePine(parent: Instance, base: Vector3, height: number)
-	local trunkH = height * 0.72
-	cylinder(parent, "PineTrunk", height * 0.035 + 0.25, trunkH, base + Vector3.new(0, trunkH / 2, 0), Color3.fromRGB(96, 70, 52), Enum.Material.Wood)
-	local crownW = height * 0.62
-	local top = base + Vector3.new(0, trunkH, 0)
-	-- flat discs: a cylinder's axis is X, so turn it upright
-	part(parent, "PineCrown", Vector3.new(height * 0.16, crownW, crownW), CFrame.new(top + Vector3.new(0, height * 0.04, 0)) * CFrame.Angles(0, 0, math.pi / 2), PINE, Enum.Material.Grass, Enum.PartType.Cylinder)
-	part(parent, "PineCrownTop", Vector3.new(height * 0.12, crownW * 0.7, crownW * 0.7), CFrame.new(top + Vector3.new(0, height * 0.12, 0)) * CFrame.Angles(0, 0, math.pi / 2), PINE_LIGHT, Enum.Material.Grass, Enum.PartType.Cylinder)
 end
 
 -- a round Roman arch of stone blocks; `cf` is the middle of the opening at its foot (RightVector across the
@@ -1254,9 +1330,10 @@ type Mountain = {
 	spots: { Vector3 },
 	hubTop: Vector3?, -- where the chain hub sits on top of the tower when the mountain has risen
 }
-type Notch = { angle: number, half: number, y0: number, y1: number, inner: number }
+-- a building's box: `cf` its middle (upright, z into the cliff), `half` its half size, `front` the middle of
+-- its front edge at floor level, `sag` how far its front is set back from the rail at the middle
+type Box = { cf: CFrame, half: Vector3, kind: string, front: CFrame, h: number, sag: number, index: number }
 type Loop = { index: number, y: number, r: number, w: number, kind: string }
-type Site = { angle: number, lower: Loop, gap: number, kind: string, halfW: number, depth: number }
 
 -- the road loops that pass a given angle around the mountain, top first
 local function loopsAt(path: Path, angle: number): { Loop }
@@ -1303,12 +1380,6 @@ local function exitGeometry(path: Path): Exit
 	}
 end
 
--- a ledge temple's height (floor to the top of its cornice, before the pediment): it stays well under the rock
--- that carries the road loop above it
-local function templeHeight(gap: number): number
-	return math.min(28, gap - 14)
-end
-
 local function buildMountain(path: Path, rig: Rig?): Mountain
 	local model = Instance.new("Model")
 	model.Name = "MountOlympus"
@@ -1322,70 +1393,149 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 	deco.Name = "Scenery"
 	deco.Parent = model
 
-	-- ===== where the buildings go: ledges cut into the cliffs between two road loops =====
-	local notches: { Notch } = {}
-	local sites: { Site } = {}
-	local used: { { angle: number, y: number } } = {}
-	local function freeSpot(angle: number, y: number, spacing: number): boolean
-		for _, u in ipairs(used) do
-			if math.abs(u.y - y) < 14 and math.abs(angleDiff(u.angle, angle)) < spacing then
-				return false
+	-- ===== where the buildings go (from the temple run, the pillar maze, down) =====
+	-- Each building is a box standing on the rock just behind the inner rail of a road loop, under the loop above.
+	-- A box is used only if it is clear of every bit of road (with its rails and the rock under it) and of the
+	-- other buildings; then the rock is cut back to the box, so every building stands in its own alcove and
+	-- nothing passes through anything.
+	local boxes: { Box } = {}
+	local function addBox(b: Box)
+		table.insert(boxes, b)
+	end
+	-- the base temple gateway at the foot of the spiral (drawn with the road) gets a box too, so the rock is cut
+	-- back from its inner columns and roof
+	do
+		local a = points[path.helixEnd]
+		local fu = horizontal(points[path.helixEnd + 1] - a).Unit
+		local right = fu:Cross(Vector3.yAxis).Unit
+		local center = a + fu * 6 + Vector3.new(0, 13, 0)
+		addBox({ cf = CFrame.fromMatrix(center, right, Vector3.yAxis, -fu), half = Vector3.new(TRACK_W / 2 + 5, 14, 9.5), kind = "gateway", front = CFrame.new(center), h = 0, sag = 0, index = 0 })
+	end
+	local function boxClear(cf: CFrame, half: Vector3, margin: number): boolean
+		local center = cf.Position
+		for i = 2, #points do
+			local p = points[i]
+			-- the road takes from 7 studs under its surface (the rock under it) to the top of its rails
+			if p.Y - 7 < center.Y + half.Y and p.Y + RAIL_H + 1.5 > center.Y - half.Y then
+				local q = cf:PointToObjectSpace(p)
+				local dx = math.max(math.abs(q.X) - half.X, 0)
+				local dz = math.max(math.abs(q.Z) - half.Z, 0)
+				if dx * dx + dz * dz < (path.widths[i] / 2 + 1.2) ^ 2 then
+					return false
+				end
+			end
+		end
+		for _, b in ipairs(boxes) do
+			if math.abs(b.cf.Y - center.Y) < b.half.Y + half.Y + margin then
+				local reachA = Vector3.new(b.half.X, 0, b.half.Z).Magnitude
+				local reachB = Vector3.new(half.X, 0, half.Z).Magnitude
+				if horizontal(b.cf.Position - center).Magnitude < reachA + reachB + margin then
+					return false
+				end
 			end
 		end
 		return true
 	end
+	-- the kinds of building: half width, depth, and the lowest and highest they can be
+	local KINDS: { [string]: { hw: number, d: number, hMin: number, hMax: number } } = {
+		theatre = { hw = 28, d = 29, hMin = 20, hMax = 20 },
+		temple = { hw = 16, d = 19, hMin = 22, hMax = 30 },
+		smallTemple = { hw = 13, d = 17, hMin = 17, hMax = 24 },
+		tholos = { hw = 9, d = 16, hMin = 15, hMax = 21 },
+		exedra = { hw = 12, d = 9, hMin = 10, hMax = 12 },
+	}
+	local CYCLE = { "temple", "tholos", "smallTemple", "exedra", "tholos" }
+	local templeRunStart = path.helixEnd
+	for i = 2, path.helixEnd do
+		if path.kinds[i] == "temple" then
+			templeRunStart = i
+			break
+		end
+	end
+	local placed = 0
 	local theatres = 0
-	for step = 0, 31 do
-		local angle = path.startAngle + step * (2 * math.pi / 32) + 0.11
+	local ANGLES = 40
+	for step = 0, ANGLES - 1 do
+		local angle = path.startAngle + step * (2 * math.pi / ANGLES) + 0.05
 		local loops = loopsAt(path, angle)
 		for li = 1, #loops do
 			local lower = loops[li]
 			local upperY = if li == 1 then Y_TOP else loops[li - 1].y
-			local gap = upperY - lower.y
-			local okKind = lower.kind ~= "temple" and lower.kind ~= "finish" and lower.kind ~= "colonnade"
-			if okKind and lower.index < path.helixEnd - 6 and gap >= 22 and freeSpot(angle, lower.y, math.rad(30)) then
-				local kind = "temple"
-				if theatres < 2 and gap >= 27 and (lower.kind == "theatre" or lower.kind == "lightning") then
-					kind = "theatre"
-					theatres += 1
-				elseif (step + li) % 4 == 0 or gap < 26 then
-					-- (a temple needs 26 studs between the loops to fit under the road above; a stairway fits lower)
-					kind = "stairs"
+			local okKind = lower.kind ~= "temple" and lower.kind ~= "colonnade" and lower.kind ~= "finish"
+			if okKind and lower.index > templeRunStart and lower.index < path.helixEnd - 6 then
+				local floorY = lower.y + 0.2
+				local room = upperY - 7.5 - floorY
+				local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+				local across = Vector3.yAxis:Cross(out).Unit
+				-- the cycle's next kind first, then the others, biggest first
+				local order: { string } = {}
+				if theatres < 2 and (lower.kind == "theatre" or lower.kind == "lightning") then
+					table.insert(order, "theatre")
 				end
-				local halfW = if kind == "theatre" then 28 elseif kind == "stairs" then 13 else 20
-				local depth = if kind == "theatre" then 26 elseif kind == "stairs" then 8 else 16
-				table.insert(sites, { angle = angle, lower = lower, gap = gap, kind = kind, halfW = halfW, depth = depth })
-				table.insert(used, { angle = angle, y = lower.y })
+				table.insert(order, CYCLE[placed % #CYCLE + 1])
+				for _, k in ipairs({ "temple", "smallTemple", "tholos", "exedra" }) do
+					table.insert(order, k)
+				end
+				for _, kind in ipairs(order) do
+					local spec = KINDS[kind]
+					if room >= spec.hMin then
+						local h = math.min(room, spec.hMax)
+						-- the box's front is straight but the road curves: set it back by the sag of the curve, so
+						-- its front corners are behind the rail too
+						local front0 = lower.r - lower.w / 2 - 1.8
+						local sag = spec.hw * spec.hw / (2 * front0)
+						local front = front0 - sag
+						if front - spec.d > 12 then
+							local cf = CFrame.fromMatrix(out * front + Vector3.new(0, floorY, 0), across, Vector3.yAxis, -out)
+							local boxCf = cf * CFrame.new(0, (h - 1) / 2, spec.d / 2)
+							local half = Vector3.new(spec.hw, (h + 1) / 2, spec.d / 2)
+							if boxClear(boxCf, half, 6) then
+								placed += 1
+								if kind == "theatre" then
+									theatres += 1
+								end
+								addBox({ cf = boxCf, half = half, kind = kind, front = cf, h = h, sag = sag, index = placed })
+								break
+							end
+						end
+					end
+				end
 			end
 		end
 	end
-	for _, site in ipairs(sites) do
-		local lower = site.lower
-		local front = lower.r - lower.w / 2 - 1.6 -- just behind the inner rail
-		local depth = site.depth
-		-- the cut is measured at its back wall (the narrowest place, as the rock's wedges point at the centre), with
-		-- room to spare, so no corner of the building or its trees is inside the rock
-		local inner = front - depth - 2
-		local half = (site.halfW + 3) / math.max(10, inner)
-		-- tall enough for the roof, pediment and acroteria, but under the rock that carries the road above
-		local top = if site.kind == "stairs"
-			then site.gap - 6
-			elseif site.kind == "theatre" then math.min(30, site.gap - 10) + 3
-			else templeHeight(site.gap) + 7
-		top = math.min(top, site.gap - 7)
-		table.insert(notches, { angle = site.angle, half = half, y0 = lower.y - 1, y1 = lower.y + top, inner = inner })
+
+	-- where a ray from the mountain's axis (at the box's height) first meets a box, or nil
+	local function rayEntry(b: Box, dir: Vector3): number?
+		local o = b.cf:PointToObjectSpace(Vector3.new(0, b.cf.Y, 0))
+		local d = b.cf:VectorToObjectSpace(dir)
+		local tmin, tmax = -math.huge, math.huge
+		for _, axis in ipairs({ { o.X, d.X, b.half.X }, { o.Z, d.Z, b.half.Z } }) do
+			local oo, dd, hh = axis[1], axis[2], axis[3]
+			if math.abs(dd) < 1e-6 then
+				if math.abs(oo) > hh then
+					return nil
+				end
+			else
+				local t1, t2 = (-hh - oo) / dd, (hh - oo) / dd
+				tmin = math.max(tmin, math.min(t1, t2))
+				tmax = math.min(tmax, math.max(t1, t2))
+			end
+		end
+		if tmax < math.max(tmin, 0) then
+			return nil
+		end
+		return math.max(tmin, 0)
 	end
-	-- the base temple gateway at the foot of the spiral stands in its own cut, so its inner columns and roof are
-	-- clear of the rock
-	do
-		local a = points[path.helixEnd]
-		local fu = horizontal(points[path.helixEnd + 1] - a).Unit
-		local mid = a + fu * 6
-		local inner = R_END - TRACK_W / 2 - 7
-		table.insert(notches, { angle = angleOf(mid), half = 14 / inner, y0 = Y_END - 1, y1 = Y_END + 30, inner = inner })
+	-- how far a point is outside a box (0 inside)
+	local function outsideBox(b: Box, pos: Vector3): number
+		local q = b.cf:PointToObjectSpace(pos)
+		local dx = math.max(math.abs(q.X) - b.half.X, 0)
+		local dy = math.max(math.abs(q.Y) - b.half.Y, 0)
+		local dz = math.max(math.abs(q.Z) - b.half.Z, 0)
+		return math.sqrt(dx * dx + dy * dy + dz * dz)
 	end
 
-	-- ===== the rock: bands of wedges, cut away where a ledge is =====
+	-- ===== the rock: bands of wedges, each cut back where it would reach into a building's box =====
 	local y = BASE_Y
 	local sectorAngle = 2 * math.pi / SECTORS
 	while y < Y_TOP - 1 do
@@ -1396,23 +1546,33 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		for s = 0, SECTORS - 1 do
 			local a = path.startAngle + (s + 0.5) * sectorAngle
 			local reach = radius - rng:NextNumber(0, 2.2) -- uneven faces, never out into the road
-			for _, n in ipairs(notches) do
-				if mid > n.y0 and mid < n.y1 and math.abs(angleDiff(a, n.angle)) < n.half + sectorAngle / 2 then
-					reach = math.min(reach, n.inner)
+			for _, b in ipairs(boxes) do
+				-- a band is cut if any of it is above the building's floor and below its top
+				local floorY = b.cf.Y - b.half.Y + 1
+				if y + band > floorY + 0.1 and y < b.cf.Y + b.half.Y + 0.5 then
+					for _, f in ipairs({ -0.55, -0.25, 0, 0.25, 0.55 }) do
+						local ra = a + f * sectorAngle
+						local hit = rayEntry(b, Vector3.new(math.cos(ra), 0, math.sin(ra)))
+						if hit then
+							reach = math.min(reach, hit - 0.3)
+						end
+					end
 				end
 			end
-			local out = Vector3.new(math.cos(a), 0, math.sin(a))
-			local wide = 2 * reach * math.tan(sectorAngle / 2) * 1.06 + 0.4
-			local shade = ROCK_LOW:Lerp(ROCK_HIGH, t):Lerp(ROCK_BLUE, rng:NextNumber(0, 0.45))
-			shade = shade:Lerp(Color3.new(0, 0, 0), rng:NextNumber(0, 0.12))
-			local center = out * (reach / 2) + Vector3.new(0, mid, 0)
-			local rock = part(model, "Rock", Vector3.new(wide, band + 0.05, reach), CFrame.lookAt(center, center + out), shade, if rng:NextNumber() < 0.7 then Enum.Material.Rock else Enum.Material.Slate)
-			solid(rock)
+			if reach > 1 then
+				local out = Vector3.new(math.cos(a), 0, math.sin(a))
+				local wide = 2 * reach * math.tan(sectorAngle / 2) * 1.06 + 0.4
+				local shade = ROCK_LOW:Lerp(ROCK_HIGH, t):Lerp(ROCK_BLUE, rng:NextNumber(0, 0.45))
+				shade = shade:Lerp(Color3.new(0, 0, 0), rng:NextNumber(0, 0.12))
+				local center = out * (reach / 2) + Vector3.new(0, mid, 0)
+				local rock = part(model, "Rock", Vector3.new(wide, band + 0.05, reach), CFrame.lookAt(center, center + out), shade, if rng:NextNumber() < 0.7 then Enum.Material.Rock else Enum.Material.Slate)
+				solid(rock)
+			end
 		end
 		y += band
 	end
 
-	-- loose boulders and crags on the cliff faces (scenery only), kept clear of the road and the ledges
+	-- loose boulders and crags on the cliff faces (scenery only), kept clear of the road and the buildings
 	local function clearOfRoad(pos: Vector3, size: number): boolean
 		for i = 2, #points do
 			local p = points[i]
@@ -1423,10 +1583,8 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 				end
 			end
 		end
-		for _, n in ipairs(notches) do
-			-- the whole crag, not just its middle, keeps clear of a ledge and the building on it
-			local r = math.max(10, horizontal(pos).Magnitude)
-			if pos.Y + size > n.y0 - 3 and pos.Y - size < n.y1 + 3 and math.abs(angleDiff(angleOf(pos), n.angle)) < n.half + size / r + 0.12 then
+		for _, b in ipairs(boxes) do
+			if outsideBox(b, pos) < size + 3 + b.sag then
 				return false
 			end
 		end
@@ -1458,7 +1616,7 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			crag.CastShadow = true
 		end
 	end
-	-- cypress trees on the ledges of the rock
+	-- cypress trees on the steps of the rock
 	for _ = 1, 320 do
 		local a = rng:NextNumber(0, 2 * math.pi)
 		local cy = math.floor(rng:NextNumber(Y_END + 6, Y_TOP - 6) / BAND) * BAND + (BASE_Y % BAND)
@@ -1467,63 +1625,29 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		if here - above > 1.1 then
 			local h = rng:NextNumber(5, 9)
 			local base = Vector3.new(math.cos(a) * (above + 0.4), cy, math.sin(a) * (above + 0.4))
-			if clearOfRoad(base + Vector3.new(0, h / 2, 0), h / 2) then
+			if clearOfRoad(base + Vector3.new(0, h / 2, 0), h / 2 + 1) then
 				cypress(deco, base, h)
 			end
 		end
 	end
 
-	-- ===== the buildings on the ledges =====
-	for _, site in ipairs(sites) do
-		local lower = site.lower
-		local front = lower.r - lower.w / 2 - 1.6
-		local out = Vector3.new(math.cos(site.angle), 0, math.sin(site.angle))
-		local floorY = lower.y + 0.2
-		local frontPos = out * front + Vector3.new(0, floorY, 0)
-		-- x across, z inwards (into the cliff): fromMatrix's third vector is +Z
-		local across = Vector3.yAxis:Cross(out).Unit
-		local cf = CFrame.fromMatrix(frontPos, across, Vector3.yAxis, -out)
-		-- the terrace floor of the ledge
-		part(deco, "Terrace", Vector3.new(site.halfW * 2 + 2, 1, site.depth + 1), cf * CFrame.new(0, -0.5, site.depth / 2), MARBLE_DARK, Enum.Material.Marble)
-		if site.kind == "temple" then
-			local height = templeHeight(site.gap)
-			local width = if height > 22 then 30 else 24
-			temple(deco, cf * CFrame.new(0, 0, 1.2), width, 13, height, if width > 26 then 8 else 6, (site.angle * 7) % 3 < 1)
-			cypress(deco, (cf * CFrame.new(-(width / 2 + 2.5), 0, 2)).Position, rng:NextNumber(6, 9))
-			stonePine(deco, (cf * CFrame.new(width / 2 + 3.5, 0, 3)).Position, rng:NextNumber(9, 12))
-		elseif site.kind == "theatre" then
-			-- a half-bowl of seats rising up and back into the cliff, facing out over the road
-			local center = cf * CFrame.new(0, 0, 1)
-			cylinder(deco, "Orchestra", 3.5, 0.3, (center * CFrame.new(0, 0.15, 1.5)).Position, MARBLE, Enum.Material.Marble)
-			for tier = 1, 12 do
-				local rho = 3 + tier * 1.8
-				local segs = 12
-				for s = 0, segs - 1 do
-					local th = (s + 0.5) / segs * math.pi -- 0..pi, the bowl opens towards the road
-					local dx, dz = math.cos(th) * rho, math.sin(th) * rho
-					local h = tier * 1.1
-					local segLen = rho * math.pi / segs * 1.12
-					local seatCf = center * CFrame.new(dx, h / 2, dz) * CFrame.Angles(0, -th + math.pi / 2, 0)
-					part(deco, "Seat", Vector3.new(segLen, h, 1.9), seatCf, if tier % 2 == 0 then MARBLE else MARBLE_DARK, Enum.Material.Marble)
-				end
+	-- ===== the buildings, each in its box =====
+	for _, b in ipairs(boxes) do
+		if b.kind ~= "gateway" then
+			local cf = b.front
+			local d = b.half.Z * 2
+			-- the paved terrace: under the whole building and forward to the rail, down to the cut rock below
+			local fwd = b.sag + 0.7
+			part(deco, "Terrace", Vector3.new(b.half.X * 2, 5, d + fwd), cf * CFrame.new(0, -2.55, (d - fwd) / 2), MARBLE_DARK, Enum.Material.Marble)
+			if b.kind == "theatre" then
+				cliffTheatre(deco, cf)
+			elseif b.kind == "temple" or b.kind == "smallTemple" then
+				cliffTemple(deco, cf, b.half.X, d, b.h, b.index % 3 == 0)
+			elseif b.kind == "tholos" then
+				cliffTholos(deco, cf, b.h)
+			else
+				cliffExedra(deco, cf, b.h)
 			end
-			-- the top wall of the theatre, with statues
-			for s = 0, 8 do
-				local th = s / 8 * math.pi
-				local rho = 3 + 13 * 1.8
-				local pos = (center * CFrame.new(math.cos(th) * rho, 0, math.sin(th) * rho)).Position
-				column(deco, pos + Vector3.new(0, 13.2, 0), 6, 0.7, false, s % 2 == 0)
-			end
-		else
-			-- a stairway climbing the cliff, as in the picture (scenery: the road is the way down)
-			local rise = math.min(site.gap - 8, 32)
-			local stepsN = math.floor(rise / 1.2)
-			for s = 0, stepsN - 1 do
-				local stepCf = cf * CFrame.new(-11 + s * (22 / stepsN), 0.6 + s * 1.2, 2.5 + s * 0.1)
-				part(deco, "Stair", Vector3.new(22 / stepsN + 0.3, 1.2, 5), stepCf, if s % 2 == 0 then MARBLE else MARBLE_DARK, Enum.Material.Marble)
-			end
-			part(deco, "StairWall", Vector3.new(24, rise + 1.4, 0.8), cf * CFrame.new(0, rise / 2, 5.6), BRICK, Enum.Material.Brick)
-			cylinder(deco, "Urn", 0.9, 2.4, (cf * CFrame.new(-12.5, 1.2, 2.5)).Position, GOLD, Enum.Material.Metal)
 		end
 	end
 
