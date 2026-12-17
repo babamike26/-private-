@@ -64,8 +64,10 @@ GladiatorDuels.Description =
 	"1v1 physics sword fights! Hold the mouse button and move to swing (swipe on phone, RT + right stick on console)."
 
 -- ===== Tuning =====
-local MAX_HP = 200 -- 300 until Dec 17 (J-Rose: limb hits did too little; with less health every hit counts)
-local ROUND_TIME = 50 -- seconds per bracket round
+local MAX_HP = 120 -- 300, then 200 on Dec 17; 120 later that day (J-Rose: "make the characters less strong", best of 3 bouts)
+local ROUND_TIME = 50 -- seconds per bout in the bracket
+local BOUTS, BOUT_WINS = 3, 2 -- each pairing fights up to 3 bouts; 2 wins take it (J-Rose, Dec 17)
+local PRACTICE_BOUT_TIME = 90 -- seconds per bout against the bot in practice
 local SOLO_TIME = 180 -- seconds of practice against the training post or the bot (60 until 2026-12-14)
 local COUNTDOWN = 3
 local RESULT_TIME = 3 -- seconds the result shows (and knocked-out fighters lie on the sand) after a round
@@ -421,6 +423,7 @@ local PLAYER_ATTRIBUTES = {
 	"PD_Result",
 	"PD_Disarmed",
 	"PD_ShieldLeft",
+	"PD_Score",
 }
 
 local function clearAttributes(player: Player)
@@ -1240,14 +1243,27 @@ local function runRound(
 		return f
 	end
 
-	local duels: { Duel } = {}
-	local entrantOf: { [Fighter]: Entrant } = {}
-	local walkover: { Entrant } = {} -- their opponent could not be set up: straight through
+	-- Each pairing fights a series of bouts (J-Rose, Dec 17: "3 rounds for each pairing"): first to BOUT_WINS
+	-- wins the pairing. Every bout starts fresh: full health, no injuries, new weapons (a bot gets a new body).
+	-- A lone player against the training post fights one bout.
+	type Series = {
+		EA: Entrant,
+		EB: Entrant?,
+		Center: Vector3,
+		Def: Weapons.Def,
+		WinsA: number,
+		WinsB: number,
+		Duel: Duel?, -- the current bout
+		Winner: Entrant?,
+		Loser: Entrant?,
+		Card: Configuration?,
+		Done: boolean, -- the series is decided (or could not go on)
+	}
+	local series: { Series } = {}
+	local forced = game:GetService("ServerStorage"):GetAttribute("DuelsWeapon")
 	for i = 1, duelCount do
-		local center = centers[i]
 		local def = Weapons.Pool[math.random(1, #Weapons.Pool)]
 		-- ServerStorage attribute DuelsWeapon (a weapon Id, e.g. "Flail") gives every duel that weapon: for testing.
-		local forced = game:GetService("ServerStorage"):GetAttribute("DuelsWeapon")
 		for _, list in ipairs({ Weapons.Pool, Weapons.Hidden, Weapons.Shelved }) do
 			for _, d in ipairs(list) do
 				if d.Id == forced then
@@ -1255,34 +1271,74 @@ local function runRound(
 				end
 			end
 		end
-		local ea, eb = pairsOf[i][1], pairsOf[i][2]
-		local a = fighterFor(ea, 1)
-		local b = fighterFor(eb, 2)
+		table.insert(series, {
+			EA = pairsOf[i][1],
+			EB = pairsOf[i][2],
+			Center = centers[i],
+			Def = def,
+			WinsA = 0,
+			WinsB = 0,
+			Duel = nil,
+			Winner = nil,
+			Loser = nil,
+			Card = nil,
+			Done = false,
+		})
+	end
+
+	-- New bot bodies for the next bout (the old ones were removed when the bout ended).
+	local function respawnBots(list: { Series })
+		local waiting = 0
+		for _, sr in ipairs(list) do
+			for side, e in ipairs({ sr.EA, sr.EB }) do
+				if e and not e.Player then
+					waiting += 1
+					task.spawn(function()
+						local sign = if side == 1 then -1 else 1
+						local at = sr.Center + Vector3.xAxis * (START_GAP * sign) + Vector3.new(0, 3.5, 0)
+						local okSpawn, handle = pcall(Bot.spawn, folder, CFrame.new(at), e.Name, e.Tunic)
+						handles[e] = if okSpawn and handle then handle else nil
+						waiting -= 1
+					end)
+				end
+			end
+		end
+		local stopAt = os.clock() + 15
+		while waiting > 0 and os.clock() < stopAt do
+			task.wait(0.1)
+		end
+	end
+
+	-- The fighters for one bout of a series. Returns nil, and ends the series, if one side is missing.
+	local function newBout(sr: Series): Duel?
+		local a = fighterFor(sr.EA, 1)
+		local b = fighterFor(sr.EB, 2)
 		if solo and a then
-			local dummy = buildDummy(folder, center + Vector3.xAxis * START_GAP)
+			local dummy = buildDummy(folder, sr.Center + Vector3.xAxis * START_GAP)
 			b = newFighter(nil, "Training post", dummy, dummy.PrimaryPart :: BasePart, 2)
 		end
 		if a and b then
 			a.Opponent = b
 			b.Opponent = a
-			entrantOf[a] = ea
-			if eb then
-				entrantOf[b] = eb
-			end
 			table.insert(allFighters, a)
 			table.insert(allFighters, b)
-			table.insert(duels, { A = a, B = b, Center = center, Def = def, Winner = nil, Loser = nil, Reason = "" })
-		else
-			for _, pair in ipairs({ { f = a, e = ea }, { f = b, e = eb } }) do
-				local f, e = pair.f, pair.e
-				if f and e then
-					table.insert(walkover, e)
-					if f.Bot then
-						f.Bot.stop()
-					end
-				end
+			return { A = a, B = b, Center = sr.Center, Def = sr.Def, Winner = nil, Loser = nil, Reason = "" }
+		end
+		-- One side could not be set up: the other goes through (or the earlier bouts decide).
+		for _, f in ipairs({ a, b }) do
+			if f and f.Bot then
+				f.Bot.stop()
 			end
 		end
+		-- The side still here goes through, unless the other side is ahead on bouts already.
+		sr.Done = true
+		if sr.WinsA ~= sr.WinsB then
+			sr.Winner = if sr.WinsA > sr.WinsB then sr.EA else sr.EB
+			sr.Loser = if sr.WinsA > sr.WinsB then sr.EB else sr.EA
+		else
+			sr.Winner = if a then sr.EA elseif b then sr.EB else nil
+		end
+		return nil
 	end
 
 	local byePlayer = bye and bye.Player
@@ -1292,104 +1348,194 @@ local function runRound(
 		ctx.SetStatus(bye.Name .. " gets a bye this round!")
 	end
 
-	-- For spectators (eliminated players, see the client): who is fighting where.
-	local cards: { [Duel]: Configuration } = {}
-	for _, duel in ipairs(duels) do
-		local card = Instance.new("Configuration")
-		card.Name = "PD_Duel"
-		card:SetAttribute("NameA", duel.A.Name)
-		card:SetAttribute("NameB", duel.B.Name)
-		card:SetAttribute("Done", false)
-		for key, f in pairs({ RootA = duel.A, RootB = duel.B }) do
-			local ref = Instance.new("ObjectValue")
-			ref.Name = key
-			ref.Value = f.Root
-			ref.Parent = card
-		end
-		card.Parent = folder
-		cards[duel] = card
-	end
-
-	local fightAt = workspace:GetServerTimeNow() + 0.3 + COUNTDOWN
-	for _, duel in ipairs(duels) do
-		task.spawn(function()
-			if not setupDuel(ctx, duel, fightAt) then
-				warn("Gladiator Duels: a fighter could not be set up (no character / humanoid)")
-			end
-		end)
-	end
-	task.wait(0.4)
-
 	local fx = Instance.new("Folder")
 	fx.Name = "Effects"
 	fx.Parent = folder
-	local limit = (solo or practice) and SOLO_TIME or ROUND_TIME
-	local endAt = fightAt + limit
-	local warned = false
-	local conn = RunService.Heartbeat:Connect(function()
-		local now = workspace:GetServerTimeNow()
-		local fighting = now >= fightAt
-		for _, duel in ipairs(duels) do
-			local ok, err = pcall(stepDuel, duel, now, fighting, remote, fx)
-			if not ok and not warned then
-				warned = true
-				warn("Gladiator Duels step error: " .. tostring(err))
-			end
-		end
-	end)
-
 	local label = if solo
 		then "Practice: knock out the training post!"
 		elseif practice then "Practice: beat the bot gladiator!"
-		else string.format("Round %d of %d", roundNo, totalRounds)
-	while true do
-		local now = workspace:GetServerTimeNow()
-		local open = 0
-		for _, duel in ipairs(duels) do
-			if not duel.Winner then
-				open += 1
-			elseif cards[duel]:GetAttribute("Done") ~= true then
-				cards[duel]:SetAttribute("Done", true)
+		else string.format("Stage %d of %d", roundNo, totalRounds)
+	local bouts = if solo then 1 else BOUTS
+
+	for bout = 1, bouts do
+		local active: { Series } = {}
+		for _, sr in ipairs(series) do
+			if not sr.Done then
+				table.insert(active, sr)
 			end
 		end
-		if open == 0 or now >= endAt then
+		if #active == 0 then
 			break
 		end
-		if now < fightAt then
-			ctx.SetStatus(string.format("Gladiator Duels: %s. Fight in %d...", label, math.ceil(fightAt - now)))
-		else
-			ctx.SetStatus(
-				string.format("Gladiator Duels: %s. %s. Duels left: %d", label, formatTime(endAt - now), open)
-			)
+		if bout > 1 then
+			respawnBots(active)
 		end
-		task.wait(0.25)
-	end
+		local duels: { Duel } = {}
+		for _, sr in ipairs(active) do
+			sr.Duel = newBout(sr)
+			if sr.Duel then
+				table.insert(duels, sr.Duel)
+			end
+		end
+		if #duels == 0 then
+			break
+		end
 
-	for _, duel in ipairs(duels) do
-		resolveOnTime(duel)
+		-- For spectators (eliminated players, see the client): who is fighting where.
+		for _, sr in ipairs(active) do
+			if sr.Card then
+				sr.Card:Destroy()
+				sr.Card = nil
+			end
+			local duel = sr.Duel
+			if duel then
+				local card = Instance.new("Configuration")
+				card.Name = "PD_Duel"
+				card:SetAttribute("NameA", duel.A.Name)
+				card:SetAttribute("NameB", duel.B.Name)
+				card:SetAttribute("Done", false)
+				for key, f in pairs({ RootA = duel.A, RootB = duel.B }) do
+					local ref = Instance.new("ObjectValue")
+					ref.Name = key
+					ref.Value = f.Root
+					ref.Parent = card
+				end
+				card.Parent = folder
+				sr.Card = card
+			end
+		end
+
+		local fightAt = workspace:GetServerTimeNow() + 0.3 + COUNTDOWN
+		for _, sr in ipairs(active) do
+			local duel = sr.Duel
+			if duel then
+				task.spawn(function()
+					if not setupDuel(ctx, duel, fightAt) then
+						warn("Gladiator Duels: a fighter could not be set up (no character / humanoid)")
+					end
+					-- The series score on the HUD ("Round 2 of 3: 1 - 0").
+					for _, f in ipairs({ duel.A, duel.B }) do
+						if f.Player then
+							local mine = if f == duel.A then sr.WinsA else sr.WinsB
+							local theirs = if f == duel.A then sr.WinsB else sr.WinsA
+							f.Player:SetAttribute(
+								"PD_Score",
+								if bouts > 1
+									then string.format("Round %d of %d   You %d - %d", bout, bouts, mine, theirs)
+									else ""
+							)
+						end
+					end
+				end)
+			end
+		end
+		task.wait(0.4)
+
+		local limit = if solo then SOLO_TIME elseif practice then PRACTICE_BOUT_TIME else ROUND_TIME
+		local endAt = fightAt + limit
+		local warned = false
+		local conn = RunService.Heartbeat:Connect(function()
+			local now = workspace:GetServerTimeNow()
+			local fighting = now >= fightAt
+			for _, duel in ipairs(duels) do
+				local ok, err = pcall(stepDuel, duel, now, fighting, remote, fx)
+				if not ok and not warned then
+					warned = true
+					warn("Gladiator Duels step error: " .. tostring(err))
+				end
+			end
+		end)
+
+		local roundText = if bouts > 1 then string.format("%s, round %d of %d", label, bout, bouts) else label
+		while true do
+			local now = workspace:GetServerTimeNow()
+			local open = 0
+			for _, sr in ipairs(active) do
+				local duel = sr.Duel
+				if duel and not duel.Winner then
+					open += 1
+				end
+			end
+			if open == 0 or now >= endAt then
+				break
+			end
+			if now < fightAt then
+				ctx.SetStatus(string.format("Gladiator Duels: %s. Fight in %d...", roundText, math.ceil(fightAt - now)))
+			else
+				ctx.SetStatus(
+					string.format("Gladiator Duels: %s. %s. Duels left: %d", roundText, formatTime(endAt - now), open)
+				)
+			end
+			task.wait(0.25)
+		end
+
+		-- Score the bout. The series ends when one side has BOUT_WINS (or after the last bout).
+		for _, sr in ipairs(active) do
+			local duel = sr.Duel
+			if duel then
+				resolveOnTime(duel)
+				if duel.Winner == duel.A then
+					sr.WinsA += 1
+				elseif duel.Winner == duel.B then
+					sr.WinsB += 1
+				end
+				local decided = sr.WinsA >= BOUT_WINS or sr.WinsB >= BOUT_WINS or bout == bouts or solo
+				if decided then
+					sr.Done = true
+					local aWon = sr.WinsA > sr.WinsB or (sr.WinsA == sr.WinsB and duel.Winner == duel.A)
+					sr.Winner = if aWon then sr.EA else sr.EB
+					sr.Loser = if aWon then sr.EB else sr.EA
+				end
+				for _, f in ipairs({ duel.A, duel.B }) do
+					if f.Player then
+						local mine = if f == duel.A then sr.WinsA else sr.WinsB
+						local theirs = if f == duel.A then sr.WinsB else sr.WinsA
+						local wonBout = duel.Winner == f
+						local text
+						if decided and bouts > 1 then
+							text = string.format(
+								"%s %d - %d",
+								if mine > theirs then "You win the match!" else "You lose the match.",
+								mine,
+								theirs
+							)
+						elseif bouts > 1 then
+							text = string.format(
+								"%s round %d.  %d - %d",
+								if wonBout then "You win" else "You lose",
+								bout,
+								mine,
+								theirs
+							)
+						end
+						if text then
+							f.Player:SetAttribute("PD_Result", text)
+						end
+					end
+				end
+				if decided and sr.Card then
+					sr.Card:SetAttribute("Done", true)
+				end
+			end
+		end
+		ctx.SetStatus(string.format("Gladiator Duels: %s is over!", if bouts > 1 then "round " .. bout else "practice"))
+		task.wait(RESULT_TIME)
+		conn:Disconnect()
+		for _, duel in ipairs(duels) do
+			release(duel.A)
+			release(duel.B)
+		end
 	end
-	ctx.SetStatus(
-		string.format("Gladiator Duels: %s is over!", (solo or practice) and "practice" or ("round " .. roundNo))
-	)
-	task.wait(RESULT_TIME)
-	conn:Disconnect()
 
 	local through: { Entrant } = {}
-	for _, duel in ipairs(duels) do
-		release(duel.A)
-		release(duel.B)
-		local winner, loser = duel.Winner, duel.Loser
+	for _, sr in ipairs(series) do
+		local loser = sr.Loser
 		if loser and loser.Player then
 			ctx.Eliminate(loser.Player)
 			loser.Player:SetAttribute("PD_Spectate", true) -- watches the rest of the tournament
 		end
-		local e = winner and entrantOf[winner]
+		local e = sr.Winner
 		if e and (not e.Player or ctx.IsAlive(e.Player)) then
-			table.insert(through, e)
-		end
-	end
-	for _, e in ipairs(walkover) do
-		if not e.Player or ctx.IsAlive(e.Player) then
 			table.insert(through, e)
 		end
 	end

@@ -6,8 +6,7 @@
 -- This client owns the physics of its own character, so it drives the body here:
 -- 1. Weapon: moves the weapon's AlignPosition / AlignOrientation targets from the player's aim.
 --    The aim is a direction (yaw, pitch) around the right shoulder:
---      PC: hold the left mouse button and flick the mouse up, down, left or right to slash that way; a slow
---      drag aims freely. Right mouse button or F: raise the shield.
+--      PC: hold the left mouse button and move the mouse: the sword follows it. Right mouse button or F: shield.
 --      Phone: swipe on the swing pad (right side of the screen). Shield button.
 --      Console: hold RT and point the right stick. LT: shield.
 --    Sprint: hold Shift / L3. (Thrust and dodge were removed on Dec 16: J-Rose, keep it simple.)
@@ -40,20 +39,13 @@ local AIM_SLEW = math.rad(560) -- fastest the weapon's aim can turn, per second
 -- seconds to cover most of the way while swinging, and while changing stance (to guard, to block).
 local AIM_SMOOTH_SWING, AIM_SMOOTH_STANCE = 0.06, 0.14
 local PITCH_MIN, PITCH_MAX = math.rad(-55), math.rad(95) -- up and down: from a low guard to over the head
--- Slashes: while the swing button is held, a quick flick is read as a slash up, down, left or right. The weapon
--- first winds up on the opposite side, then cuts through to the far side by itself (see drag).
--- A slow drag just moves the tip. Rest the mouse for a moment and flick again for the next slash.
-local STROKE_START = 250 -- pixels per second: a flick at least this fast is a slash (350 until Dec 17)
-local STROKE_IDLE = 60 -- pixels per second: slower than this counts as resting
-local STROKE_REST = 0.1 -- seconds of rest before the next drag is a new stroke
--- Dec 17 (J-Rose: the first try was "not it"): a short, quick wind-up, a fast cut, then back to guard by itself.
-local STROKE_WINDUP = 0.12 -- seconds the weapon gets to reach the wind-up before it cuts
-local STROKE_STRIKE = 0.22 -- seconds the cut gets to reach the far side
-local STROKE_HOLD = 0.12 -- seconds held at the end of the cut before the weapon goes back to guard
-local SLASH_SMOOTH = 0.045 -- aim smoothing during a slash (quicker than a free swing)
-local WIND_YAW = math.rad(60) -- wind-up for a sideways flick
-local WIND_HIGH = math.rad(75) -- wind-up for a downward flick: up by the head
-local WIND_LOW = math.rad(35) -- wind-up for an upward flick: low, by the hip
+-- One-handed weapons (character attribute PD_OneHanded, the gladius) track the mouse directly (J-Rose, Dec 17:
+-- "I want it to track ... more range of motion"): the hand moves on a sphere round the right shoulder and the
+-- blade points straight out along the aim, so the sword can be drawn back over the shoulder or behind the back
+-- and swung through. The flick slashes of Dec 16 were removed.
+local ONE_HAND_REACH = 1.6 -- studs from the shoulder to the sword hand (the arm slightly bent)
+local ONE_HAND_YAW_LEFT, ONE_HAND_YAW_RIGHT = math.rad(120), math.rad(165) -- across the body; round behind the back
+local ONE_HAND_PITCH_MIN, ONE_HAND_PITCH_MAX = math.rad(-75), math.rad(160) -- low; up over the head and back
 -- Pole weapons (character attribute PD_WeaponId) are held low by the right hip, the point forward and the shaft
 -- running back past the right side, never through the body (J-Rose, Dec 16). The aim turns less to the right
 -- than to the left: aimed right, the butt swings across to the left, behind the body.
@@ -66,12 +58,6 @@ local POLE_HIP = Vector3.new(1.3, -1.6, -0.45)
 -- behind the rear hand would pass through it, the hands slide forward along the aim until it clears.
 local BODY_HALF_X, BODY_HALF_Z, BODY_TOP, BODY_BOTTOM = 1.05, 0.6, 2.2, -3.2
 local POLE_SLIDE_MAX = 2.5
--- Where each slash ends: a chop ends low in front, a rising slash high; side cuts are at chest height. Up and
--- down slashes go a little to the right, so the blade passes beside the head rather than through it.
-local SLASH_SIDE_END = math.rad(70) -- a side cut ends this far round on the other side
-local SLASH_END_LOW, SLASH_END_HIGH = math.rad(40), math.rad(65)
-local SLASH_SIDE_PITCH = math.rad(10)
-local SLASH_VERTICAL_YAW = math.rad(15)
 local GUARD_YAW, GUARD_PITCH = math.rad(8), math.rad(12) -- at rest the point is up, towards the opponent's face
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- block: blade held across the body
 local HAND_DISTANCE = DuelPose.HAND_REACH -- the tip rides a sphere this much bigger than the blade is long
@@ -110,10 +96,6 @@ type Session = {
 	swingTouch: InputObject?,
 	touchDelta: Vector2, -- finger movement since the last frame
 	swingHeld: boolean, -- the swing button was held last frame
-	idle: number, -- seconds the swing drag has been resting
-	windUntil: number, -- os.clock() until which the current stroke is winding up
-	strikeUntil: number, -- os.clock() until which the current slash is cutting (drag is ignored)
-	slashEnd: Vector2?, -- yaw and pitch where the current slash ends (set once the wind-up is over)
 	touchLast: Vector3?,
 	stick: Vector2,
 	blocking: boolean,
@@ -172,11 +154,11 @@ end
 local function controlsHint(): string
 	local last = UserInputService:GetLastInputType()
 	if last == Enum.UserInputType.Touch then
-		return "Swipe up, down, left or right on the swing pad to slash. Hold Shield to block."
+		return "Drag on the swing pad to swing the sword. Hold Shield to block."
 	elseif string.find(last.Name, "Gamepad") then
 		return "Hold RT and point the right stick to swing. L3 sprints. LT raises the shield."
 	end
-	return "Hold left mouse and flick up, down, left or right to slash. Shift: sprint. Right mouse or F: shield."
+	return "Hold left mouse and move it to swing. Pull back over your shoulder for big swings. Right mouse or F: shield."
 end
 
 -- ===== Body diagram (limb health) =====
@@ -418,6 +400,11 @@ local function smoothDamp(
 	return value, newVelocity
 end
 
+-- A one-handed weapon (server character attribute PD_OneHanded).
+local function isOneHanded(s: Session): boolean
+	return s.character:GetAttribute("PD_OneHanded") == true
+end
+
 -- The fighter carries a shield (server character attribute PD_Shield; false while it is knocked off).
 local function hasShield(s: Session): boolean
 	return s.character:GetAttribute("PD_Shield") == true
@@ -431,6 +418,9 @@ end
 local function yawLimits(s: Session): (number, number)
 	if isPole(s) then
 		return POLE_YAW_LEFT, POLE_YAW_RIGHT
+	end
+	if isOneHanded(s) then
+		return ONE_HAND_YAW_LEFT, ONE_HAND_YAW_RIGHT
 	end
 	return YAW_LIMIT, YAW_LIMIT
 end
@@ -456,64 +446,14 @@ local function poleSlide(basis: CFrame, rear: Vector3, aim: Vector3, back: numbe
 	return slide
 end
 
--- One frame of swing drag (`d` in pixels, X right, Y down). A quick flick is a slash (J-Rose, Dec 16): the flick
--- is read as up, down, left or right; the aim winds up briefly on the opposite side, cuts through to the far side
--- and goes back to guard, all by itself (flick up: rising slash; down: overhead chop; left or right: side cut
--- that way). Drag during a slash is ignored. A slow drag between slashes moves the tip freely.
-local function drag(s: Session, d: Vector2, sens: number, dt: number)
-	local now = os.clock()
-	if not s.swingHeld then
-		s.swingHeld = true
-		s.idle = STROKE_REST
-	end
+-- One frame of swing drag (`d` in pixels, X right, Y down): the aim follows the drag.
+local function drag(s: Session, d: Vector2, sens: number, _dt: number)
+	s.swingHeld = true
 	if hasShield(s) and s.blocking then
-		return -- shield up: no slashing
-	end
-	local speed = d.Magnitude / math.max(dt, 1e-3)
-	if speed < STROKE_IDLE then
-		s.idle += dt
-	elseif s.idle >= STROKE_REST and speed >= STROKE_START and now >= s.strikeUntil then
-		s.idle = 0
-		local left, right = yawLimits(s)
-		local windYaw, windPitch, endYaw, endPitch
-		if math.abs(d.Y) > math.abs(d.X) then
-			local down = d.Y > 0
-			windYaw, endYaw = SLASH_VERTICAL_YAW, SLASH_VERTICAL_YAW
-			windPitch = if down then WIND_HIGH else -WIND_LOW
-			endPitch = if down then -SLASH_END_LOW else SLASH_END_HIGH
-		else
-			local dir = math.sign(d.X)
-			windYaw, endYaw = math.clamp(-dir * WIND_YAW, -left, right), math.clamp(dir * SLASH_SIDE_END, -left, right)
-			windPitch, endPitch = SLASH_SIDE_PITCH, SLASH_SIDE_PITCH
-		end
-		s.yaw, s.pitch = windYaw, windPitch
-		s.slashEnd = Vector2.new(endYaw, endPitch)
-		s.windUntil = now + STROKE_WINDUP
-		s.strikeUntil = s.windUntil + STROKE_STRIKE + STROKE_HOLD
-		return
-	elseif speed >= STROKE_START then
-		s.idle = 0
-	end
-	if now < s.strikeUntil then
-		return -- the slash finishes by itself
+		return -- shield up: no swinging
 	end
 	s.yaw += d.X * sens
 	s.pitch -= d.Y * sens
-end
-
--- Moves a slash on from its wind-up to its cut, once the wind-up time is over.
-local function stepSlash(s: Session)
-	local now = os.clock()
-	local slashEnd = s.slashEnd
-	if slashEnd and now >= s.windUntil then
-		s.yaw, s.pitch = slashEnd.X, slashEnd.Y
-		s.slashEnd = nil
-	elseif s.strikeUntil > 0 and now >= s.strikeUntil then
-		-- The cut is over: back to guard, ready for the next flick.
-		s.strikeUntil = 0
-		s.idle = STROKE_REST -- the next quick flick is a new slash straight away
-		s.yaw, s.pitch = GUARD_YAW, GUARD_PITCH
-	end
 end
 
 local function setTarget(s: Session, joint: string, rot: CFrame)
@@ -615,8 +555,11 @@ local function update(s: Session, dt: number)
 	-- Clamp before use: one big flick on a large mouse pad can add hundreds of degrees in a single frame.
 	local yawLeft, yawRight = yawLimits(s)
 	s.yaw = math.clamp(s.yaw, -yawLeft, yawRight)
-	s.pitch = math.clamp(s.pitch, PITCH_MIN, PITCH_MAX)
-	stepSlash(s)
+	if isOneHanded(s) then
+		s.pitch = math.clamp(s.pitch, ONE_HAND_PITCH_MIN, ONE_HAND_PITCH_MAX)
+	else
+		s.pitch = math.clamp(s.pitch, PITCH_MIN, PITCH_MAX)
+	end
 	local goalYaw, goalPitch = s.yaw, s.pitch
 	if s.blocking then
 		-- With a shield the left arm raises it (DuelPose) and the sword waits at guard; without one the blade is
@@ -624,21 +567,13 @@ local function update(s: Session, dt: number)
 		if hasShield(s) then
 			goalYaw, goalPitch = GUARD_YAW, GUARD_PITCH
 			s.yaw, s.pitch = GUARD_YAW, GUARD_PITCH
-			s.slashEnd = nil
-			s.strikeUntil = 0
 		else
 			goalYaw, goalPitch = BLOCK_YAW, BLOCK_PITCH
 		end
 	end
 	-- The aim the weapon follows turns at most AIM_SLEW rad/s, so a flick becomes a fast swing the weapon can
 	-- keep up with, instead of a jump that lets the blade's momentum carry it round the head.
-	-- A slash uses its own, quicker smoothing (SLASH_SMOOTH).
-	local slashing = s.strikeUntil > 0
-	local smooth = if s.blocking
-		then AIM_SMOOTH_STANCE
-		elseif slashing then SLASH_SMOOTH
-		elseif swinging then AIM_SMOOTH_SWING
-		else AIM_SMOOTH_STANCE
+	local smooth = if swinging and not s.blocking then AIM_SMOOTH_SWING else AIM_SMOOTH_STANCE
 	s.aimYaw, s.aimYawVel = smoothDamp(s.aimYaw, goalYaw, s.aimYawVel, smooth, AIM_SLEW, dt)
 	s.aimPitch, s.aimPitchVel = smoothDamp(s.aimPitch, goalPitch, s.aimPitchVel, smooth, AIM_SLEW, dt)
 
@@ -669,6 +604,11 @@ local function update(s: Session, dt: number)
 		local aimWorld = basis:VectorToWorldSpace(aimDir(yaw, pitch))
 		local tipPos = centre + aimWorld * (HAND_DISTANCE + s.bladeLength)
 		local handPos = DuelPose.handPoint(basis, s.shoulderRest, tipPos, s.bladeLength, pitch)
+		if isOneHanded(s) then
+			-- One-handed: the hand on a sphere round the shoulder, the blade straight out along the aim.
+			handPos = basis:PointToWorldSpace(s.shoulderRest) + aimWorld * ONE_HAND_REACH
+			tipPos = handPos + aimWorld * s.bladeLength
+		end
 		if isPole(s) then
 			-- Pole weapon: the rear hand by the right hip, the shaft along the aim, slid forward if the part
 			-- behind the rear hand would go through the body.
@@ -775,7 +715,10 @@ local function update(s: Session, dt: number)
 		updateBody(s.body.Me, "PD_J_", if typeof(hp) == "number" then hp / maxHp * 100 else hp)
 		updateBody(s.body.Opp, "PD_OJ_", if typeof(oppHp) == "number" then oppHp / maxHp * 100 else oppHp)
 	end
-	s.labels.Weapon.Text = tostring(player:GetAttribute("PD_Weapon") or "")
+	local score = player:GetAttribute("PD_Score")
+	s.labels.Weapon.Text = if type(score) == "string" and score ~= ""
+		then score
+		else tostring(player:GetAttribute("PD_Weapon") or "")
 	local result = player:GetAttribute("PD_Result")
 	local fightAt = player:GetAttribute("PD_FightAt")
 	local now = workspace:GetServerTimeNow()
@@ -873,10 +816,6 @@ local function start()
 		swingTouch = nil,
 		touchDelta = Vector2.zero,
 		swingHeld = false,
-		idle = 1,
-		windUntil = 0,
-		strikeUntil = 0,
-		slashEnd = nil,
 		touchLast = nil,
 		stick = Vector2.zero,
 		blocking = false,

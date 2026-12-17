@@ -25,23 +25,24 @@ local DuelPose = require(ReplicatedStorage:WaitForChild("DuelPose"))
 local Bot = {}
 
 -- ===== The same control numbers as GladiatorDuelsClient =====
-local YAW_LIMIT = math.rad(60)
+local YAW_LIMIT = math.rad(110)
 local AIM_SLEW = math.rad(500)
-local PITCH_MIN, PITCH_MAX = math.rad(-40), math.rad(80)
+local PITCH_MIN, PITCH_MAX = math.rad(-40), math.rad(110)
 local GUARD_YAW, GUARD_PITCH = math.rad(8), math.rad(12)
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30)
 local HAND_DISTANCE = DuelPose.HAND_REACH
+local ONE_HAND_REACH = 1.6
 local ARC_CENTRE = Vector3.new(0.25, -0.2, -0.8)
 
 -- ===== Bot behaviour =====
 local STRIKE_RANGE = 5.2 -- start a swing when the opponent's root is this close
 local CLOSE_TO = 4.2 -- walk to this distance from the opponent
 local EDGE_MARGIN = 3.5 -- back off when this close to the ring edge
-local WINDUP_YAW, WINDUP_PITCH = math.rad(55), math.rad(28) -- where a swing starts (side is random)
+local WINDUP_YAW, WINDUP_PITCH = math.rad(95), math.rad(35) -- where a swing starts (side is random)
 local STRIKE_YAW, STRIKE_PITCH = math.rad(50), math.rad(-25) -- where it ends, on the other side
 -- Overhead chop (Dec 16: the bot uses the player's four slashes too): from over the head down to low in front.
 local CHOP_CHANCE = 0.3
-local CHOP_YAW, CHOP_HIGH, CHOP_LOW = math.rad(15), math.rad(75), math.rad(-35)
+local CHOP_YAW, CHOP_HIGH, CHOP_LOW = math.rad(15), math.rad(105), math.rad(-35)
 local WINDUP_TIME = 0.35
 local STRIKE_TIME = 0.3
 local THREAT_RANGE = 8 -- an enemy edge this close and this fast is a swing to block
@@ -299,8 +300,14 @@ function Bot.stepController(ctl: Controller, model: Model, root: BasePart, dt: n
 	if weaponTarget then
 		local sr = cache.shoulderRest
 		local centre = basis:PointToWorldSpace(Vector3.new(sr.X * ARC_CENTRE.X, sr.Y + ARC_CENTRE.Y, ARC_CENTRE.Z))
-		local tipPos = centre + basis:VectorToWorldSpace(aimDir(yaw, pitch)) * (HAND_DISTANCE + cache.bladeLength)
+		local aimWorld = basis:VectorToWorldSpace(aimDir(yaw, pitch))
+		local tipPos = centre + aimWorld * (HAND_DISTANCE + cache.bladeLength)
 		local handPos = DuelPose.handPoint(basis, sr, tipPos, cache.bladeLength)
+		if model:GetAttribute("PD_OneHanded") == true then
+			-- One-handed (the gladius): the hand round the shoulder, the blade straight out, as the client does.
+			handPos = basis:PointToWorldSpace(sr) + aimWorld * ONE_HAND_REACH
+			tipPos = handPos + aimWorld * cache.bladeLength
+		end
 		local aim = (tipPos - handPos).Unit
 		local up = basis.UpVector
 		if math.abs(aim:Dot(up)) > 0.97 then

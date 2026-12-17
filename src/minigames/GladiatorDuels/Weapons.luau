@@ -729,6 +729,7 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	end
 
 	character:SetAttribute("PD_WeaponId", def.Id)
+	character:SetAttribute("PD_OneHanded", if def.Shield then true else nil) -- the client aims it from the shoulder
 	return {
 		OffHand = offHand,
 		Shield = shield,
@@ -843,6 +844,7 @@ function Weapons.Unequip(character: Model?, rig: Rig?)
 	end
 	if character then
 		character:SetAttribute("PD_WeaponId", nil)
+		character:SetAttribute("PD_OneHanded", nil)
 	end
 end
 
