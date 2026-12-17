@@ -19,7 +19,12 @@
 -- Looks: each Edge has a Trail ("PD_Trail", off by default). Every client switches trails on while a weapon
 -- is moving fast and plays the swing sound (see GladiatorDuelsClient).
 
+local AssetService = game:GetService("AssetService")
+local Debris = game:GetService("Debris")
 local PhysicsService = game:GetService("PhysicsService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ModelAssets = require(ReplicatedStorage:WaitForChild("ModelAssets"))
 
 local Weapons = {}
 
@@ -31,6 +36,13 @@ export type Def = {
 	Reach: number, -- grip to tip, studs (used to validate hits)
 	DamageType: string, -- "Sharp" (cuts: wears joints down fast), "Blunt" (heavy knockback, can break a joint in one hit) "Pierce" (weak cuts, strong thrusts), "Lash" (the whip: stings) or "Slap" (little damage, big knockback)
 	OffGrip: number?, -- studs between the hands on the shaft (default OFF_GRIP); pole weapons hold wider
+	Shield: boolean?, -- one-handed: the left hand carries a shield instead of holding the hilt
+	-- Weight feel (optional; defaults ARM_FORCE, ARM_SPEED, ARM_RESPONSIVENESS, WRIST_RESPONSIVENESS). A lower
+	-- force and responsiveness make the weapon lag the aim, build up speed and carry on past it.
+	ArmForce: number?,
+	ArmSpeed: number?,
+	ArmResponsiveness: number?,
+	WristResponsiveness: number?,
 }
 
 export type Rig = {
@@ -40,14 +52,37 @@ export type Rig = {
 	Edge: BasePart,
 	Probe: BasePart, -- unseen copy of the Edge, a little bigger: what it overlaps counts as touched by the edge
 	Grip: Attachment,
-	OffHand: AlignPosition?, -- pulls the left hand to the hilt (nil if the rig has no left hand)
+	OffHand: AlignPosition?, -- pulls the left hand to the hilt (nil if the rig has no left hand, or a shield)
+	Shield: Model?, -- the shield on the left hand (Def.Shield)
+	ShieldWeld: Weld?,
 	Weld: Weld,
 	AlignPos: AlignPosition,
 	AlignRot: AlignOrientation,
 }
 
 -- Matched loadouts: both fighters in a duel get the same one.
+-- Since 2026-12-16 (J-Rose: "keep it simple for the kids and teens"): every duel is gladius and shield.
 Weapons.Pool = {
+	{
+		-- Dec 17 (J-Rose: "realistic feeling weight", "stronger hits"): a heavier blade pulled by a softer arm, so
+		-- the sword builds up speed, swings on past the aim and hits hard; the wrist lets the blade trail the hand.
+		Id = "GladiusShield",
+		Name = "Gladius and shield",
+		Weight = 1.1,
+		Mass = 4,
+		Reach = 3.4,
+		DamageType = "Sharp",
+		Shield = true,
+		ArmForce = 6500, -- 5200 / 28 felt "a little sluggish" (J-Rose); the client adds more in fast swings
+		ArmSpeed = 160,
+		ArmResponsiveness = 38,
+		WristResponsiveness = 30,
+	},
+} :: { Def }
+
+-- Hidden: built and equippable, but not picked at random since 2026-12-16. The test attribute DuelsWeapon
+-- (a weapon Id) still gives one.
+Weapons.Hidden = {
 	{ Id = "Longsword", Name = "Longsword", Weight = 1.0, Mass = 4, Reach = 4.8, DamageType = "Sharp" },
 	{ Id = "Mace", Name = "War mace", Weight = 1.35, Mass = 5, Reach = 4.5, DamageType = "Blunt" },
 	-- Pole weapons: long reach, strong thrusts, weak cuts. Held with the hands wide apart.
@@ -96,7 +131,7 @@ local LEATHER = Color3.fromRGB(70, 45, 30)
 -- A weapon's Edge and Handle collide with bodies and deflect off them; they are kept off their owner's own body
 -- with NoCollisionConstraints (Equip). The small parts only clash with other weapons.
 function Weapons.SetupCollisionGroups()
-	for _, name in ipairs({ "PD_Body", "PD_Root", "PD_Weapon", "PD_Edge" }) do
+	for _, name in ipairs({ "PD_Body", "PD_Root", "PD_Weapon", "PD_Edge", "PD_Limb" }) do
 		if not PhysicsService:IsCollisionGroupRegistered(name) then
 			PhysicsService:RegisterCollisionGroup(name)
 		end
@@ -111,6 +146,70 @@ function Weapons.SetupCollisionGroups()
 	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Root", false)
 	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Weapon", true)
 	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Edge", true)
+	-- PD_Limb: the solid shells round a standing fighter's arms and legs (Ragdoll.Setup). Only blades, hilts and
+	-- shields meet them; they never touch the ground, bodies or each other, so they cannot disturb the stance.
+	for _, other in ipairs({ "Default", "PD_Body", "PD_Root", "PD_Weapon", "PD_Limb" }) do
+		PhysicsService:CollisionGroupSetCollidable("PD_Limb", other, false)
+	end
+	PhysicsService:CollisionGroupSetCollidable("PD_Limb", "PD_Edge", true)
+end
+
+-- Blender models (duel_weapons_v01, Model Factory, Dec 17): a mesh for looks only, welded over the simple parts,
+-- which stay as the invisible physics and hit shapes. Until the set is uploaded and in ModelAssets (Mailbox
+-- J-005), or if loading fails, the simple parts are shown as before.
+-- Offsets: the mesh centre from the weapon's grip (the set's README).
+local MESH_SET = "duel_weapons_v01"
+local MESH_OFFSET: { [string]: CFrame } = {
+	Gladius = CFrame.new(0, 1.0, 0),
+	Shield = CFrame.new(0, -0.43, 0),
+}
+local meshCache: { [string]: MeshPart | false } = {}
+
+-- A copy of the named mesh, or nil if it is not uploaded yet or could not be loaded.
+local function loadMesh(name: string): MeshPart?
+	local cached = meshCache[name]
+	if cached == nil then
+		cached = false
+		local set = ModelAssets[MESH_SET]
+		local asset = set and set[name]
+		if asset then
+			local ok, part = pcall(function()
+				return AssetService:CreateMeshPartAsync(asset.mesh)
+			end)
+			if ok and part then
+				if asset.texture then
+					part.TextureID = asset.texture
+				end
+				cached = part
+			else
+				warn("Gladiator Duels: could not load mesh " .. name .. ": " .. tostring(part))
+			end
+		end
+		meshCache[name] = cached
+	end
+	return if cached then cached:Clone() else nil
+end
+
+-- Puts the mesh `name` on a weapon built at the origin (grip at the origin) and hides the simple parts.
+local function dressWithMesh(model: Model, name: string)
+	local mesh = loadMesh(name)
+	if not mesh then
+		return
+	end
+	for _, p in ipairs(model:GetChildren()) do
+		if p:IsA("BasePart") then
+			p.Transparency = 1
+		end
+	end
+	mesh.Name = "PD_Look"
+	mesh.CFrame = MESH_OFFSET[name] or CFrame.identity
+	mesh.Anchored = false
+	mesh.Massless = true
+	mesh.CanCollide = false
+	mesh.CanQuery = false
+	mesh.CanTouch = false
+	mesh.CastShadow = false
+	mesh.Parent = model
 end
 
 -- Makes one weapon part. cf is the part's CFrame relative to the grip (blade along +Y).
@@ -323,7 +422,7 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame, BasePa
 		off.Part1 = handle
 		off.Parent = edge
 		addTrail(edge, Vector3.new(0, -0.5, 0), Vector3.new(0, 0.5, 0))
-	elseif def.Id == "Gladius" then
+	elseif def.Id == "Gladius" or def.Id == "GladiusShield" then
 		handle =
 			makePart(model, "Handle", Vector3.new(0.28, 1.3, 0.28), CFrame.new(0, -0.3, 0), WOOD, Enum.Material.Wood)
 		makePart(model, "Guard", Vector3.new(0.8, 0.25, 0.45), CFrame.new(0, 0.45, 0), BRONZE, Enum.Material.Metal)
@@ -339,6 +438,7 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame, BasePa
 		edge = makePart(model, "Edge", Vector3.new(0.55, 2.4, 0.14), CFrame.new(0, 1.75, 0), STEEL, Enum.Material.Metal)
 		makePart(model, "Point", Vector3.new(0.3, 0.4, 0.1), CFrame.new(0, 3.1, 0), STEEL, Enum.Material.Metal)
 		addTrail(edge, Vector3.new(0, -1.1, 0), Vector3.new(0, 1.3, 0))
+		dressWithMesh(model, "Gladius")
 	elseif def.Id == "Sica" then
 		-- A straight lower blade and a tip that bends forward.
 		handle = makePart(
@@ -513,7 +613,7 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame, BasePa
 	handle.CollisionGroup = "PD_Edge"
 	edge:SetAttribute("PD_Edge", true)
 	for _, p in ipairs(model:GetChildren()) do
-		if p:IsA("BasePart") then
+		if p:IsA("BasePart") and p.Name ~= "PD_Look" then
 			p:SetAttribute("PD_Guard", true)
 		end
 	end
@@ -537,6 +637,61 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame, BasePa
 	weldModel(model, handle, edge)
 	local grip = handle.CFrame:Inverse() -- the grip (origin) in the handle's space
 	return model, handle, edge, grip, probe
+end
+
+-- The shield: a red legionary's board with a bronze rim and boss, held by a grip behind the boss. Built with the
+-- grip at the origin; the board's face points along -Y (out of the fist), its height along Z, its width along X.
+-- Every part is a guard (a blade that touches it is blocked) and marked PD_Shield (blocks are counted).
+local SHIELD_SIZE = Vector3.new(2.3, 0.22, 3.0)
+local SHIELD_RED = Color3.fromRGB(150, 30, 30)
+local function buildShield(): (Model, BasePart)
+	local model = Instance.new("Model")
+	model.Name = "PD_Shield"
+	local board = makePart(model, "Board", SHIELD_SIZE, CFrame.new(0, -0.45, 0), SHIELD_RED, Enum.Material.Wood)
+	local rimT = 0.16
+	for _, z in ipairs({ -1, 1 }) do
+		makePart(
+			model,
+			"Rim",
+			Vector3.new(SHIELD_SIZE.X + rimT, 0.26, rimT),
+			CFrame.new(0, -0.45, z * SHIELD_SIZE.Z / 2),
+			BRONZE,
+			Enum.Material.Metal
+		)
+	end
+	for _, x in ipairs({ -1, 1 }) do
+		makePart(
+			model,
+			"Rim",
+			Vector3.new(rimT, 0.26, SHIELD_SIZE.Z),
+			CFrame.new(x * SHIELD_SIZE.X / 2, -0.45, 0),
+			BRONZE,
+			Enum.Material.Metal
+		)
+	end
+	makePart(
+		model,
+		"Boss",
+		Vector3.new(0.7, 0.7, 0.7),
+		CFrame.new(0, -0.6, 0),
+		BRONZE,
+		Enum.Material.Metal,
+		Enum.PartType.Ball
+	)
+	for _, p in ipairs(model:GetChildren()) do
+		if p:IsA("BasePart") then
+			p:SetAttribute("PD_Guard", true)
+			p:SetAttribute("PD_Shield", true)
+		end
+	end
+	dressWithMesh(model, "Shield")
+	model.PrimaryPart = board
+	for _, p in ipairs(model:GetChildren()) do
+		if p:IsA("BasePart") and p ~= board then
+			weldTo(board, p, board.CFrame:Inverse() * p.CFrame, CFrame.identity, "PD_PartWeld")
+		end
+	end
+	return model, board
 end
 
 local function findPart(character: Model, names: { string }): BasePart?
@@ -564,6 +719,20 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	local handGrip = (isR15 and CFrame.new(0, -0.15, 0) or CFrame.new(0, -1, 0))
 		* CFrame.Angles(math.pi + GRIP_TILT, 0, 0)
 	model:PivotTo(rightHand.CFrame * handGrip * grip:Inverse())
+	-- Shield on the left hand, put on before the no-collision pass below so the own blade never hits it.
+	local leftHand = findPart(character, { "LeftHand", "Left Arm" })
+	local shield: Model? = nil
+	local shieldWeld: Weld? = nil
+	if def.Shield and leftHand then
+		local s, board = buildShield()
+		-- With the forearm pointing forward (DuelPose), the hand's Z axis stands upright: so does the shield's long side.
+		local handHold = if leftHand.Name == "LeftHand" then CFrame.new(0, -0.15, 0) else CFrame.new(0, -1, 0)
+		s:PivotTo(leftHand.CFrame * handHold)
+		s.Parent = character
+		shieldWeld = weldTo(leftHand, board, handHold * CFrame.new(0, -0.45, 0), CFrame.identity, "PD_ShieldWeld")
+		shield = s
+		character:SetAttribute("PD_Shield", true)
+	end
 	-- The blade and hilt collide with bodies, but never with their owner's.
 	for _, d in ipairs(character:GetDescendants()) do
 		if d:IsA("BasePart") then
@@ -577,6 +746,29 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 		end
 	end
 	model.Parent = character
+	-- Dec 17 (J-Rose: "more collision"): the shield is solid against the other fighter's body and blade (it can
+	-- bump and push), but never against its owner's own body or weapon.
+	if shield then
+		local own: { BasePart } = {}
+		for _, d in ipairs(character:GetDescendants()) do
+			if d:IsA("BasePart") and not d:IsDescendantOf(shield) then
+				table.insert(own, d)
+			end
+		end
+		for _, p in ipairs(shield:GetDescendants()) do
+			if p:IsA("BasePart") and p.Name ~= "PD_Look" then
+				p.CollisionGroup = "PD_Edge"
+				p.CanCollide = true
+				for _, d in ipairs(own) do
+					local off = Instance.new("NoCollisionConstraint")
+					off.Name = "PD_OwnBody"
+					off.Part0 = p
+					off.Part1 = d
+					off.Parent = p
+				end
+			end
+		end
+	end
 	local weld = weldTo(rightHand, handle, handGrip, grip, "PD_GripWeld")
 
 	local att = Instance.new("Attachment")
@@ -600,9 +792,9 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	alignPos.Attachment0 = att
 	alignPos.Attachment1 = target
 	alignPos.ReactionForceEnabled = true
-	alignPos.MaxForce = ARM_FORCE
-	alignPos.MaxVelocity = ARM_SPEED
-	alignPos.Responsiveness = ARM_RESPONSIVENESS
+	alignPos.MaxForce = def.ArmForce or ARM_FORCE
+	alignPos.MaxVelocity = def.ArmSpeed or ARM_SPEED
+	alignPos.Responsiveness = def.ArmResponsiveness or ARM_RESPONSIVENESS
 	alignPos.Parent = handle
 
 	local alignRot = Instance.new("AlignOrientation")
@@ -613,7 +805,7 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	alignRot.ReactionTorqueEnabled = true
 	alignRot.MaxTorque = WRIST_TORQUE
 	alignRot.MaxAngularVelocity = WRIST_SPEED
-	alignRot.Responsiveness = WRIST_RESPONSIVENESS
+	alignRot.Responsiveness = def.WristResponsiveness or WRIST_RESPONSIVENESS
 	alignRot.Parent = handle
 
 	-- The left hand holds the hilt below the right one. It is pulled there rather than welded, so the fighter's
@@ -623,8 +815,7 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	offGrip.CFrame = grip * CFrame.new(0, -(def.OffGrip or OFF_GRIP), 0)
 	offGrip.Parent = handle
 	local offHand: AlignPosition? = nil
-	local leftHand = findPart(character, { "LeftHand", "Left Arm" })
-	if leftHand then
+	if leftHand and not def.Shield then
 		local palm = Instance.new("Attachment")
 		palm.Name = "PD_OffHand"
 		palm.Position = if leftHand.Name == "LeftHand" then Vector3.new(0, -0.15, 0) else Vector3.new(0, -1, 0)
@@ -643,8 +834,11 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	end
 
 	character:SetAttribute("PD_WeaponId", def.Id)
+	character:SetAttribute("PD_OneHanded", if def.Shield then true else nil) -- the client aims it from the shoulder
 	return {
 		OffHand = offHand,
+		Shield = shield,
+		ShieldWeld = shieldWeld,
 		Def = def,
 		Model = model,
 		Handle = handle,
@@ -659,7 +853,8 @@ end
 
 -- Weapon-arm injury: scales the grip's pull and wrist torque (1 = healthy).
 function Weapons.SetArmStrength(rig: Rig, mult: number)
-	rig.AlignPos.MaxForce = ARM_FORCE * mult
+	rig.AlignPos.MaxForce = (rig.Def.ArmForce or ARM_FORCE) * mult
+	rig.AlignPos:SetAttribute("PD_BaseForce", rig.AlignPos.MaxForce) -- the owner's client boosts from this
 	rig.AlignRot.MaxTorque = WRIST_TORQUE * mult
 end
 
@@ -692,7 +887,61 @@ function Weapons.Regrip(rig: Rig)
 	rig.AlignRot.Enabled = true
 end
 
+-- Knocks the shield off the hand (lowered: the fighter cannot block) until RegripShield.
+function Weapons.DropShield(rig: Rig)
+	if rig.ShieldWeld then
+		rig.ShieldWeld.Enabled = false
+	end
+	local character = rig.Model.Parent
+	if character then
+		character:SetAttribute("PD_Shield", false)
+	end
+end
+
+function Weapons.RegripShield(rig: Rig)
+	local w, shield = rig.ShieldWeld, rig.Shield
+	if not w or not shield or not shield.Parent then
+		return
+	end
+	if w.Part0 then
+		shield:PivotTo(w.Part0.CFrame * w.C0 * w.C1:Inverse())
+	end
+	w.Enabled = true
+	local character = rig.Model.Parent
+	if character then
+		character:SetAttribute("PD_Shield", true)
+	end
+end
+
+-- The shield breaks: its pieces fall off and are cleared a few seconds later. The fighter fights on with the
+-- sword only.
+function Weapons.BreakShield(rig: Rig)
+	local shield = rig.Shield
+	Weapons.DropShield(rig)
+	rig.Shield = nil
+	rig.ShieldWeld = nil
+	if shield then
+		for _, d in ipairs(shield:GetDescendants()) do
+			if d:IsA("Weld") then
+				d:Destroy()
+			elseif d:IsA("BasePart") then
+				d:SetAttribute("PD_Guard", nil)
+				d:SetAttribute("PD_Shield", nil)
+				d.CanQuery = false
+			end
+		end
+		shield.Parent = workspace
+		Debris:AddItem(shield, 4)
+	end
+end
+
 function Weapons.Unequip(character: Model?, rig: Rig?)
+	if rig and rig.Shield then
+		rig.Shield:Destroy()
+	end
+	if character then
+		character:SetAttribute("PD_Shield", nil)
+	end
 	if rig then
 		if rig.OffHand and rig.OffHand.Attachment0 then
 			rig.OffHand.Attachment0:Destroy()
@@ -701,6 +950,7 @@ function Weapons.Unequip(character: Model?, rig: Rig?)
 	end
 	if character then
 		character:SetAttribute("PD_WeaponId", nil)
+		character:SetAttribute("PD_OneHanded", nil)
 	end
 end
 

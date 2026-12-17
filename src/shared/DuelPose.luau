@@ -33,7 +33,10 @@ local STANCE_LEAN = math.rad(4) -- forward lean at rest
 local MOVE_LEAN = math.rad(5) -- extra lean at full speed, forward or back
 local STRAFE_LEAN = math.rad(4)
 local LUNGE_LEAN = math.rad(14) -- extra forward lean at the end of a thrust
-local AIM_TWIST = 0.35 -- share of the aim's yaw the chest follows
+local AIM_TWIST = 0.45 -- share of the aim's yaw the chest follows (0.35 until Dec 17)
+-- A fast swing is thrown from the hips: the hips and chest turn ahead of the aim by this much per rad/s of aim
+-- speed, up to SWING_TURN_MAX (Dec 17, J-Rose: "more natural").
+local SWING_LEAD, SWING_TURN_MAX = 0.06, math.rad(30)
 local AIM_ARCH = 0.15 -- share of the aim's pitch the chest follows (leans back for a high guard)
 local FULL_SPEED = 12 -- studs/s that counts as full speed for leans and steps
 
@@ -57,6 +60,12 @@ local GUARD_LIFT = math.rad(38) -- free arm: upper arm raised forward
 local GUARD_ELBOW = math.rad(100)
 local BLOCK_LIFT = math.rad(70)
 local GUARD_SWING = 0.25 -- share of the aim's yaw the free arm swings with, for balance
+-- Shield arm (character attribute PD_Shield): the forearm points forward, so the shield (gripped behind its boss)
+-- stands upright in front of the body. Elbow + lift = 90 degrees keeps the forearm level. Raised, the arm comes
+-- in across the chest and up, so the shield covers from the eyes to the belt (J-Rose, Dec 17: it was "up in
+-- the air"). Lowered, it is held at the side, lower down.
+local SHIELD_REST_LIFT, SHIELD_REST_ELBOW, SHIELD_REST_YAW = math.rad(15), math.rad(70), math.rad(0)
+local SHIELD_UP_LIFT, SHIELD_UP_ELBOW, SHIELD_UP_YAW = math.rad(50), math.rad(40), math.rad(-38)
 local ELBOW_POLE = Vector3.new(0.55, -1, 0.4) -- where the weapon elbow points, in chest space (out, down, back)
 local OFF_ELBOW_POLE = Vector3.new(-0.7, -1, 0.3) -- the same for the left elbow while its hand is on the hilt
 -- Where the hands work: the weapon hand sits HAND_REACH from a point at the belt (HANDS_CENTRE: X right, Y from
@@ -125,6 +134,7 @@ export type Input = {
 	shoveLift: number?, -- free arm pose during a shove (shoulder lift, elbow bend), nil when not shoving
 	shoveElbow: number,
 	focus: Vector3?, -- what to look at (the opponent's head)
+	yawSpeed: number?, -- how fast the aim is turning (rad/s): the chest and hips lead into a fast swing
 }
 
 -- ===== Maths =====
@@ -436,9 +446,10 @@ function DuelPose.step(p: Pose, dt: number, input: Input)
 	local lunge = math.clamp(input.lunge, 0, 1)
 
 	-- Hips and chest
-	local rootRot = CFrame.Angles(0, STANCE_YAW, 0)
+	local lead = math.clamp((input.yawSpeed or 0) * SWING_LEAD, -SWING_TURN_MAX, SWING_TURN_MAX)
+	local rootRot = CFrame.Angles(0, STANCE_YAW - lead * 0.5, 0)
 		* CFrame.Angles(-STANCE_LEAN - MOVE_LEAN * forward - LUNGE_LEAN * lunge, 0, -STRAFE_LEAN * strafe + SWAY * sway)
-	local waistRot = CFrame.Angles(0, -input.yaw * AIM_TWIST, 0)
+	local waistRot = CFrame.Angles(0, -input.yaw * AIM_TWIST - lead * 0.5, 0)
 		* CFrame.Angles(input.pitch * AIM_ARCH + BREATH * breath, 0, -SWAY * sway * 0.6)
 	setJoint(joints.Root, rootRot)
 	setJoint(joints.Waist, waistRot)
@@ -469,6 +480,12 @@ function DuelPose.step(p: Pose, dt: number, input: Input)
 	elseif shoveLift then
 		setJoint(joints.LeftShoulder, CFrame.Angles(0, -STANCE_YAW, 0) * CFrame.Angles(shoveLift, 0, 0))
 		setJoint(joints.LeftElbow, CFrame.Angles(input.shoveElbow, 0, 0))
+	elseif p.character:GetAttribute("PD_Shield") == true then
+		local up = input.blocking
+		local lift = (if up then SHIELD_UP_LIFT else SHIELD_REST_LIFT) + BREATH * breath
+		local yaw = if up then SHIELD_UP_YAW else SHIELD_REST_YAW + input.yaw * GUARD_SWING
+		setJoint(joints.LeftShoulder, CFrame.Angles(0, yaw, 0) * CFrame.Angles(lift, 0, 0))
+		setJoint(joints.LeftElbow, CFrame.Angles(if up then SHIELD_UP_ELBOW else SHIELD_REST_ELBOW, 0, 0))
 	else
 		local lift = (if input.blocking then BLOCK_LIFT else GUARD_LIFT) + BREATH * breath - math.rad(6) * forward
 		setJoint(
@@ -502,5 +519,50 @@ function DuelPose.step(p: Pose, dt: number, input: Input)
 end
 
 DuelPose.HAND_REACH = HAND_REACH
+
+-- A hit's push (Dec 17, J-Rose: "on their feet"). The fighter is planted: the root (and so the feet) slides
+-- at most ROOT_SHOVE studs/s and never up, the upper body takes the whole push and rocks back on its muscles,
+-- and the legs take none. velocity: studs/s, from the server.
+local ROOT_SHOVE = 14
+local UPPER = {
+	UpperTorso = 1,
+	Torso = 1,
+	Head = 1.1,
+	LowerTorso = 0.5,
+	LeftUpperArm = 0.8,
+	RightUpperArm = 0.8,
+	LeftLowerArm = 0.8,
+	RightLowerArm = 0.8,
+	LeftHand = 0.8,
+	RightHand = 0.8,
+	["Left Arm"] = 0.8,
+	["Right Arm"] = 0.8,
+}
+-- hitPart, hitVelocity (optional): the struck part also takes this velocity, whichever part it is.
+function DuelPose.Shove(character: Model, velocity: Vector3, hitPart: string?, hitVelocity: Vector3?)
+	if hitPart and hitVelocity then
+		local struck = character:FindFirstChild(hitPart)
+		if struck and struck:IsA("BasePart") and struck.Name ~= "HumanoidRootPart" and not struck.Anchored then
+			struck:ApplyImpulse(hitVelocity * struck.AssemblyMass)
+		end
+	end
+	local flat = Vector3.new(velocity.X, 0, velocity.Z)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") and part.AssemblyRootPart == part and not part.Anchored then
+			if part == root then
+				local push = if flat.Magnitude > ROOT_SHOVE then flat.Unit * ROOT_SHOVE else flat
+				part.AssemblyLinearVelocity += push
+			else
+				local share = UPPER[part.Name]
+				if share then
+					part.AssemblyLinearVelocity += flat * share
+				elseif part.Parent ~= character then
+					part.AssemblyLinearVelocity += flat -- a loose piece (a dropped weapon or shield)
+				end
+			end
+		end
+	end
+end
 
 return DuelPose

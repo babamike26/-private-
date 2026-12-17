@@ -36,13 +36,21 @@ local TORQUE: { [string]: number } = {
 	RightAnkle = 600,
 }
 local DEFAULT_TORQUE = 800
+-- Weight (Dec 17, J-Rose: "a center of gravity, like they're on their feet", "more gravity"):
+-- the body parts are this many times denser (arms less, so the sword arm stays quick), gravity pulls the body
+-- EXTRA_GRAVITY times harder than the world's on top (a VectorForce per part, the duel only), and every
+-- muscle is TORQUE_SCALE times stronger to carry the extra weight. A blade meets a heavy body instead of
+-- batting a light limb aside, and a hit rocks the fighter instead of lifting him.
+local BODY_DENSITY, ARM_DENSITY = 3, 1.5
+local EXTRA_GRAVITY = 1.0
+local TORQUE_SCALE = 3
 local RESPONSIVENESS = 30
 local MAX_ANGULAR_SPEED = 25 -- rad/s: stops limbs snapping instantly, gives the swaying feel
 
 local DUEL_WALKSPEED = 12
 -- Ragdolled, the HumanoidRootPart is its own assembly of under 3 mass, lighter than a weapon. The weapon's pull
 -- pushes back on it (reaction force), which tossed fighters around. A heavy root keeps the stance planted.
-local ROOT_MASS = 40
+local ROOT_MASS = 80 -- 40 until Dec 17: the body is heavier now (BODY_DENSITY, EXTRA_GRAVITY)
 -- R15 fighters stand this much lower (share of the Humanoid's HipHeight), so the legs have room to bend into
 -- a fighting stance and to step. ReplicatedStorage.DuelPose places the feet on the ground from HipHeight.
 local CROUCH = 0.04
@@ -76,6 +84,7 @@ type Saved = {
 	jointMult: { [string]: number }, -- injury multiplier per joint (1 = healthy)
 	groups: { [BasePart]: string },
 	collide: { [BasePart]: boolean },
+	props: { [BasePart]: PhysicalProperties? }, -- each body part's own physical properties, put back in Teardown
 	walkSpeed: number,
 	jumpPower: number,
 	jumpHeight: number,
@@ -164,6 +173,7 @@ function Ragdoll.Setup(character: Model): boolean
 		limp = false,
 		root = root,
 		rootProps = root.CustomPhysicalProperties,
+		props = {},
 		animate = nil,
 	}
 	saved[character] = s
@@ -186,11 +196,71 @@ function Ragdoll.Setup(character: Model): boolean
 
 	-- Collision groups (see Weapons.SetupCollisionGroups)
 	for _, d in ipairs(character:GetDescendants()) do
-		if d:IsA("BasePart") and not d:FindFirstAncestor("PD_Weapon") then
+		if d:IsA("BasePart") and not d:FindFirstAncestor("PD_Weapon") and not d:FindFirstAncestor("PD_Shield") then
 			s.groups[d] = d.CollisionGroup
 			s.collide[d] = d.CanCollide
 			d.CollisionGroup = (d == root) and "PD_Root" or "PD_Body"
+			if d ~= root then
+				-- Heavier body parts, and the extra pull of gravity on each
+				s.props[d] = d.CustomPhysicalProperties
+				local isArm = string.find(d.Name, "Arm") ~= nil or string.find(d.Name, "Hand") ~= nil
+				local base = PhysicalProperties.new(d.Material)
+				d.CustomPhysicalProperties = PhysicalProperties.new(
+					base.Density * (if isArm then ARM_DENSITY else BODY_DENSITY),
+					base.Friction,
+					base.Elasticity,
+					base.FrictionWeight,
+					base.ElasticityWeight
+				)
+			end
 		end
+		if d:IsA("BasePart") and d ~= root and s.groups[d] then
+			-- (not the root: the Humanoid holds it up, and an outside pull would sink it)
+			local weightAtt = Instance.new("Attachment")
+			weightAtt.Name = "PD_WeightAtt"
+			weightAtt.Parent = d
+			local weight = Instance.new("VectorForce")
+			weight.Name = "PD_Weight"
+			weight.Attachment0 = weightAtt
+			weight.RelativeTo = Enum.ActuatorRelativeTo.World
+			weight.ApplyAtCenterOfMass = true
+			weight.Force = Vector3.new(0, -d:GetMass() * workspace.Gravity * EXTRA_GRAVITY, 0)
+			weight.Parent = d
+		end
+	end
+
+	-- Solid limbs (Dec 17, J-Rose: "more collision"). A Humanoid switches CanCollide off on its arms and legs
+	-- every frame while it stands, so until now a blade passed straight through them: only the torso and head
+	-- were solid. Each limb part gets an unseen shell welded to it that IS solid, to blades and shields only
+	-- (collision group PD_Limb). A blade now stops on an arm or a leg and pushes it.
+	local limbs: { BasePart } = {}
+	for part in pairs(s.groups) do
+		local n = part.Name
+		if
+			part ~= root
+			and part.Parent == character
+			and (string.find(n, "Arm") or string.find(n, "Hand") or string.find(n, "Leg") or string.find(n, "Foot"))
+		then
+			table.insert(limbs, part)
+		end
+	end
+	for _, part in ipairs(limbs) do
+		local shell = Instance.new("Part")
+		shell.Name = "PD_Col"
+		shell.Size = part.Size
+		shell.CFrame = part.CFrame
+		shell.Transparency = 1
+		shell.Massless = true
+		shell.CanCollide = true
+		shell.CanTouch = false
+		shell.CastShadow = false
+		shell.CollisionGroup = "PD_Limb"
+		local weld = Instance.new("WeldConstraint")
+		weld.Name = "PD_ColWeld"
+		weld.Part0 = part
+		weld.Part1 = shell
+		weld.Parent = shell
+		shell.Parent = part
 	end
 
 	local isR15 = character:FindFirstChild("UpperTorso") ~= nil
@@ -253,7 +323,7 @@ function Ragdoll.Setup(character: Model): boolean
 		align.RigidityEnabled = false
 		align.Responsiveness = RESPONSIVENESS
 		align.MaxAngularVelocity = MAX_ANGULAR_SPEED
-		local torque = TORQUE[key] or DEFAULT_TORQUE
+		local torque = (TORQUE[key] or DEFAULT_TORQUE) * TORQUE_SCALE
 		align.MaxTorque = torque
 		align.Parent = part1
 		s.aligns[align] = torque
@@ -395,9 +465,11 @@ function Ragdoll.Teardown(character: Model)
 			and not d:IsA("Model")
 			and d.Parent
 			and not d:FindFirstAncestor("PD_Weapon")
+			and not d:FindFirstAncestor("PD_Shield")
 		then
 			if
 				d:IsA("Attachment")
+				or d.Name == "PD_Col"
 				or d:IsA("Constraint")
 				or d:IsA("NoCollisionConstraint")
 				or d:IsA("AlignOrientation")
@@ -424,6 +496,11 @@ function Ragdoll.Teardown(character: Model)
 	end
 	if s.root.Parent then
 		s.root.CustomPhysicalProperties = s.rootProps
+	end
+	for part, props in pairs(s.props) do
+		if part.Parent then
+			part.CustomPhysicalProperties = props
+		end
 	end
 	local animate = s.animate
 	if animate and animate.Parent then
