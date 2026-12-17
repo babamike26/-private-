@@ -80,12 +80,12 @@ local PLATEAU_R = 52 -- summit plaza radius (the citadel stands on its back half
 local CS = PLATEAU_R / 40 -- the citadel's scale
 local TRACK_W = 60 -- normal road width: room for all 20 balls at once (SECTIONS change it)
 local TRACK_T = 1.5 -- road thickness
-local ARCH_H = (TRACK_W + 1) / 2 + 6 -- the finish arch's height to the top of its opening's stonework
+local RUN_OFF = 8 -- studs of road past the finish line before it ends over the lava
 local WALL_H = 15 -- invisible walls stand this high over the road on both sides
 local RAIL_H = 4.5 -- rails are taller than half a ball, so a ball can't bounce over them
 local R_START = PLATEAU_R + 29 -- road centre where it leaves the summit
-local R_END = 188 -- road centre at the bottom of the spiral (the sand rings fall away out to FALL_OUTER)
-local R_FINISH = 204 -- the finish line, on a bridge over the lava: the arch stands close to the arena wall and the exit tunnel runs into it
+local R_END = 186 -- road centre at the bottom of the spiral (the sand rings fall away out to FALL_OUTER)
+local R_FINISH = 190 -- the finish line: a short bridge off the foot of the spiral that ends in the air over the lava
 local TURNS = 3
 local SEG_LEN = 4 -- studs between track samples
 local BANK = math.rad(8) -- the spiral is banked: its outer edge is higher
@@ -1375,33 +1375,6 @@ local function loopsAt(path: Path, angle: number): { Loop }
 	return found
 end
 
--- the exit tunnel behind the finish line (the builder and the race both use it): it runs on along the last
--- direction of the road from the finish line to just in front of the arena wall. Distances are along that
--- direction from the finish line. A finished ball glides in to `parkDist`, behind the last (solid) veil at
--- `hideDist`, so it disappears into the dark instead of stopping at the line.
-type Exit = { last: Vector3, fu: Vector3, width: number, height: number, startDist: number, hideDist: number, parkDist: number, endDist: number }
-local function exitGeometry(path: Path): Exit
-	local points = path.points
-	local last = points[#points]
-	local fu = horizontal(last - points[#points - 1]).Unit
-	local tunnelEnd = 218.5 -- just in front of the arena wall
-	local reach = (tunnelEnd - horizontal(last).Magnitude) / math.max(0.3, fu:Dot(horizontal(last).Unit))
-	local startDist = 3.5
-	local endDist = math.max(startDist + 14, reach)
-	local parkDist = endDist - BALL_SIZE / 2 - 1.2
-	local hideDist = parkDist - BALL_SIZE / 2 - 1.5
-	return {
-		last = last,
-		fu = fu,
-		width = TRACK_W + 1,
-		height = ARCH_H - 5,
-		startDist = startDist,
-		hideDist = hideDist,
-		parkDist = parkDist,
-		endDist = endDist,
-	}
-end
-
 local function buildMountain(path: Path, rig: Rig?): Mountain
 	local model = Instance.new("Model")
 	model.Name = "MountOlympus"
@@ -2174,91 +2147,29 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		local prev = points[#points - 1]
 		local fu = horizontal(last - prev).Unit
 		local right = fu:Cross(Vector3.yAxis).Unit
-		-- past the finish line the road runs on into the exit: the triumphal arch stands against the arena wall
-		-- with a dark gateway in it, and the balls roll in under the arch and stop at the gate
-		local runLen = 4
+		-- past the finish line the road runs a few studs on and simply ends over the lava: finished balls roll off
+		-- the edge and dive in (see the race)
+		local runLen = RUN_OFF
 		local runCf = CFrame.fromMatrix(last + fu * (runLen / 2) - Vector3.new(0, TRACK_T / 2, 0), right, Vector3.yAxis, -fu)
-		local runFloor = part(model, "ExitRoad", Vector3.new(TRACK_W, TRACK_T, runLen + 1), runCf, MARBLE, Enum.Material.Marble)
-		solid(runFloor)
+		solid(part(model, "ExitRoad", Vector3.new(TRACK_W, TRACK_T, runLen + 1), runCf, MARBLE, Enum.Material.Marble))
+		part(deco, "EdgeLip", Vector3.new(TRACK_W + 2, 0.5, 1), runCf * CFrame.new(0, TRACK_T / 2 + 0.25, -runLen / 2), GOLD, Enum.Material.Metal)
+		part(deco, "EdgeRock", Vector3.new(TRACK_W - 1, 5, runLen + 1), runCf * CFrame.new(0, -TRACK_T / 2 - 2.5, 0), ROCK_LOW, Enum.Material.Rock)
 		for _, s in ipairs({ -1, 1 }) do
 			local railCf = runCf * CFrame.new(s * (TRACK_W / 2 + 0.5), RAIL_H / 2, 0)
-			local rail = part(model, "Rail", Vector3.new(1, RAIL_H, runLen + 1), railCf, MARBLE_DARK, Enum.Material.Marble)
-			solid(rail)
+			solid(part(model, "Rail", Vector3.new(1, RAIL_H, runLen + 1), railCf, MARBLE_DARK, Enum.Material.Marble))
 			part(deco, "Coping", Vector3.new(1.4, 0.4, runLen + 1), railCf * CFrame.new(0, RAIL_H / 2 + 0.2, 0), GOLD, Enum.Material.Metal)
 		end
-		local acf = CFrame.fromMatrix(last + fu * (runLen + 0.5), right, Vector3.yAxis, -fu)
-		part(deco, "GateLintel", Vector3.new(TRACK_W + 2, 1, 1.4), acf * CFrame.new(0, ARCH_H + 0.2, -3.2), GOLD, Enum.Material.Metal)
-		-- the tunnel: through the arch the road runs into a dark tunnel on the sand strip. Inside it is black, and
-		-- see-through black veils get darker and darker until the last is solid, so a ball rolling in fades out of
-		-- sight. Outside it is clad in stone, so from the arena it reads as part of the arch, not a black box, and
-		-- nothing of it casts a shadow. The veils can't be touched: finished balls glide through them (see the race).
-		local BLACK = Color3.fromRGB(6, 5, 5)
-		local ex = exitGeometry(path)
-		local tunnelW, tunnelH = ex.width, ex.height
-		local startDist, endDist = ex.startDist, ex.endDist
-		local len = endDist - startDist
-		local mid = last + fu * ((startDist + endDist) / 2)
-		local tcf = CFrame.fromMatrix(mid, right, Vector3.yAxis, -fu) -- LookVector = into the tunnel
-		local function noShadow(p: BasePart): BasePart
-			p.CastShadow = false
-			return p
-		end
-		local fl = part(model, "TunnelFloor", Vector3.new(tunnelW, TRACK_T, len + 0.6), tcf * CFrame.new(0, -TRACK_T / 2, 0), Color3.fromRGB(26, 22, 20), Enum.Material.Slate)
-		solid(noShadow(fl))
-		for _, sd in ipairs({ -1, 1 }) do
-			-- black inside, stone outside
-			local wall = part(model, "TunnelWall", Vector3.new(1.4, tunnelH, len + 0.6), tcf * CFrame.new(sd * (tunnelW / 2 + 0.7), tunnelH / 2 - TRACK_T, 0), BLACK, Enum.Material.SmoothPlastic)
-			solid(noShadow(wall))
-			noShadow(part(deco, "TunnelShell", Vector3.new(2, tunnelH + 3.2, len + 1), tcf * CFrame.new(sd * (tunnelW / 2 + 2.4), tunnelH / 2 - TRACK_T + 0.6, 0), MARBLE_SHADE, Enum.Material.Marble))
-			noShadow(part(deco, "TunnelShellBase", Vector3.new(2.6, 1.2, len + 1.2), tcf * CFrame.new(sd * (tunnelW / 2 + 2.4), -TRACK_T + 0.1, 0), MARBLE_DARK, Enum.Material.Marble))
-		end
-		noShadow(part(deco, "TunnelRoof", Vector3.new(tunnelW + 2.8, 1.4, len + 0.6), tcf * CFrame.new(0, tunnelH - TRACK_T + 0.7, 0), BLACK, Enum.Material.SmoothPlastic))
-		noShadow(part(deco, "TunnelShellRoof", Vector3.new(tunnelW + 7, 1.6, len + 1.4), tcf * CFrame.new(0, tunnelH - TRACK_T + 2.2, 0), MARBLE_SHADE, Enum.Material.Marble))
-		noShadow(part(deco, "TunnelShellCoping", Vector3.new(tunnelW + 7.6, 0.6, len + 1.8), tcf * CFrame.new(0, tunnelH - TRACK_T + 3.3, 0), GOLD, Enum.Material.Metal))
-		-- the veils: from nearly clear at the mouth to solid black (the last one hides the finished balls behind it)
-		local veilCount = math.max(4, math.floor((ex.hideDist - startDist - 1) / 2))
-		for k = 1, veilCount do
-			local d = startDist + 1 + (k - 1) * (ex.hideDist - startDist - 1) / (veilCount - 1)
-			local t = (k - 1) / (veilCount - 1)
-			local vp = last + fu * d + Vector3.new(0, tunnelH / 2 - TRACK_T, 0)
-			local veil = part(deco, "TunnelDark", Vector3.new(tunnelW, tunnelH, 0.2), CFrame.lookAt(vp, vp + fu), BLACK, Enum.Material.SmoothPlastic)
-			veil.Transparency = if k == veilCount then 0 else 0.85 * (1 - t) ^ 1.4
-			veil.CastShadow = false
-		end
-		local endP = last + fu * endDist
-		local endWall = part(model, "TunnelEnd", Vector3.new(tunnelW + 2.8, tunnelH + 1.4, 2), CFrame.lookAt(endP + Vector3.new(0, tunnelH / 2 - TRACK_T, 0), endP + Vector3.new(0, tunnelH / 2 - TRACK_T, 0) + fu), BLACK, Enum.Material.SmoothPlastic)
-		solid(noShadow(endWall))
-		local capP = endP + fu * 1.6 + Vector3.new(0, tunnelH / 2 - TRACK_T + 0.6, 0)
-		noShadow(part(deco, "TunnelShellEnd", Vector3.new(tunnelW + 7, tunnelH + 3.2, 1.2), CFrame.lookAt(capP, capP + fu), MARBLE_SHADE, Enum.Material.Marble))
+		-- the finish gate: two gilded columns with eagles' perches, a gold beam and crimson banners over the line
+		local gcf = CFrame.fromMatrix(last, right, Vector3.yAxis, -fu)
 		for _, s in ipairs({ -1, 1 }) do
-			local pier = part(deco, "ArchPier", Vector3.new(6, ARCH_H + 2, 6), acf * CFrame.new(s * (TRACK_W / 2 + 3.5), ARCH_H / 2 + 1, 0), MARBLE, Enum.Material.Marble)
-			solid(pier)
-			column(deco, (acf * CFrame.new(s * (TRACK_W / 2 + 3.5), 0, -3.8)).Position, ARCH_H - 1, 0.9, false, true)
+			local foot = (gcf * CFrame.new(s * (TRACK_W / 2 + 2.6), -TRACK_T, 0)).Position
+			part(deco, "GatePlinth", Vector3.new(4.5, 3, 4.5), CFrame.new(foot + Vector3.new(0, 1.5, 0)), MARBLE_DARK, Enum.Material.Marble)
+			column(deco, foot + Vector3.new(0, 3, 0), 22, 1.4, false, true)
+			part(deco, "GateOrb", Vector3.new(2.4, 2.4, 2.4), CFrame.new(foot + Vector3.new(0, 26.2, 0)), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
 		end
-		arch(deco, acf, TRACK_W + 1, ARCH_H - (TRACK_W + 1) / 2 - 1.6, 1.6, 6.4, MARBLE, Enum.Material.Marble, ARCH_H)
-		local attic = part(deco, "ArchAttic", Vector3.new(TRACK_W + 14, 6, 7), acf * CFrame.new(0, ARCH_H + 5, 0), MARBLE, Enum.Material.Marble)
-		local inscription = Instance.new("SurfaceGui")
-		inscription.Name = "Inscription"
-		inscription.Face = Enum.NormalId.Back -- the side the balls roll up to
-		inscription.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-		inscription.PixelsPerStud = 20
-		inscription.LightInfluence = 1
-		local words = Instance.new("TextLabel")
-		words.BackgroundTransparency = 1
-		words.Size = UDim2.fromScale(0.9, 0.6)
-		words.Position = UDim2.fromScale(0.05, 0.2)
-		words.Text = "SENATVS POPVLVSQVE ROMANVS"
-		words.Font = Enum.Font.Fondamento
-		words.TextScaled = true
-		words.TextColor3 = Color3.fromRGB(120, 92, 40)
-		words.Parent = inscription
-		inscription.Parent = attic
-		part(deco, "ArchFrieze", Vector3.new(TRACK_W + 14.2, 1, 7.2), acf * CFrame.new(0, ARCH_H + 2.5, 0), GOLD, Enum.Material.Metal)
-		part(deco, "ArchBeam", Vector3.new(TRACK_W + 1, 2, 6.4), acf * CFrame.new(0, ARCH_H + 1, 0), MARBLE_DARK, Enum.Material.Marble)
-		-- a gold chariot (quadriga) on top
-		part(deco, "Quadriga", Vector3.new(5, 3, 4), acf * CFrame.new(0, ARCH_H + 9.5, 0), GOLD, Enum.Material.Metal)
-		for h = -1.5, 1.5 do
-			part(deco, "QuadrigaHorse", Vector3.new(1, 3.2, 4), acf * CFrame.new(h * 1.4, ARCH_H + 9.8, -4), GOLD, Enum.Material.Metal)
+		part(deco, "GateBeam", Vector3.new(TRACK_W + 9, 1.4, 1.6), gcf * CFrame.new(0, 22.6, 0), GOLD, Enum.Material.Metal)
+		for k = -2, 2 do
+			banner(deco, gcf * CFrame.new(k * (TRACK_W / 5), 18.4, 0) * CFrame.Angles(0, math.pi, 0), 5, 6.5)
 		end
 		for k = 0, 7 do
 			local x = -TRACK_W / 2 + (k + 0.5) * TRACK_W / 8
@@ -2621,25 +2532,26 @@ function OlympusRoll.Run(ctx: any): { Player }
 		local path = buildPath()
 		local points = path.points
 		local last = #points
-		local exit = exitGeometry(path)
 		local jumps = jumpRanges(path)
-		-- a finished ball doesn't stop at the line: it glides on into the dark tunnel, through the veils, and parks
-		-- behind the last (solid) one, out of sight
-		local function glideIntoTunnel(r: Racer)
+		-- a finished ball doesn't stop at the line: it rolls on off the end of the road and dives into the lava
+		local function diveOffTheEnd(r: Racer)
 			local ball = r.ball
 			ball.Anchored = true
-			local offset = ball.Position - exit.last
-			local along = offset:Dot(exit.fu)
-			local side = exit.fu:Cross(Vector3.yAxis).Unit
-			local room = exit.width / 2 - BALL_SIZE / 2 - 0.6
-			local lateral = math.clamp(offset:Dot(side), -room, room)
-			local target = exit.last + exit.fu * exit.parkDist + side * lateral + Vector3.new(0, BALL_SIZE / 2, 0)
-			local seconds = math.clamp((exit.parkDist - along) / 8, 1.2, 3)
-			TweenService:Create(
-				ball,
-				TweenInfo.new(seconds, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
-				{ CFrame = CFrame.new(target) * ball.CFrame.Rotation }
-			):Play()
+			local lastP = points[last]
+			local fu = horizontal(lastP - points[last - 1]).Unit
+			local side = fu:Cross(Vector3.yAxis).Unit
+			local offset = ball.Position - lastP
+			local lateral = math.clamp(offset:Dot(side), -TRACK_W / 2 + 4, TRACK_W / 2 - 4)
+			local edge = lastP + fu * (RUN_OFF + 2) + side * lateral + Vector3.new(0, BALL_SIZE / 2, 0)
+			local sunk = lastP + fu * (RUN_OFF + 14) + side * lateral + Vector3.new(0, -46 - lastP.Y, 0)
+			local rot = ball.CFrame.Rotation
+			local roll = TweenService:Create(ball, TweenInfo.new(0.5, Enum.EasingStyle.Linear), { CFrame = CFrame.new(edge) * rot })
+			roll.Completed:Once(function()
+				if ball.Parent then
+					TweenService:Create(ball, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = CFrame.new(sunk) * rot }):Play()
+				end
+			end)
+			roll:Play()
 		end
 
 		-- everyone watches the opening from the Emperor's Box (anyone who wanders off is put back)
@@ -2901,7 +2813,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 								r.place = places
 								r.finishedAt = now
 								r.player:SetAttribute("OlympusPlace", places)
-								glideIntoTunnel(r)
+								diveOffTheEnd(r)
 								if places == 1 then
 									firstFinish = now
 									table.insert(winners, r.player)
