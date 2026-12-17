@@ -1332,7 +1332,7 @@ type Mountain = {
 }
 -- a building's box: `cf` its middle (upright, z into the cliff), `half` its half size, `front` the middle of
 -- its front edge at floor level, `sag` how far its front is set back from the rail at the middle
-type Box = { cf: CFrame, half: Vector3, kind: string, front: CFrame, h: number, sag: number, index: number }
+type Box = { cf: CFrame, half: Vector3, kind: string, front: CFrame, h: number, sag: number, index: number, rail: number }
 type Loop = { index: number, y: number, r: number, w: number, kind: string }
 
 -- the road loops that pass a given angle around the mountain, top first
@@ -1409,7 +1409,7 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		local fu = horizontal(points[path.helixEnd + 1] - a).Unit
 		local right = fu:Cross(Vector3.yAxis).Unit
 		local center = a + fu * 6 + Vector3.new(0, 13, 0)
-		addBox({ cf = CFrame.fromMatrix(center, right, Vector3.yAxis, -fu), half = Vector3.new(TRACK_W / 2 + 5, 14, 9.5), kind = "gateway", front = CFrame.new(center), h = 0, sag = 0, index = 0 })
+		addBox({ cf = CFrame.fromMatrix(center, right, Vector3.yAxis, -fu), half = Vector3.new(TRACK_W / 2 + 5, 14, 9.5), kind = "gateway", front = CFrame.new(center), h = 0, sag = 0, index = 0, rail = 0 })
 	end
 	local function boxClear(cf: CFrame, half: Vector3, margin: number): boolean
 		local center = cf.Position
@@ -1478,7 +1478,13 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 				end
 				for _, kind in ipairs(order) do
 					local spec = KINDS[kind]
-					if room >= spec.hMin then
+					-- the road keeps dropping: across the building's width it must stay nearly level, or one end of
+					-- the building would sit low and the other float over the road
+					local k = math.ceil(spec.hw / SEG_LEN) + 1
+					local up = points[math.max(2, lower.index - k)]
+					local down = points[math.min(path.helixEnd, lower.index + k)]
+					local level = math.abs(up.Y - down.Y) <= 3.5
+					if level and room >= spec.hMin then
 						local h = math.min(room, spec.hMax)
 						-- the box's front is straight but the road curves: set it back by the sag of the curve, so
 						-- its front corners are behind the rail too
@@ -1494,7 +1500,7 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 								if kind == "theatre" then
 									theatres += 1
 								end
-								addBox({ cf = boxCf, half = half, kind = kind, front = cf, h = h, sag = sag, index = placed })
+								addBox({ cf = boxCf, half = half, kind = kind, front = cf, h = h, sag = sag, index = placed, rail = lower.r - lower.w / 2 - 1.1 })
 								break
 							end
 						end
@@ -1636,9 +1642,21 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		if b.kind ~= "gateway" then
 			local cf = b.front
 			local d = b.half.Z * 2
-			-- the paved terrace: under the whole building and forward to the rail, down to the cut rock below
-			local fwd = b.sag + 0.7
-			part(deco, "Terrace", Vector3.new(b.half.X * 2, 5, d + fwd), cf * CFrame.new(0, -2.55, (d - fwd) / 2), MARBLE_DARK, Enum.Material.Marble)
+			-- the paved terrace under the building, down to the cut rock below
+			part(deco, "Terrace", Vector3.new(b.half.X * 2, 5, d), cf * CFrame.new(0, -2.55, d / 2), MARBLE_DARK, Enum.Material.Marble)
+			-- and in front of it, strips that reach forward only as far as the curved rail allows at their outer
+			-- corner, so nothing pokes through the rail onto the road
+			local frontR = horizontal(cf.Position).Magnitude
+			local strips = 8
+			local sw = b.half.X * 2 / strips
+			for k = 0, strips - 1 do
+				local x0 = -b.half.X + k * sw
+				local xFar = math.max(math.abs(x0), math.abs(x0 + sw))
+				local reach = math.sqrt(math.max(0, b.rail * b.rail - xFar * xFar)) - frontR - 0.3
+				if reach > 0.2 then
+					part(deco, "Terrace", Vector3.new(sw, 5, reach), cf * CFrame.new(x0 + sw / 2, -2.55, -reach / 2), MARBLE_DARK, Enum.Material.Marble)
+				end
+			end
 			if b.kind == "theatre" then
 				cliffTheatre(deco, cf)
 			elseif b.kind == "temple" or b.kind == "smallTemple" then
