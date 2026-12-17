@@ -40,7 +40,7 @@ local COUNTDOWN = 3 -- 3, 2, 1, GO on the summit
 local ROUND_LIMIT = 210 -- seconds of racing before the furthest ball wins
 local FINISH_GRACE = 15 -- after the winner finishes, the others get this long to finish too
 local LAVA_Y = -34 -- a ball below this has fallen into the lava (the lava surface is at -40)
-local OFF_GRACE = 0.8 -- seconds off the track before a ball is put back at its checkpoint
+local OFF_GRACE = 1.5 -- seconds off the track before a ball is put back at its checkpoint
 local PUT_BACK_HOLD = 0.8 -- seconds a put-back ball is held still before it can roll again
 local CHECK_RATE = 10 -- progress checks per second
 local PROGRESS_WINDOW = 6 -- track samples a ball may move forward per check (about 24 studs)
@@ -78,12 +78,13 @@ local Y_TOP = 190 -- the summit plaza (and the top of the road)
 local Y_END = 2 -- bottom of the spiral and the final straight (the sand top is about 1)
 local PLATEAU_R = 52 -- summit plaza radius (the citadel stands on its back half)
 local CS = PLATEAU_R / 40 -- the citadel's scale
-local TRACK_W = 32 -- normal road width: room for all 20 balls at once (SECTIONS change it)
+local TRACK_W = 42 -- normal road width: room for all 20 balls at once (SECTIONS change it)
 local TRACK_T = 1.5 -- road thickness
+local WALL_H = 15 -- invisible walls stand this high over the road on both sides
 local RAIL_H = 4.5 -- rails are taller than half a ball, so a ball can't bounce over them
-local R_START = PLATEAU_R + 15 -- road centre where it leaves the summit
-local R_END = 172 -- road centre at the bottom of the spiral (the sand rings fall away out to FALL_OUTER)
-local R_FINISH = 197 -- the finish line, at the edge of the lava, with the exit tunnel on the sand strip behind it
+local R_START = PLATEAU_R + 20 -- road centre where it leaves the summit
+local R_END = 178 -- road centre at the bottom of the spiral (the sand rings fall away out to FALL_OUTER)
+local R_FINISH = 204 -- the finish line, on the sand strip that stays: the arch stands close to the arena wall and the exit tunnel runs into it
 local TURNS = 3
 local SEG_LEN = 4 -- studs between track samples
 local BANK = math.rad(8) -- the spiral is banked: its outer edge is higher
@@ -104,15 +105,15 @@ local TILE_COUNT = 72
 
 -- the road, top to bottom: from / to (share of the spiral's length), kind, width, steepness (relative)
 local SECTIONS = {
-	{ 0.00, 0.07, "colonnade", 30, 1.3 }, -- along a colonnade below the citadel
-	{ 0.07, 0.16, "temple", 40, 0.45 }, -- through a long roofed temple: weave between its columns
-	{ 0.16, 0.21, "columns", 32, 1.0 }, -- the legion's road blocks (shield walls, carts, amphorae, barricades)
-	{ 0.21, 0.28, "stairs", 32, 3.0 }, -- the grand staircase: bounce down the steps
-	{ 0.28, 0.40, "theatre", 34, 0.9 }, -- past the theatre
-	{ 0.40, 0.58, "lightning", 32, 1.0 }, -- Jupiter's spinning lightning bars
-	{ 0.58, 0.70, "gaps", 32, 1.0 }, -- broken outer rail
-	{ 0.70, 0.80, "cliff", 22, 1.1 }, -- narrower cliff path with no outer rail
-	{ 0.80, 1.00, "mixed", 32, 0.9 }, -- columns and bars down to the base temple
+	{ 0.00, 0.07, "colonnade", 40, 1.3 }, -- along a colonnade below the citadel
+	{ 0.07, 0.16, "temple", 50, 0.45 }, -- through a long roofed temple: weave between its columns
+	{ 0.16, 0.21, "columns", 42, 1.0 }, -- the legion's road blocks (shield walls, carts, amphorae, barricades)
+	{ 0.21, 0.28, "stairs", 42, 3.0 }, -- the grand staircase: bounce down the steps
+	{ 0.28, 0.40, "theatre", 44, 0.9 }, -- past the theatre
+	{ 0.40, 0.58, "lightning", 42, 1.0 }, -- Jupiter's spinning lightning bars
+	{ 0.58, 0.70, "gaps", 42, 1.0 }, -- the leap: a ramp and a hole in the road (miss it and you're out)
+	{ 0.70, 0.80, "cliff", 36, 1.1 }, -- a narrower cliff path
+	{ 0.80, 1.00, "mixed", 42, 0.9 }, -- road blocks and bars down to the base temple
 }
 
 -- obstacles: placed between checkpoints (sample 15k + 7), so a put-back ball never lands on one
@@ -725,6 +726,19 @@ local function buildPath(): Path
 		startAngle = startAngle,
 		gateDir = gateDir,
 	}
+end
+
+-- the leap: one hole in the road with a ramp before it, in the first even checkpoint stretch of the "gaps"
+-- section (even stretches have no road block). Segments ramp0..hole0-1 carry the ramp; hole0..hole1 have no floor.
+type Jump = { ramp0: number, hole0: number, hole1: number }
+local function jumpRange(path: Path): Jump?
+	for g = 2, math.floor(path.helixEnd / CHECKPOINT_EVERY) - 1, 2 do
+		local base = g * CHECKPOINT_EVERY
+		if path.kinds[base + 2] == "gaps" and path.kinds[base + 12] == "gaps" then
+			return { ramp0 = base + 4, hole0 = base + 6, hole1 = base + 8 }
+		end
+	end
+	return nil
 end
 
 -- the road's inner edge radius at a height: the rock surface there (the mountain is sized to fit under the road)
@@ -1463,7 +1477,8 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			local upperY = if li == 1 then Y_TOP else loops[li - 1].y
 			local okKind = lower.kind ~= "temple" and lower.kind ~= "colonnade" and lower.kind ~= "finish"
 			if okKind and lower.index > templeRunStart and lower.index < path.helixEnd - 6 then
-				local floorY = lower.y + 0.2
+				-- the banked road's inner edge is lower than its middle: the building stands at the edge's height
+				local floorY = lower.y + 0.3 - (if lower.kind == "stairs" then 0 else math.sin(BANK) * lower.w / 2)
 				local room = upperY - 7.5 - floorY
 				local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
 				local across = Vector3.yAxis:Cross(out).Unit
@@ -1488,7 +1503,7 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 						local h = math.min(room, spec.hMax)
 						-- the box's front is straight but the road curves: set it back by the sag of the curve, so
 						-- its front corners are behind the rail too
-						local front0 = lower.r - lower.w / 2 - 1.8
+						local front0 = lower.r - lower.w / 2 - 3.5
 						local sag = spec.hw * spec.hw / (2 * front0)
 						local front = front0 - sag
 						if front - spec.d > 12 then
@@ -1642,21 +1657,9 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		if b.kind ~= "gateway" then
 			local cf = b.front
 			local d = b.half.Z * 2
-			-- the paved terrace under the building, down to the cut rock below
+			-- the paved terrace: only under the building itself (nothing in front of it, so no base can reach the
+			-- rail or the road), down to the cut rock below
 			part(deco, "Terrace", Vector3.new(b.half.X * 2, 5, d), cf * CFrame.new(0, -2.55, d / 2), MARBLE_DARK, Enum.Material.Marble)
-			-- and in front of it, strips that reach forward only as far as the curved rail allows at their outer
-			-- corner, so nothing pokes through the rail onto the road
-			local frontR = horizontal(cf.Position).Magnitude
-			local strips = 8
-			local sw = b.half.X * 2 / strips
-			for k = 0, strips - 1 do
-				local x0 = -b.half.X + k * sw
-				local xFar = math.max(math.abs(x0), math.abs(x0 + sw))
-				local reach = math.sqrt(math.max(0, b.rail * b.rail - xFar * xFar)) - frontR - 0.3
-				if reach > 0.2 then
-					part(deco, "Terrace", Vector3.new(sw, 5, reach), cf * CFrame.new(x0 + sw / 2, -2.55, -reach / 2), MARBLE_DARK, Enum.Material.Marble)
-				end
-			end
 			if b.kind == "theatre" then
 				cliffTheatre(deco, cf)
 			elseif b.kind == "temple" or b.kind == "smallTemple" then
@@ -1856,6 +1859,7 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 	-- ===== the road =====
 	local templeStart, templeEnd = math.huge, 0
 	local lastPier: Vector3? = nil -- the arcade's previous pier foot (to span an arch from it)
+	local jump = jumpRange(path)
 	for i = 2, #points - 1 do
 		local a, b = points[i], points[i + 1]
 		local kind = path.kinds[i]
@@ -1893,14 +1897,17 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			then (if i % 2 == 0 then MARBLE else MARBLE_SHADE)
 			elseif math.floor(i / 6) % 2 == 0 then MARBLE
 			else MARBLE_DARK
-		local floor = part(model, "Track", Vector3.new(width, TRACK_T, floorLen), cf, shade, Enum.Material.Marble)
-		solid(floor)
+		local inHole = jump ~= nil and i >= jump.hole0 and i <= jump.hole1
+		if not inHole then
+			local floor = part(model, "Track", Vector3.new(width, TRACK_T, floorLen), cf, shade, Enum.Material.Marble)
+			solid(floor)
+		end
 		if kind == "stairs" then
 			part(deco, "StepNosing", Vector3.new(width - 0.2, 0.3, 0.4), cf * CFrame.new(0, TRACK_T / 2 + 0.05, -floorLen / 2 + 0.3), GOLD, Enum.Material.Metal)
 		end
 		-- the rock under the road, so it reads as a ledge cut into the mountain (on the stairs it runs under the
 		-- lowest edge of each step, so no step hangs over it)
-		if kind ~= "finish" then
+		if kind ~= "finish" and not inHole then
 			local rockCf = edgeCf * CFrame.new(0, -TRACK_T / 2 - 2.5 - (if kind == "stairs" then 1.5 else 0), 0)
 			local under = part(deco, "Ledge", Vector3.new(width - 1, 5, edgeLen), rockCf, ROCK_LOW:Lerp(ROCK_BLUE, (i % 7) / 10), Enum.Material.Rock)
 			under.CastShadow = true
@@ -1914,18 +1921,34 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		local railUp = edgeUp * (railH / 2 - TRACK_T / 2 - (if kind == "stairs" then 1 else 0))
 		local gap = math.floor(i / CHECKPOINT_EVERY)
 		local inGap = i % CHECKPOINT_EVERY
-		-- outer rail: a marble balustrade with a gold coping; none on the cliff path, holes where the rail is broken
-		local gapHere = kind == "cliff" or (kind == "gaps" and inGap >= 5 and inGap <= 9 and gap % 2 == 0)
-		if not gapHere then
+		-- outer rail, all the way down: a marble balustrade with a gold coping
+		do
 			local pos = edgeCenter + right * outSign * (width / 2 + 0.5) + railUp
 			local rail = part(model, "Rail", Vector3.new(1, railH, edgeLen), CFrame.lookAt(pos, pos + edgeCf.LookVector, edgeUp), MARBLE_DARK, Enum.Material.Marble)
 			solid(rail)
 			part(deco, "Coping", Vector3.new(1.4, 0.4, edgeLen), CFrame.lookAt(pos + edgeUp * (railH / 2 + 0.2), pos + edgeUp * (railH / 2 + 0.2) + edgeCf.LookVector, edgeUp), GOLD, Enum.Material.Metal)
-		elseif kind == "gaps" then
-			-- a broken stump of rail at each end of the hole
-			if inGap == 5 or inGap == 9 then
-				local pos = center + right * outSign * (width / 2 + 0.5) + up * 0.5
-				part(deco, "BrokenRail", Vector3.new(1, 1.2, floorLen * 0.6), CFrame.lookAt(pos, pos + cf.LookVector, up), MARBLE_SHADE, Enum.Material.Marble)
+		end
+		-- invisible walls above both rails, so a hopping ball can't leave the road on either side
+		for _, sd in ipairs({ 1, -1 }) do
+			local wpos = edgeCenter + right * outSign * sd * (width / 2 + 0.5) + edgeUp * (WALL_H / 2 - TRACK_T / 2)
+			if sd == 1 or horizontal(wpos).Magnitude > PLATEAU_R + 2 then
+				local wall = part(model, "InvisibleWall", Vector3.new(1, WALL_H, edgeLen), CFrame.lookAt(wpos, wpos + edgeCf.LookVector, edgeUp), MARBLE, Enum.Material.SmoothPlastic)
+				wall.Transparency = 1
+				wall.CastShadow = false
+				wall.CanCollide = true
+			end
+		end
+		-- the ramp before the leap: it rises 2 studs to a gold lip at the edge of the hole
+		if jump and i == jump.ramp0 then
+			local p1 = points[jump.hole0] + edgeUp * 2
+			local dir = (p1 - a).Unit
+			local upv = (-dir):Cross(right).Unit
+			local rcf = CFrame.fromMatrix((a + p1) / 2 - upv * 0.5, right, upv)
+			local rampLen = (p1 - a).Magnitude
+			solid(part(model, "JumpRamp", Vector3.new(width, 1, rampLen), rcf, MARBLE, Enum.Material.Marble))
+			part(deco, "JumpLip", Vector3.new(width, 0.3, 1), rcf * CFrame.new(0, 0.55, -rampLen / 2 + 0.5), GOLD, Enum.Material.Metal)
+			for k = 1, 3 do
+				part(deco, "JumpStripe", Vector3.new(width, 0.1, 0.6), rcf * CFrame.new(0, 0.52, rampLen / 2 - k * 2), CRIMSON, Enum.Material.SmoothPlastic)
 			end
 		end
 		-- inner rail (against the mountain), and both sides on the final straight; in the temple, its wall
@@ -2568,6 +2591,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 		local points = path.points
 		local last = #points
 		local exit = exitGeometry(path)
+		local jump = jumpRange(path)
 		-- a finished ball doesn't stop at the line: it glides on into the dark tunnel, through the veils, and parks
 		-- behind the last (solid) one, out of sight
 		local function glideIntoTunnel(r: Racer)
@@ -2761,6 +2785,15 @@ function OlympusRoll.Run(ctx: any): { Player }
 				end
 				r.holdUntil = 0
 				releaseBall(r)
+				return
+			end
+			-- missed the leap: out of the race, back to the Emperor's Box to watch
+			if jump and r.prog >= jump.ramp0 - 1 and r.prog <= jump.hole1 + 2 and pos.Y < points[jump.hole1 + 1].Y - 6 then
+				local player = r.player
+				unmakeRacer(r)
+				if boxSpot then
+					ctx.Teleport(player, boxSpot * CFrame.new(math.random(-16, 16), 3, math.random(-3, 2)))
+				end
 				return
 			end
 			if pos.Y < LAVA_Y then
