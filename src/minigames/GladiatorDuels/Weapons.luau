@@ -19,8 +19,12 @@
 -- Looks: each Edge has a Trail ("PD_Trail", off by default). Every client switches trails on while a weapon
 -- is moving fast and plays the swing sound (see GladiatorDuelsClient).
 
+local AssetService = game:GetService("AssetService")
 local Debris = game:GetService("Debris")
 local PhysicsService = game:GetService("PhysicsService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ModelAssets = require(ReplicatedStorage:WaitForChild("ModelAssets"))
 
 local Weapons = {}
 
@@ -142,6 +146,64 @@ function Weapons.SetupCollisionGroups()
 	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Root", false)
 	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Weapon", true)
 	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Edge", true)
+end
+
+-- Blender models (duel_weapons_v01, Model Factory, Dec 17): a mesh for looks only, welded over the simple parts,
+-- which stay as the invisible physics and hit shapes. Until the set is uploaded and in ModelAssets (Mailbox
+-- J-005), or if loading fails, the simple parts are shown as before.
+-- Offsets: the mesh centre from the weapon's grip (the set's README).
+local MESH_SET = "duel_weapons_v01"
+local MESH_OFFSET: { [string]: CFrame } = {
+	Gladius = CFrame.new(0, 1.0, 0),
+	Shield = CFrame.new(0, -0.43, 0),
+}
+local meshCache: { [string]: MeshPart | false } = {}
+
+-- A copy of the named mesh, or nil if it is not uploaded yet or could not be loaded.
+local function loadMesh(name: string): MeshPart?
+	local cached = meshCache[name]
+	if cached == nil then
+		cached = false
+		local set = ModelAssets[MESH_SET]
+		local asset = set and set[name]
+		if asset then
+			local ok, part = pcall(function()
+				return AssetService:CreateMeshPartAsync(asset.mesh)
+			end)
+			if ok and part then
+				if asset.texture then
+					part.TextureID = asset.texture
+				end
+				cached = part
+			else
+				warn("Gladiator Duels: could not load mesh " .. name .. ": " .. tostring(part))
+			end
+		end
+		meshCache[name] = cached
+	end
+	return if cached then cached:Clone() else nil
+end
+
+-- Puts the mesh `name` on a weapon built at the origin (grip at the origin) and hides the simple parts.
+local function dressWithMesh(model: Model, name: string)
+	local mesh = loadMesh(name)
+	if not mesh then
+		return
+	end
+	for _, p in ipairs(model:GetChildren()) do
+		if p:IsA("BasePart") then
+			p.Transparency = 1
+		end
+	end
+	mesh.Name = "PD_Look"
+	mesh.CFrame = MESH_OFFSET[name] or CFrame.identity
+	mesh.Anchored = false
+	mesh.Massless = true
+	mesh.CanCollide = false
+	mesh.CanQuery = false
+	mesh.CanTouch = false
+	mesh.CastShadow = false
+	mesh.Parent = model
 end
 
 -- Makes one weapon part. cf is the part's CFrame relative to the grip (blade along +Y).
@@ -370,6 +432,7 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame, BasePa
 		edge = makePart(model, "Edge", Vector3.new(0.55, 2.4, 0.14), CFrame.new(0, 1.75, 0), STEEL, Enum.Material.Metal)
 		makePart(model, "Point", Vector3.new(0.3, 0.4, 0.1), CFrame.new(0, 3.1, 0), STEEL, Enum.Material.Metal)
 		addTrail(edge, Vector3.new(0, -1.1, 0), Vector3.new(0, 1.3, 0))
+		dressWithMesh(model, "Gladius")
 	elseif def.Id == "Sica" then
 		-- A straight lower blade and a tip that bends forward.
 		handle = makePart(
@@ -544,7 +607,7 @@ local function buildWeapon(def: Def): (Model, BasePart, BasePart, CFrame, BasePa
 	handle.CollisionGroup = "PD_Edge"
 	edge:SetAttribute("PD_Edge", true)
 	for _, p in ipairs(model:GetChildren()) do
-		if p:IsA("BasePart") then
+		if p:IsA("BasePart") and p.Name ~= "PD_Look" then
 			p:SetAttribute("PD_Guard", true)
 		end
 	end
@@ -615,6 +678,7 @@ local function buildShield(): (Model, BasePart)
 			p:SetAttribute("PD_Shield", true)
 		end
 	end
+	dressWithMesh(model, "Shield")
 	model.PrimaryPart = board
 	for _, p in ipairs(model:GetChildren()) do
 		if p:IsA("BasePart") and p ~= board then
