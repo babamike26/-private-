@@ -229,6 +229,40 @@ function Ragdoll.Setup(character: Model): boolean
 		end
 	end
 
+	-- Solid limbs (Dec 17, J-Rose: "more collision"). A Humanoid switches CanCollide off on its arms and legs
+	-- every frame while it stands, so until now a blade passed straight through them: only the torso and head
+	-- were solid. Each limb part gets an unseen shell welded to it that IS solid, to blades and shields only
+	-- (collision group PD_Limb). A blade now stops on an arm or a leg and pushes it.
+	local limbs: { BasePart } = {}
+	for part in pairs(s.groups) do
+		local n = part.Name
+		if
+			part ~= root
+			and part.Parent == character
+			and (string.find(n, "Arm") or string.find(n, "Hand") or string.find(n, "Leg") or string.find(n, "Foot"))
+		then
+			table.insert(limbs, part)
+		end
+	end
+	for _, part in ipairs(limbs) do
+		local shell = Instance.new("Part")
+		shell.Name = "PD_Col"
+		shell.Size = part.Size
+		shell.CFrame = part.CFrame
+		shell.Transparency = 1
+		shell.Massless = true
+		shell.CanCollide = true
+		shell.CanTouch = false
+		shell.CastShadow = false
+		shell.CollisionGroup = "PD_Limb"
+		local weld = Instance.new("WeldConstraint")
+		weld.Name = "PD_ColWeld"
+		weld.Part0 = part
+		weld.Part1 = shell
+		weld.Parent = shell
+		shell.Parent = part
+	end
+
 	local isR15 = character:FindFirstChild("UpperTorso") ~= nil
 	if isR15 then
 		humanoid.HipHeight = s.hipHeight * (1 - CROUCH)
@@ -435,6 +469,7 @@ function Ragdoll.Teardown(character: Model)
 		then
 			if
 				d:IsA("Attachment")
+				or d.Name == "PD_Col"
 				or d:IsA("Constraint")
 				or d:IsA("NoCollisionConstraint")
 				or d:IsA("AlignOrientation")

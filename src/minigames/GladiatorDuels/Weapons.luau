@@ -131,7 +131,7 @@ local LEATHER = Color3.fromRGB(70, 45, 30)
 -- A weapon's Edge and Handle collide with bodies and deflect off them; they are kept off their owner's own body
 -- with NoCollisionConstraints (Equip). The small parts only clash with other weapons.
 function Weapons.SetupCollisionGroups()
-	for _, name in ipairs({ "PD_Body", "PD_Root", "PD_Weapon", "PD_Edge" }) do
+	for _, name in ipairs({ "PD_Body", "PD_Root", "PD_Weapon", "PD_Edge", "PD_Limb" }) do
 		if not PhysicsService:IsCollisionGroupRegistered(name) then
 			PhysicsService:RegisterCollisionGroup(name)
 		end
@@ -146,6 +146,12 @@ function Weapons.SetupCollisionGroups()
 	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Root", false)
 	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Weapon", true)
 	PhysicsService:CollisionGroupSetCollidable("PD_Edge", "PD_Edge", true)
+	-- PD_Limb: the solid shells round a standing fighter's arms and legs (Ragdoll.Setup). Only blades, hilts and
+	-- shields meet them; they never touch the ground, bodies or each other, so they cannot disturb the stance.
+	for _, other in ipairs({ "Default", "PD_Body", "PD_Root", "PD_Weapon", "PD_Limb" }) do
+		PhysicsService:CollisionGroupSetCollidable("PD_Limb", other, false)
+	end
+	PhysicsService:CollisionGroupSetCollidable("PD_Limb", "PD_Edge", true)
 end
 
 -- Blender models (duel_weapons_v01, Model Factory, Dec 17): a mesh for looks only, welded over the simple parts,

@@ -141,7 +141,7 @@ local STAGGER_TIME = 0.6
 -- Buried blade (Dec 17, J-Rose: "you could bury the sword into the Roblox character"): a hit of LODGE_DAMAGE or
 -- more does not bounce off. The blade passes into the victim's body for LODGE_TIME (no collision between the
 -- two), and the attacker's client holds the blade in the struck part for that time before it pulls free.
-local LODGE_DAMAGE, LODGE_TIME = 10, 0.45
+local LODGE_DAMAGE, LODGE_TIME = 25, 0.45 -- lesser hits stop on the body and bounce (solid limbs)
 local KNOCKDOWN_DAMAGE = 30
 local KNOCKDOWN_TIME = 1.4
 local DISARM_TIME = 2
@@ -900,7 +900,10 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 	local best: string? = nil
 	local bestPart: BasePart? = nil
 	local bestDist = math.huge
-	for _, part in ipairs(touched) do
+	for _, found in ipairs(touched) do
+		-- a limb's solid shell (Ragdoll: "PD_Col") counts as the limb itself
+		local limb = if found.Name == "PD_Col" then found.Parent else found
+		local part = if limb and limb:IsA("BasePart") then limb else found
 		local zone = if part:GetAttribute("PD_Severed") then nil else zoneOf(part)
 		if zone then
 			local dist = distanceToPart(part, strike)
