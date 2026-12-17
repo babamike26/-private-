@@ -55,10 +55,18 @@ local WIND_LOW = math.rad(50) -- wind-up for an upward drag: low, by the hip
 -- player keeps dragging the same way. Without this, a short pause there flung the weapon right across to the
 -- other side (J-Rose, Dec 16: "swung back the other way really hard").
 local WIND_MAX_TURN = math.rad(110)
--- Pole weapons (character attribute PD_WeaponId) keep the point in front: a smaller side-to-side limit, so the
--- long shaft does not swing round behind the body.
+-- Pole weapons (character attribute PD_WeaponId) are held low by the right hip, the point forward and the shaft
+-- running back past the right side, never through the body (J-Rose, Dec 16). The aim turns less to the right
+-- than to the left: aimed right, the butt swings across to the left, behind the body.
 local POLE_WEAPONS = { Spear = true, Trident = true }
-local POLE_YAW_LIMIT = math.rad(60)
+local POLE_YAW_LEFT, POLE_YAW_RIGHT = math.rad(60), math.rad(35)
+-- Where the left (rear) hand holds the shaft, from the right shoulder: X out to the side, Y down, Z forward
+-- (negative). The right hand is further up the shaft, towards the point.
+local POLE_HIP = Vector3.new(1.3, -1.6, -0.45)
+-- The body as a box round the root (half sizes, studs; Y from the feet to above the shoulders). If the shaft
+-- behind the rear hand would pass through it, the hands slide forward along the aim until it clears.
+local BODY_HALF_X, BODY_HALF_Z, BODY_TOP, BODY_BOTTOM = 1.05, 0.6, 2.2, -3.2
+local POLE_SLIDE_MAX = 2.5
 local GUARD_YAW, GUARD_PITCH = math.rad(8), math.rad(12) -- at rest the point is up, towards the opponent's face
 local BLOCK_YAW, BLOCK_PITCH = math.rad(45), math.rad(30) -- block: blade held across the body
 local HAND_DISTANCE = DuelPose.HAND_REACH -- the tip rides a sphere this much bigger than the blade is long
@@ -96,6 +104,8 @@ type Session = {
 	facing: AlignOrientation?,
 	weaponTarget: Attachment?, -- on the root: where the weapon grip is pulled to (root space)
 	bladeLength: number, -- grip to weapon tip, studs
+	tailLength: number, -- grip to the butt end (the part of the weapon below the hand), studs
+	offGripLength: number, -- grip to the left hand's place on the shaft, studs
 	marker: Part?, -- the tip marker (local only)
 	yaw: number,
 	aimYaw: number, -- the aim the weapon actually follows (yaw/pitch, rate-limited)
@@ -452,9 +462,37 @@ local function smoothDamp(
 	return value, newVelocity
 end
 
--- Side-to-side aim limit for the weapon in hand.
-local function yawLimit(s: Session): number
-	return if POLE_WEAPONS[s.character:GetAttribute("PD_WeaponId") or ""] then POLE_YAW_LIMIT else YAW_LIMIT
+local function isPole(s: Session): boolean
+	return POLE_WEAPONS[s.character:GetAttribute("PD_WeaponId") or ""] == true and s.tailLength > 1
+end
+
+-- Side-to-side aim limits for the weapon in hand: to the left (a negative yaw) and to the right.
+local function yawLimits(s: Session): (number, number)
+	if isPole(s) then
+		return POLE_YAW_LEFT, POLE_YAW_RIGHT
+	end
+	return YAW_LIMIT, YAW_LIMIT
+end
+
+-- How far (studs) the hands must slide forward along `aim` so that the shaft behind the rear hand, `back` studs
+-- long, stays out of the body box. All in the facing frame `basis`.
+local function poleSlide(basis: CFrame, rear: Vector3, aim: Vector3, back: number): number
+	local slide = 0
+	while slide < POLE_SLIDE_MAX do
+		local clear = true
+		for k = 0, 6 do
+			local p = basis:PointToObjectSpace(rear + aim * (slide - back * k / 6))
+			if math.abs(p.X) < BODY_HALF_X and math.abs(p.Z) < BODY_HALF_Z and p.Y < BODY_TOP and p.Y > BODY_BOTTOM then
+				clear = false
+				break
+			end
+		end
+		if clear then
+			break
+		end
+		slide += 0.1
+	end
+	return slide
 end
 
 -- One frame of swing drag (`d` in pixels, X right, Y down). A quick drag after a rest starts a stroke: the aim
@@ -472,7 +510,8 @@ local function drag(s: Session, d: Vector2, sens: number, dt: number)
 	elseif s.idle >= STROKE_REST and speed >= STROKE_START then
 		local dir = d.Unit
 		s.idle = 0
-		local windYaw = -dir.X * math.min(WIND_YAW, yawLimit(s))
+		local left, right = yawLimits(s)
+		local windYaw = math.clamp(-dir.X * WIND_YAW, -left, right)
 		local windPitch = GUARD_PITCH * (1 - math.abs(dir.Y)) + dir.Y * (if dir.Y > 0 then WIND_HIGH else WIND_LOW)
 		if math.max(math.abs(windYaw - s.aimYaw), math.abs(windPitch - s.aimPitch)) <= WIND_MAX_TURN then
 			s.yaw, s.pitch = windYaw, windPitch
@@ -649,8 +688,8 @@ local function update(s: Session, dt: number)
 		s.pitch += (GUARD_PITCH - s.pitch) * a
 	end
 	-- Clamp before use: one big flick on a large mouse pad can add hundreds of degrees in a single frame.
-	local limit = yawLimit(s)
-	s.yaw = math.clamp(s.yaw, -limit, limit)
+	local yawLeft, yawRight = yawLimits(s)
+	s.yaw = math.clamp(s.yaw, -yawLeft, yawRight)
 	s.pitch = math.clamp(s.pitch, PITCH_MIN, PITCH_MAX)
 	local goalYaw, goalPitch = s.yaw, s.pitch
 	if s.blocking then
@@ -716,6 +755,14 @@ local function update(s: Session, dt: number)
 		local aimWorld = basis:VectorToWorldSpace(aimDir(yaw, pitch))
 		local tipPos = centre + aimWorld * (HAND_DISTANCE + s.bladeLength)
 		local handPos = DuelPose.handPoint(basis, s.shoulderRest, tipPos, s.bladeLength, pitch)
+		if isPole(s) then
+			-- Pole weapon: the rear hand by the right hip, the shaft along the aim, slid forward if the part
+			-- behind the rear hand would go through the body.
+			local rear = basis:PointToWorldSpace(Vector3.new(POLE_HIP.X, s.shoulderRest.Y + POLE_HIP.Y, POLE_HIP.Z))
+			rear += aimWorld * poleSlide(basis, rear, aimWorld, math.max(0, s.tailLength - s.offGripLength))
+			handPos = rear + aimWorld * s.offGripLength
+			tipPos = handPos + aimWorld * s.bladeLength
+		end
 		if reach then
 			-- Thrust: hand and tip move together along the aim, so the blade drives in point first.
 			tipPos += aimWorld * reach
@@ -906,6 +953,8 @@ local function start()
 		facing = nil,
 		weaponTarget = nil,
 		bladeLength = 3.5,
+		tailLength = 0,
+		offGripLength = 0,
 		marker = nil,
 		yaw = GUARD_YAW,
 		aimYaw = GUARD_YAW,
@@ -984,6 +1033,20 @@ local function start()
 			then edge.Position + (edge.Position - grip.WorldPosition).Unit * edge.Size.X / 2
 			else (edge.CFrame * CFrame.new(0, edge.Size.Y / 2, 0)).Position
 		s.bladeLength = (tip - grip.WorldPosition).Magnitude
+		-- Tail: how far the weapon reaches below the grip (a spear's shaft and butt spike).
+		local gripFrame = grip.WorldCFrame
+		local lowest = 0
+		for _, part in ipairs((weapon :: Instance):GetDescendants()) do
+			if part:IsA("BasePart") then
+				local rel = gripFrame:PointToObjectSpace(part.Position)
+				lowest = math.min(lowest, rel.Y - math.max(part.Size.X, part.Size.Y, part.Size.Z) / 2)
+			end
+		end
+		s.tailLength = -lowest
+		local offGrip = handle and handle:FindFirstChild("PD_OffGrip")
+		if offGrip and offGrip:IsA("Attachment") then
+			s.offGripLength = (offGrip.WorldPosition - grip.WorldPosition).Magnitude
+		end
 	end
 	if TIP_MARKER then
 		local marker = Instance.new("Part")
