@@ -23,6 +23,7 @@
 local PhysicsService = game:GetService("PhysicsService")
 local TestBots = require(game:GetService("ReplicatedStorage"):WaitForChild("TestBots")) -- Studio-only fake test players
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local OlympusRoll = {}
 OlympusRoll.Name = "Mount Olympus Ball Roll"
@@ -1029,9 +1030,10 @@ local function temple(parent: Instance, cf: CFrame, width: number, depth: number
 			column(model, at(side * (width / 2 - 1.5), floorY, 1.2 + s * 4.2).Position, colH, colR, false, gilded)
 		end
 	end
-	-- the cella (the shrine inside), set back behind the columns
-	-- (Roman style: the cella is as wide as the porch, so the side columns are half sunk into its walls)
-	part(model, "Cella", Vector3.new(width - 3, colH, math.max(2, depth - 6)), at(0, floorY + colH / 2, depth / 2 + 2.5), MARBLE_SHADE, Enum.Material.Marble)
+	-- the cella (the shrine inside), set back behind the columns and narrower than the porch, so the side columns
+	-- stand free beside its walls instead of passing through them
+	local cellaW = math.max(6, width - 3 - colR * 4 - 1)
+	part(model, "Cella", Vector3.new(cellaW, colH, math.max(2, depth - 6)), at(0, floorY + colH / 2, depth / 2 + 2.5), MARBLE_SHADE, Enum.Material.Marble)
 	local cellaFront = depth / 2 + 2.5 - math.max(2, depth - 6) / 2
 	part(model, "Door", Vector3.new(3, colH * 0.6, 0.3), at(0, floorY + colH * 0.3, cellaFront - 0.1), Color3.fromRGB(110, 74, 40), Enum.Material.Wood)
 	for _, side in ipairs({ -1, 1 }) do
@@ -1274,6 +1276,39 @@ local function loopsAt(path: Path, angle: number): { Loop }
 	return found
 end
 
+-- the exit tunnel behind the finish line (the builder and the race both use it): it runs on along the last
+-- direction of the road from the finish line to just in front of the arena wall. Distances are along that
+-- direction from the finish line. A finished ball glides in to `parkDist`, behind the last (solid) veil at
+-- `hideDist`, so it disappears into the dark instead of stopping at the line.
+type Exit = { last: Vector3, fu: Vector3, width: number, height: number, startDist: number, hideDist: number, parkDist: number, endDist: number }
+local function exitGeometry(path: Path): Exit
+	local points = path.points
+	local last = points[#points]
+	local fu = horizontal(last - points[#points - 1]).Unit
+	local tunnelEnd = 218.5 -- just in front of the arena wall
+	local reach = (tunnelEnd - horizontal(last).Magnitude) / math.max(0.3, fu:Dot(horizontal(last).Unit))
+	local startDist = 3.5
+	local endDist = math.max(startDist + 14, reach)
+	local parkDist = endDist - BALL_SIZE / 2 - 1.2
+	local hideDist = parkDist - BALL_SIZE / 2 - 1.5
+	return {
+		last = last,
+		fu = fu,
+		width = TRACK_W + 1,
+		height = 20,
+		startDist = startDist,
+		hideDist = hideDist,
+		parkDist = parkDist,
+		endDist = endDist,
+	}
+end
+
+-- a ledge temple's height (floor to the top of its cornice, before the pediment): it stays well under the rock
+-- that carries the road loop above it
+local function templeHeight(gap: number): number
+	return math.min(28, gap - 14)
+end
+
 local function buildMountain(path: Path, rig: Rig?): Mountain
 	local model = Instance.new("Model")
 	model.Name = "MountOlympus"
@@ -1313,7 +1348,8 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 				if theatres < 2 and gap >= 27 and (lower.kind == "theatre" or lower.kind == "lightning") then
 					kind = "theatre"
 					theatres += 1
-				elseif (step + li) % 4 == 0 then
+				elseif (step + li) % 4 == 0 or gap < 26 then
+					-- (a temple needs 26 studs between the loops to fit under the road above; a stairway fits lower)
 					kind = "stairs"
 				end
 				local halfW = if kind == "theatre" then 28 elseif kind == "stairs" then 13 else 20
@@ -1327,9 +1363,26 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		local lower = site.lower
 		local front = lower.r - lower.w / 2 - 1.6 -- just behind the inner rail
 		local depth = site.depth
-		local half = site.halfW / front
-		local height = if site.kind == "stairs" then site.gap - 8 else math.min(30, site.gap - 10)
-		table.insert(notches, { angle = site.angle, half = half, y0 = lower.y - 1, y1 = lower.y + height, inner = front - depth })
+		-- the cut is measured at its back wall (the narrowest place, as the rock's wedges point at the centre), with
+		-- room to spare, so no corner of the building or its trees is inside the rock
+		local inner = front - depth - 2
+		local half = (site.halfW + 3) / math.max(10, inner)
+		-- tall enough for the roof, pediment and acroteria, but under the rock that carries the road above
+		local top = if site.kind == "stairs"
+			then site.gap - 6
+			elseif site.kind == "theatre" then math.min(30, site.gap - 10) + 3
+			else templeHeight(site.gap) + 7
+		top = math.min(top, site.gap - 7)
+		table.insert(notches, { angle = site.angle, half = half, y0 = lower.y - 1, y1 = lower.y + top, inner = inner })
+	end
+	-- the base temple gateway at the foot of the spiral stands in its own cut, so its inner columns and roof are
+	-- clear of the rock
+	do
+		local a = points[path.helixEnd]
+		local fu = horizontal(points[path.helixEnd + 1] - a).Unit
+		local mid = a + fu * 6
+		local inner = R_END - TRACK_W / 2 - 7
+		table.insert(notches, { angle = angleOf(mid), half = 14 / inner, y0 = Y_END - 1, y1 = Y_END + 30, inner = inner })
 	end
 
 	-- ===== the rock: bands of wedges, cut away where a ledge is =====
@@ -1371,7 +1424,9 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			end
 		end
 		for _, n in ipairs(notches) do
-			if pos.Y > n.y0 - 2 and pos.Y < n.y1 + 2 and math.abs(angleDiff(angleOf(pos), n.angle)) < n.half + 0.12 then
+			-- the whole crag, not just its middle, keeps clear of a ledge and the building on it
+			local r = math.max(10, horizontal(pos).Magnitude)
+			if pos.Y + size > n.y0 - 3 and pos.Y - size < n.y1 + 3 and math.abs(angleDiff(angleOf(pos), n.angle)) < n.half + size / r + 0.12 then
 				return false
 			end
 		end
@@ -1431,8 +1486,8 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		-- the terrace floor of the ledge
 		part(deco, "Terrace", Vector3.new(site.halfW * 2 + 2, 1, site.depth + 1), cf * CFrame.new(0, -0.5, site.depth / 2), MARBLE_DARK, Enum.Material.Marble)
 		if site.kind == "temple" then
-			local height = math.min(30, site.gap - 10)
-			local width = if height > 24 then 30 else 24
+			local height = templeHeight(site.gap)
+			local width = if height > 22 then 30 else 24
 			temple(deco, cf * CFrame.new(0, 0, 1.2), width, 13, height, if width > 26 then 8 else 6, (site.angle * 7) % 3 < 1)
 			cypress(deco, (cf * CFrame.new(-(width / 2 + 2.5), 0, 2)).Position, rng:NextNumber(6, 9))
 			stonePine(deco, (cf * CFrame.new(width / 2 + 3.5, 0, 3)).Position, rng:NextNumber(9, 12))
@@ -1937,41 +1992,48 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		end
 		local acf = CFrame.fromMatrix(last + fu * (runLen + 0.5), right, Vector3.yAxis, -fu)
 		part(deco, "GateLintel", Vector3.new(TRACK_W + 2, 1, 1.4), acf * CFrame.new(0, 24.2, -3.2), GOLD, Enum.Material.Metal)
-		-- the tunnel: through the arch the road runs into a black tunnel on the sand strip, darker and darker, to a
-		-- black wall just in front of the arena wall where the balls stop (the true end of the course)
+		-- the tunnel: through the arch the road runs into a dark tunnel on the sand strip. Inside it is black, and
+		-- see-through black veils get darker and darker until the last is solid, so a ball rolling in fades out of
+		-- sight. Outside it is clad in stone, so from the arena it reads as part of the arch, not a black box, and
+		-- nothing of it casts a shadow. The veils can't be touched: finished balls glide through them (see the race).
 		local BLACK = Color3.fromRGB(6, 5, 5)
-		local tunnelW = TRACK_W + 1
-		local tunnelH = 20
-		local segs = 4
-		local tunnelEnd = 218.5 -- just in front of the arena wall
-		local reach = (tunnelEnd - horizontal(last).Magnitude) / math.max(0.3, fu:Dot(horizontal(last).Unit))
-		local segLen = math.max(2.5, (reach - (runLen - 0.5)) / segs)
-		local drop = 0
-		local startDist = runLen - 0.5
-		for k = 0, segs - 1 do
-			local d0 = startDist + k * segLen
-			local p0 = last + fu * d0 - Vector3.new(0, k * drop, 0)
-			local p1 = last + fu * (d0 + segLen) - Vector3.new(0, (k + 1) * drop, 0)
-			local midP = (p0 + p1) / 2
-			local scf = CFrame.lookAt(midP, p1, Vector3.yAxis) -- along the slope
-			local len = (p1 - p0).Magnitude + 0.6
-			local fl = part(model, "TunnelFloor", Vector3.new(tunnelW, TRACK_T, len), scf * CFrame.new(0, -TRACK_T / 2, 0), Color3.fromRGB(26, 22, 20), Enum.Material.Slate)
-			solid(fl)
-			for _, sd in ipairs({ -1, 1 }) do
-				local wall = part(model, "TunnelWall", Vector3.new(1.4, tunnelH, len), scf * CFrame.new(sd * (tunnelW / 2 + 0.7), tunnelH / 2 - TRACK_T, 0), BLACK, Enum.Material.SmoothPlastic)
-				solid(wall)
-			end
-			part(deco, "TunnelRoof", Vector3.new(tunnelW + 2.8, 1.4, len), scf * CFrame.new(0, tunnelH - TRACK_T + 0.7, 0), BLACK, Enum.Material.SmoothPlastic)
-			-- a see-through black veil across the tunnel every segment, each darker than the last
-			if k >= 1 then
-				local veil = part(deco, "TunnelDark", Vector3.new(tunnelW, tunnelH, 0.2), CFrame.lookAt(p0 + Vector3.new(0, tunnelH / 2 - TRACK_T, 0), p0 + Vector3.new(0, tunnelH / 2 - TRACK_T, 0) + fu), BLACK, Enum.Material.SmoothPlastic)
-				veil.Transparency = math.max(0, 0.75 - k * 0.15)
-				veil.CastShadow = false
-			end
+		local ex = exitGeometry(path)
+		local tunnelW, tunnelH = ex.width, ex.height
+		local startDist, endDist = ex.startDist, ex.endDist
+		local len = endDist - startDist
+		local mid = last + fu * ((startDist + endDist) / 2)
+		local tcf = CFrame.fromMatrix(mid, right, Vector3.yAxis, -fu) -- LookVector = into the tunnel
+		local function noShadow(p: BasePart): BasePart
+			p.CastShadow = false
+			return p
 		end
-		local endP = last + fu * (startDist + segs * segLen) - Vector3.new(0, segs * drop, 0)
+		local fl = part(model, "TunnelFloor", Vector3.new(tunnelW, TRACK_T, len + 0.6), tcf * CFrame.new(0, -TRACK_T / 2, 0), Color3.fromRGB(26, 22, 20), Enum.Material.Slate)
+		solid(noShadow(fl))
+		for _, sd in ipairs({ -1, 1 }) do
+			-- black inside, stone outside
+			local wall = part(model, "TunnelWall", Vector3.new(1.4, tunnelH, len + 0.6), tcf * CFrame.new(sd * (tunnelW / 2 + 0.7), tunnelH / 2 - TRACK_T, 0), BLACK, Enum.Material.SmoothPlastic)
+			solid(noShadow(wall))
+			noShadow(part(deco, "TunnelShell", Vector3.new(2, tunnelH + 3.2, len + 1), tcf * CFrame.new(sd * (tunnelW / 2 + 2.4), tunnelH / 2 - TRACK_T + 0.6, 0), MARBLE_SHADE, Enum.Material.Marble))
+			noShadow(part(deco, "TunnelShellBase", Vector3.new(2.6, 1.2, len + 1.2), tcf * CFrame.new(sd * (tunnelW / 2 + 2.4), -TRACK_T + 0.1, 0), MARBLE_DARK, Enum.Material.Marble))
+		end
+		noShadow(part(deco, "TunnelRoof", Vector3.new(tunnelW + 2.8, 1.4, len + 0.6), tcf * CFrame.new(0, tunnelH - TRACK_T + 0.7, 0), BLACK, Enum.Material.SmoothPlastic))
+		noShadow(part(deco, "TunnelShellRoof", Vector3.new(tunnelW + 7, 1.6, len + 1.4), tcf * CFrame.new(0, tunnelH - TRACK_T + 2.2, 0), MARBLE_SHADE, Enum.Material.Marble))
+		noShadow(part(deco, "TunnelShellCoping", Vector3.new(tunnelW + 7.6, 0.6, len + 1.8), tcf * CFrame.new(0, tunnelH - TRACK_T + 3.3, 0), GOLD, Enum.Material.Metal))
+		-- the veils: from nearly clear at the mouth to solid black (the last one hides the finished balls behind it)
+		local veilCount = math.max(4, math.floor((ex.hideDist - startDist - 1) / 2))
+		for k = 1, veilCount do
+			local d = startDist + 1 + (k - 1) * (ex.hideDist - startDist - 1) / (veilCount - 1)
+			local t = (k - 1) / (veilCount - 1)
+			local vp = last + fu * d + Vector3.new(0, tunnelH / 2 - TRACK_T, 0)
+			local veil = part(deco, "TunnelDark", Vector3.new(tunnelW, tunnelH, 0.2), CFrame.lookAt(vp, vp + fu), BLACK, Enum.Material.SmoothPlastic)
+			veil.Transparency = if k == veilCount then 0 else 0.85 * (1 - t) ^ 1.4
+			veil.CastShadow = false
+		end
+		local endP = last + fu * endDist
 		local endWall = part(model, "TunnelEnd", Vector3.new(tunnelW + 2.8, tunnelH + 1.4, 2), CFrame.lookAt(endP + Vector3.new(0, tunnelH / 2 - TRACK_T, 0), endP + Vector3.new(0, tunnelH / 2 - TRACK_T, 0) + fu), BLACK, Enum.Material.SmoothPlastic)
-		solid(endWall)
+		solid(noShadow(endWall))
+		local capP = endP + fu * 1.6 + Vector3.new(0, tunnelH / 2 - TRACK_T + 0.6, 0)
+		noShadow(part(deco, "TunnelShellEnd", Vector3.new(tunnelW + 7, tunnelH + 3.2, 1.2), CFrame.lookAt(capP, capP + fu), MARBLE_SHADE, Enum.Material.Marble))
 		for _, s in ipairs({ -1, 1 }) do
 			local pier = part(deco, "ArchPier", Vector3.new(6, 26, 6), acf * CFrame.new(s * (TRACK_W / 2 + 3.5), 13, 0), MARBLE, Enum.Material.Marble)
 			solid(pier)
@@ -2363,6 +2425,25 @@ function OlympusRoll.Run(ctx: any): { Player }
 		local path = buildPath()
 		local points = path.points
 		local last = #points
+		local exit = exitGeometry(path)
+		-- a finished ball doesn't stop at the line: it glides on into the dark tunnel, through the veils, and parks
+		-- behind the last (solid) one, out of sight
+		local function glideIntoTunnel(r: Racer)
+			local ball = r.ball
+			ball.Anchored = true
+			local offset = ball.Position - exit.last
+			local along = offset:Dot(exit.fu)
+			local side = exit.fu:Cross(Vector3.yAxis).Unit
+			local room = exit.width / 2 - BALL_SIZE / 2 - 0.6
+			local lateral = math.clamp(offset:Dot(side), -room, room)
+			local target = exit.last + exit.fu * exit.parkDist + side * lateral + Vector3.new(0, BALL_SIZE / 2, 0)
+			local seconds = math.clamp((exit.parkDist - along) / 8, 1.2, 3)
+			TweenService:Create(
+				ball,
+				TweenInfo.new(seconds, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+				{ CFrame = CFrame.new(target) * ball.CFrame.Rotation }
+			):Play()
+		end
 
 		-- everyone watches the opening from the Emperor's Box (anyone who wanders off is put back)
 		local lobby = workspace:FindFirstChild("Lobby")
@@ -2612,7 +2693,7 @@ function OlympusRoll.Run(ctx: any): { Player }
 								r.place = places
 								r.finishedAt = now
 								r.player:SetAttribute("OlympusPlace", places)
-								r.ball.Anchored = true
+								glideIntoTunnel(r)
 								if places == 1 then
 									firstFinish = now
 									table.insert(winners, r.player)
