@@ -60,6 +60,14 @@ Test switches (ServerStorage attributes, Studio only), set with `-Attr Name=Valu
 19. A hit on a cannon wrecks that cannon.
 20. A flooding ship rides lower and leans toward its holed side. At hull 0% it sinks.
 21. A cannonball that hits a player throws the player, usually overboard.
+22. Broken planks and a fallen mast float as wreckage, lying flat on the water, and drift with the current.
+    Flying wreckage passes through players. A large piece becomes solid only after it lands, and you can stand
+    on it. A fallen mast topples, then lies on the water (it does not stand up again).
+23. Models: the ships show the Blender meshes (hull planks with weathered paint, masts, broken plank shapes).
+    Needs meshes the test account may load (Open Use or the same owner); without them the ships keep plain parts.
+24. Sounds: cannon boom, wood hits and breaks, splashes, kraken roar and bite, thunder. Looped waves play during
+    the battle; a whirlpool roar gets louder near the centre. No music.
+25. Camera shake: cannon fire, hits, kraken attacks and thunder shake the camera, more when closer.
 
 ## Water and kraken
 
@@ -80,4 +88,5 @@ Test switches (ServerStorage attributes, Studio only), set with `-Attr Name=Valu
 35. The water drains smoothly; gates close; the cascade hides; the sky returns to normal.
 36. After the round: `workspace.Arenas` is empty, all bots are gone, players are back in the lobby.
 37. Output (Claude checks the log): no errors from NavalBattle, Ship, Cannon, Combat, Whirlpool, Kraken,
-    Bots or NavalCombatClient.
+    Bots, NavalCombatClient, NavalAssets or Flotsam; no `[NavalSound] could not load` and no
+    `[NavalAssets] ... failed` lines (the `[NavalAssets] naval_v01: N meshes ready` line shows the count).
