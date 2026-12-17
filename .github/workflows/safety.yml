@@ -22,7 +22,9 @@ jobs:
           PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            python3 tools/safety_check.py --base "origin/${{ github.base_ref }}"
+            # Run the copy of the check from the base branch, so a pull request cannot change its own check.
+            git show "origin/${{ github.base_ref }}:tools/safety_check.py" > "$RUNNER_TEMP/safety_check.py"
+            python3 "$RUNNER_TEMP/safety_check.py" --base "origin/${{ github.base_ref }}"
           else
             python3 tools/safety_check.py
           fi
