@@ -138,9 +138,11 @@ are out of date: don't read or write them.
   line range. Do not read whole files unless the task is a full rewrite.
 - `docs/naval-battle-context.md` is for naval-battle work only; do not read it otherwise.
 - Studio runs: use the Roblox Studio MCP server (`.mcp.json`, Windows). Each PC turns it on once in Studio
-  (start page > MCP > Enable Studio as MCP server). Play, console, Luau and read tools are allowlisted in
-  `.claude/settings.json`. Script edits still go through the repo and Rojo, not `multi_edit`. Open only
-  test copies with `open_place`; before `close_place`, call `save_place` or the save prompt blocks it.
+  (start page > MCP > Enable Studio as MCP server). Play, console and read tools are allowlisted in
+  `.claude/settings.json`. `execute_luau` and the input tools ask, because they act on any open place;
+  a PC that runs only test copies can allow them in `.claude/settings.local.json`. Script edits still go
+  through the repo and Rojo, not `multi_edit`. Open only test copies with `open_place`; before
+  `close_place`, call `save_place` or the save prompt blocks it. The `Read` denies do not stop shell reads.
 - Humans: `/clear` between unrelated tasks; `/compact` when a long session slows down.
 
 ## Working together (both Claudes, every session)
