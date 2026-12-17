@@ -39,6 +39,7 @@ type Item = {
 	yaw: number,
 	tilt: Vector3,
 	settled: boolean,
+	walkable: boolean, -- big enough to stand on: solid once it has settled (never while it still flies)
 	base: CFrame,
 }
 
@@ -112,8 +113,10 @@ local function step(dt: number)
 			item.settled = true
 			local yaw = select(2, pivotOf(item.inst):ToEulerAnglesYXZ())
 			item.yaw = yaw
+			local solid = item.walkable
 			eachPart(item.inst, function(p: BasePart)
 				p.Anchored = true
+				p.CanCollide = solid
 				p.AssemblyLinearVelocity = Vector3.zero
 				p.AssemblyAngularVelocity = Vector3.zero
 			end)
@@ -182,7 +185,7 @@ function Flotsam.add(inst: Instance, owner: number, center: Vector3, waterY: num
 	local walkable = longest >= WALKABLE
 	ensureGroups()
 	eachPart(inst, function(p: BasePart)
-		p.CanCollide = walkable
+		p.CanCollide = false -- a flying piece must not hit players; walkable pieces turn solid when they settle
 		p.CanQuery = false
 		p.CanTouch = false
 		p.CollisionGroup = FLOTSAM_GROUP
@@ -204,6 +207,7 @@ function Flotsam.add(inst: Instance, owner: number, center: Vector3, waterY: num
 		yaw = 0,
 		tilt = Vector3.new(rng:NextNumber(-0.12, 0.12), 0, rng:NextNumber(-0.12, 0.12)),
 		settled = false,
+		walkable = walkable,
 	})
 	if not conn then
 		conn = RunService.Heartbeat:Connect(step)

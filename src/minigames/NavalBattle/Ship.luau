@@ -1180,6 +1180,7 @@ local function fellMast(ship: Ship, mast: Mast, dir: Vector3)
 		end
 	end
 	post.Massless = false
+	wreck.PrimaryPart = post -- so GetPivot follows the falling mast (Flotsam moves it by its pivot)
 	wreck.Parent = ship.debris
 	local flat = Vector3.new(dir.X, 0, dir.Z)
 	flat = if flat.Magnitude > 0.01 then flat.Unit else Vector3.xAxis
