@@ -33,6 +33,12 @@ export type Def = {
 	DamageType: string, -- "Sharp" (cuts: wears joints down fast), "Blunt" (heavy knockback, can break a joint in one hit) "Pierce" (weak cuts, strong thrusts), "Lash" (the whip: stings) or "Slap" (little damage, big knockback)
 	OffGrip: number?, -- studs between the hands on the shaft (default OFF_GRIP); pole weapons hold wider
 	Shield: boolean?, -- one-handed: the left hand carries a shield instead of holding the hilt
+	-- Weight feel (optional; defaults ARM_FORCE, ARM_SPEED, ARM_RESPONSIVENESS, WRIST_RESPONSIVENESS). A lower
+	-- force and responsiveness make the weapon lag the aim, build up speed and carry on past it.
+	ArmForce: number?,
+	ArmSpeed: number?,
+	ArmResponsiveness: number?,
+	WristResponsiveness: number?,
 }
 
 export type Rig = {
@@ -54,13 +60,19 @@ export type Rig = {
 -- Since 2026-12-16 (J-Rose: "keep it simple for the kids and teens"): every duel is gladius and shield.
 Weapons.Pool = {
 	{
+		-- Dec 17 (J-Rose: "realistic feeling weight", "stronger hits"): a heavier blade pulled by a softer arm, so
+		-- the sword builds up speed, swings on past the aim and hits hard; the wrist lets the blade trail the hand.
 		Id = "GladiusShield",
 		Name = "Gladius and shield",
-		Weight = 0.9,
-		Mass = 2.5,
+		Weight = 1.1,
+		Mass = 4,
 		Reach = 3.4,
 		DamageType = "Sharp",
 		Shield = true,
+		ArmForce = 5200,
+		ArmSpeed = 140,
+		ArmResponsiveness = 28,
+		WristResponsiveness = 30,
 	},
 } :: { Def }
 
@@ -687,9 +699,9 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	alignPos.Attachment0 = att
 	alignPos.Attachment1 = target
 	alignPos.ReactionForceEnabled = true
-	alignPos.MaxForce = ARM_FORCE
-	alignPos.MaxVelocity = ARM_SPEED
-	alignPos.Responsiveness = ARM_RESPONSIVENESS
+	alignPos.MaxForce = def.ArmForce or ARM_FORCE
+	alignPos.MaxVelocity = def.ArmSpeed or ARM_SPEED
+	alignPos.Responsiveness = def.ArmResponsiveness or ARM_RESPONSIVENESS
 	alignPos.Parent = handle
 
 	local alignRot = Instance.new("AlignOrientation")
@@ -700,7 +712,7 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	alignRot.ReactionTorqueEnabled = true
 	alignRot.MaxTorque = WRIST_TORQUE
 	alignRot.MaxAngularVelocity = WRIST_SPEED
-	alignRot.Responsiveness = WRIST_RESPONSIVENESS
+	alignRot.Responsiveness = def.WristResponsiveness or WRIST_RESPONSIVENESS
 	alignRot.Parent = handle
 
 	-- The left hand holds the hilt below the right one. It is pulled there rather than welded, so the fighter's
@@ -748,7 +760,7 @@ end
 
 -- Weapon-arm injury: scales the grip's pull and wrist torque (1 = healthy).
 function Weapons.SetArmStrength(rig: Rig, mult: number)
-	rig.AlignPos.MaxForce = ARM_FORCE * mult
+	rig.AlignPos.MaxForce = (rig.Def.ArmForce or ARM_FORCE) * mult
 	rig.AlignRot.MaxTorque = WRIST_TORQUE * mult
 end
 

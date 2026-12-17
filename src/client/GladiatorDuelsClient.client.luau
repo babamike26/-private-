@@ -34,10 +34,11 @@ local TOUCH_SENS = math.rad(0.35) -- aim radians per pixel of finger movement
 local STICK_RATE = 14 -- how fast the aim follows the right stick (per second)
 local RETURN_RATE = 2.5 -- how fast the aim settles back to guard when you are not swinging
 local YAW_LIMIT = math.rad(100) -- side to side: far enough round for a full cut from either shoulder
-local AIM_SLEW = math.rad(560) -- fastest the weapon's aim can turn, per second
+local AIM_SLEW = math.rad(900) -- fastest the aim can turn, per second (560 until Dec 17)
 -- The aim eases towards its goal (a critically damped spring) instead of starting and stopping at full speed:
 -- seconds to cover most of the way while swinging, and while changing stance (to guard, to block).
-local AIM_SMOOTH_SWING, AIM_SMOOTH_STANCE = 0.06, 0.14
+-- Dec 17: swing smoothing 0.06 -> 0.03; the weapon's own weight (Weapons Def) now gives the lag.
+local AIM_SMOOTH_SWING, AIM_SMOOTH_STANCE = 0.03, 0.14
 local PITCH_MIN, PITCH_MAX = math.rad(-55), math.rad(95) -- up and down: from a low guard to over the head
 -- One-handed weapons (character attribute PD_OneHanded, the gladius) track the mouse directly (J-Rose, Dec 17:
 -- "I want it to track ... more range of motion"): the hand moves on a sphere round the right shoulder and the
@@ -71,6 +72,8 @@ local ARC_CENTRE = Vector3.new(0.25, -0.2, -0.8)
 local SPRINT_MULT = 1.5
 local CAM_BACK, CAM_UP, CAM_SIDE = 11, 5, 2.5
 local CAM_SMOOTH = 9
+local SHAKE_TIME = 0.22 -- seconds a hit shakes the camera
+local SHAKE_PER_DAMAGE, SHAKE_MAX = 0.12, 5 -- degrees of shake per point of damage, and the most
 
 type Session = {
 	character: Model,
@@ -104,6 +107,8 @@ type Session = {
 	setSpeed: number?, -- the walk speed this script last set
 	phase: number,
 	camCF: CFrame?,
+	shakeUntil: number, -- os.clock() until which the camera shakes after a hit
+	shakeSize: number, -- degrees
 	connections: { RBXScriptConnection },
 	gui: ScreenGui?,
 	labels: { [string]: TextLabel },
@@ -653,6 +658,7 @@ local function update(s: Session, dt: number)
 			shoveLift = nil,
 			shoveElbow = 0,
 			focus = focus,
+			yawSpeed = s.aimYawVel,
 		})
 	elseif s.isR15 then
 		-- R15 rig the shared pose could not use (a joint is missing): the simple walk cycle.
@@ -696,7 +702,18 @@ local function update(s: Session, dt: number)
 		local current = s.camCF or goal
 		current = current:Lerp(goal, 1 - math.exp(-CAM_SMOOTH * dt))
 		s.camCF = current
-		camera.CFrame = current
+		-- A short shake after a hit, landed or taken (shakeUntil, shakeSize set by the "Hit" event).
+		local shake = CFrame.identity
+		local left = s.shakeUntil - os.clock()
+		if left > 0 then
+			local size = s.shakeSize * left / SHAKE_TIME
+			shake = CFrame.Angles(
+				math.rad((math.random() - 0.5) * size),
+				math.rad((math.random() - 0.5) * size),
+				math.rad((math.random() - 0.5) * size * 0.5)
+			)
+		end
+		camera.CFrame = current * shake
 	end
 
 	-- HUD
@@ -824,6 +841,8 @@ local function start()
 		setSpeed = nil,
 		phase = 0,
 		camCF = nil,
+		shakeUntil = 0,
+		shakeSize = 0,
 		connections = {},
 		gui = nil,
 		labels = {},
@@ -990,7 +1009,7 @@ player:GetAttributeChangedSignal("PD_Active"):Connect(function()
 end)
 
 -- ===== Server events (shoves, hit numbers) =====
-local function onEvent(kind: string, a: any, b: any, c: any)
+local function onEvent(kind: string, a: any, b: any, c: any, d: any)
 	local s = session
 	if kind == "Shove" and s and typeof(a) == "Vector3" then
 		-- Push every loose body part (each ragdoll limb is its own assembly).
@@ -999,8 +1018,10 @@ local function onEvent(kind: string, a: any, b: any, c: any)
 				part.AssemblyLinearVelocity += a
 			end
 		end
-		-- "Hit" (damage numbers, "Stab") and "Parry" ("Parried") popups are not shown (J-Rose, Dec 16): the server
-		-- still sends them, the client ignores them.
+		-- "Hit" and "Parry" popups are not shown (J-Rose, Dec 16). A hit shakes the camera instead (Dec 17).
+	elseif kind == "Hit" and s and type(b) == "number" then
+		s.shakeUntil = os.clock() + SHAKE_TIME
+		s.shakeSize = math.min(SHAKE_MAX, b * SHAKE_PER_DAMAGE * (if d == true then 1 else 0.6)) -- d: this player took the hit
 	elseif kind == "Injury" and typeof(a) == "Vector3" and type(b) == "string" then
 		-- A joint got worse ("Left knee broken!"). Shown a little above the hit so it does not cover the number.
 		popText(

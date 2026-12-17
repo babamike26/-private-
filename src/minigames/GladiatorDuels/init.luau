@@ -103,7 +103,7 @@ local START_GAP = 6 -- each fighter starts this far from the ring centre
 local RING_OUT_MARGIN = 1.5 -- out when the root is this far past the ring edge
 local MIN_SPEED = 14 -- edge speed (studs/s) below which a touch does no damage
 local MAX_SPEED = 110 -- edge speed cap (also limits what a cheating client could do)
-local DAMAGE_PER_SPEED = 0.8
+local DAMAGE_PER_SPEED = 1.1 -- 0.8 until Dec 17 (J-Rose: "stronger hits")
 local MAX_HIT = 60
 local HIT_COOLDOWN = 0.45 -- seconds between two hits by the same fighter
 local SPEED_WINDOW = 0.1 -- seconds of edge positions used to measure its speed
@@ -140,7 +140,7 @@ local KNOCKDOWN_TIME = 1.4
 local DISARM_TIME = 2
 local SLOW_TIME = 4
 local SLOW_WALKSPEED = 7
-local KNOCKBACK = 0.9 -- shove speed (studs/s) per point of damage
+local KNOCKBACK = 1.4 -- shove speed (studs/s) per point of damage (0.9 until Dec 17)
 local PARRY_SHOVE = 10 -- shove speed for the defender when a hard swing is parried
 local PARRY_HARD_SPEED = 55
 

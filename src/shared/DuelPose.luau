@@ -33,7 +33,10 @@ local STANCE_LEAN = math.rad(4) -- forward lean at rest
 local MOVE_LEAN = math.rad(5) -- extra lean at full speed, forward or back
 local STRAFE_LEAN = math.rad(4)
 local LUNGE_LEAN = math.rad(14) -- extra forward lean at the end of a thrust
-local AIM_TWIST = 0.35 -- share of the aim's yaw the chest follows
+local AIM_TWIST = 0.45 -- share of the aim's yaw the chest follows (0.35 until Dec 17)
+-- A fast swing is thrown from the hips: the hips and chest turn ahead of the aim by this much per rad/s of aim
+-- speed, up to SWING_TURN_MAX (Dec 17, J-Rose: "more natural").
+local SWING_LEAD, SWING_TURN_MAX = 0.06, math.rad(30)
 local AIM_ARCH = 0.15 -- share of the aim's pitch the chest follows (leans back for a high guard)
 local FULL_SPEED = 12 -- studs/s that counts as full speed for leans and steps
 
@@ -131,6 +134,7 @@ export type Input = {
 	shoveLift: number?, -- free arm pose during a shove (shoulder lift, elbow bend), nil when not shoving
 	shoveElbow: number,
 	focus: Vector3?, -- what to look at (the opponent's head)
+	yawSpeed: number?, -- how fast the aim is turning (rad/s): the chest and hips lead into a fast swing
 }
 
 -- ===== Maths =====
@@ -442,9 +446,10 @@ function DuelPose.step(p: Pose, dt: number, input: Input)
 	local lunge = math.clamp(input.lunge, 0, 1)
 
 	-- Hips and chest
-	local rootRot = CFrame.Angles(0, STANCE_YAW, 0)
+	local lead = math.clamp((input.yawSpeed or 0) * SWING_LEAD, -SWING_TURN_MAX, SWING_TURN_MAX)
+	local rootRot = CFrame.Angles(0, STANCE_YAW - lead * 0.5, 0)
 		* CFrame.Angles(-STANCE_LEAN - MOVE_LEAN * forward - LUNGE_LEAN * lunge, 0, -STRAFE_LEAN * strafe + SWAY * sway)
-	local waistRot = CFrame.Angles(0, -input.yaw * AIM_TWIST, 0)
+	local waistRot = CFrame.Angles(0, -input.yaw * AIM_TWIST - lead * 0.5, 0)
 		* CFrame.Angles(input.pitch * AIM_ARCH + BREATH * breath, 0, -SWAY * sway * 0.6)
 	setJoint(joints.Root, rootRot)
 	setJoint(joints.Waist, waistRot)
