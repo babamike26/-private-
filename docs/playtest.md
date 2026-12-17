@@ -1,6 +1,7 @@
 # Playtest workflow (local test copies)
 
-For J-Rose's PC and every Claude session that sets up a Studio test there. Never tests in the live place.
+For every Claude session that sets up a Studio test on a PC. JROSE's default PC is the BabaAI workstation
+(repo under `C:\Users\Jonathan\Documents`); the second PC is used only when JROSE asks for it. Never tests in the live place.
 
 ## 1. Parts
 

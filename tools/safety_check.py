@@ -14,6 +14,8 @@ It FAILS (exit 1) when a change could delete or overwrite something important:
   5. Deleted or renamed-away files in src/ or studio-only/   -> needs the PR label "allow-delete".
   6. Changes to default.project.json or syncback.project.json -> needs the PR label "allow-project-change".
   7. Files that another open pull request also changes        -> needs the PR label "overlap-ok".
+  8. Changes to tools/safety_check.py or .github/             -> needs the PR label "allow-safety-change".
+  9. The PR label "do-not-merge" is set (a merge hold). Only the human who set the hold removes it.
 Labels are the "yes, a human agreed" switch: a Claude must ask its human before adding one.
 """
 import argparse, json, os, re, subprocess, sys, urllib.request
@@ -21,6 +23,8 @@ import argparse, json, os, re, subprocess, sys, urllib.request
 FORBIDDEN_TOP = {"Workspace", "Lighting", "Terrain", "StarterGui", "SoundService", "Teams"}
 PROJECT_FILES = ["default.project.json", "syncback.project.json"]
 PROTECTED_DIRS = ("src/", "studio-only/")
+SAFETY_FILES = ("tools/safety_check.py", ".github/")
+HOLD_LABEL = "do-not-merge"
 errors, warnings = [], []
 
 
@@ -84,6 +88,7 @@ def check_changes(base, labels):
     changed = git("diff", "--name-status", "-M", f"{base}...HEAD").splitlines()
     touched = []
     project_changed = False
+    safety_changed = []
     for line in changed:
         parts = line.split("\t")
         status, paths = parts[0], parts[1:]
@@ -99,10 +104,23 @@ def check_changes(base, labels):
                 warnings.append(f"{old}: deleted/renamed (allowed by label). Remember to delete it in Studio by hand.")
         if any(p in PROJECT_FILES for p in paths):
             project_changed = True
+        safety_changed.extend(p for p in paths if p.startswith(SAFETY_FILES))
     if project_changed and "allow-project-change" not in labels:
         err('Rojo project file changed. This changes what Rojo touches in Studio for BOTH people. '
             'A human must review it and add the PR label "allow-project-change".')
+    if safety_changed:
+        msg = "The safety check itself changed: " + ", ".join(sorted(set(safety_changed)))
+        if "allow-safety-change" not in labels:
+            err(msg + '. Both humans must agree; then a human adds the PR label "allow-safety-change".')
+        else:
+            warnings.append(msg + " (allowed by label)")
     return touched
+
+
+def check_hold(labels):
+    if HOLD_LABEL in labels:
+        err(f'This pull request has the label "{HOLD_LABEL}": it is on hold. Do not merge it, and do not merge '
+            "another pull request that contains its commits. Only the human who set the hold removes the label.")
 
 
 def check_overlap(touched, labels):
@@ -137,6 +155,7 @@ def main():
     labels = set(json.loads(os.environ.get("PR_LABELS") or "[]"))
     check_projects()
     check_duplicates()
+    check_hold(labels)
     if a.base:
         check_overlap(check_changes(a.base, labels), labels)
     for w in warnings:

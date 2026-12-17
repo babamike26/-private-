@@ -48,7 +48,8 @@ because it changes what Rojo deletes/overwrites in Studio for both people.
 - Server is authoritative: never trust values from RemoteEvents/RemoteFunctions without validating.
 - Only edit files under `src/` (and docs/config when asked). Never touch `*.rbxl`, `snapshots/`, `builds/`.
 - **Never run `rojo syncback`** unless the user explicitly asks — it can overwrite and delete files.
-- Don't run `rojo serve` yourself; the human runs it alongside Studio.
+- `rojo serve`: start it only for a local test copy (`tools/playtest.ps1` does this). Never serve to the live place
+  without the Rojo lock in the Developer guide and your human's yes.
 
 ## Before saying a change is done
 
@@ -64,8 +65,11 @@ Then tell the user what to test in Studio (Play / Play Here / multi-client test 
 - Start work with `git checkout main && git pull`, then a branch: `<name>/<short-topic>`
   (e.g. `jon/shop-ui`).
 - Small, focused commits with clear messages. Open a PR; the other person reviews and merges.
-- Before opening a PR: `git fetch && git rebase origin/main`, rerun the checks above.
-- If a rebase conflicts in a file you didn't write, stop and ask rather than guessing.
+- Before opening a PR: `git fetch`, then bring in main and rerun the checks above. On a branch that is not pushed
+  yet, `git rebase origin/main`. On a pushed branch, `git merge origin/main` (a rebase needs a force-push).
+- If a rebase or merge conflicts in a file you didn't write, stop and ask rather than guessing.
+- Start every branch from `main`. Do not build a branch on another branch that is not merged: its pull request
+  then carries the other branch's commits into `main`.
 - Check `git status` before committing so you don't commit stray files.
 
 ## Safety check-in before EVERY push (both Claudes, no exceptions)
@@ -74,7 +78,7 @@ Both people code and push only through their Claude. Before any `git push`, do a
 report the results to your human in plain words:
 
 1. `git fetch origin` and read `git log --oneline HEAD..origin/main` — what the other person merged since
-   you branched. If it is not empty, `git rebase origin/main` first.
+   you branched. If it is not empty, bring it in first (rebase if the branch is not pushed yet, else merge).
 2. Overlap: `git diff --name-only origin/main...HEAD` (your files) and the files in every other open PR
    (`gh pr list`, `gh pr diff <n> --name-only`, or the GitHub website). Any file in both = **STOP and warn**.
 3. Deletions: `git diff --name-status origin/main...HEAD` — any `D` or `R` line under `src/` or `studio-only/`
@@ -96,6 +100,22 @@ report the results to your human in plain words:
 - Each of the last three can be allowed with a PR label (`allow-delete`, `allow-project-change`,
   `overlap-ok`). **Only add a label after your human has said yes in chat.** Never edit
   `tools/safety_check.py` or `.github/workflows/` to get past a failure without your human's yes.
+- A PR that changes `tools/safety_check.py` or `.github/` fails unless it has the label `allow-safety-change`.
+  Both humans must agree before that label is added. The check runs from the copy on the base branch.
+
+### Merge holds
+
+- To hold a pull request, its author's human asks for the PR label `do-not-merge`. The safety check then fails,
+  so GitHub blocks the merge. Only the human who set the hold says when the label comes off.
+- Never mark the other person's draft PR as ready, and never close and reopen a PR to run the checks again.
+- "Merge everything" from your human covers that human's own PRs, and the other person's PRs only when they are
+  ready (not a draft, no `do-not-merge` label). Report a held PR to your human; do not merge it.
+- Review the other person's PR in a local test copy. Install code in the live place only after the merge.
+- A PR from one person needs the other person's OK before it is merged: a GitHub approval, or their "yes"
+  written in the PR. This rule starts when the PR that adds it is merged; the repo owner then turns on
+  "Require 1 approving review" for `main`.
+- A hold on a PR does not stop another PR that contains the same commits. The guard for that is the rule
+  "start every branch from `main`" above.
 
 ### When wrapping up an update
 
