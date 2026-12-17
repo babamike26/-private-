@@ -78,13 +78,14 @@ local Y_TOP = 190 -- the summit plaza (and the top of the road)
 local Y_END = 2 -- bottom of the spiral and the final straight (the sand top is about 1)
 local PLATEAU_R = 52 -- summit plaza radius (the citadel stands on its back half)
 local CS = PLATEAU_R / 40 -- the citadel's scale
-local TRACK_W = 50 -- normal road width: room for all 20 balls at once (SECTIONS change it)
+local TRACK_W = 60 -- normal road width: room for all 20 balls at once (SECTIONS change it)
 local TRACK_T = 1.5 -- road thickness
+local ARCH_H = (TRACK_W + 1) / 2 + 6 -- the finish arch's height to the top of its opening's stonework
 local WALL_H = 15 -- invisible walls stand this high over the road on both sides
 local RAIL_H = 4.5 -- rails are taller than half a ball, so a ball can't bounce over them
-local R_START = PLATEAU_R + 24 -- road centre where it leaves the summit
-local R_END = 180 -- road centre at the bottom of the spiral (the sand rings fall away out to FALL_OUTER)
-local R_FINISH = 204 -- the finish line, on the sand strip that stays: the arch stands close to the arena wall and the exit tunnel runs into it
+local R_START = PLATEAU_R + 29 -- road centre where it leaves the summit
+local R_END = 188 -- road centre at the bottom of the spiral (the sand rings fall away out to FALL_OUTER)
+local R_FINISH = 204 -- the finish line, on a bridge over the lava: the arch stands close to the arena wall and the exit tunnel runs into it
 local TURNS = 3
 local SEG_LEN = 4 -- studs between track samples
 local BANK = math.rad(8) -- the spiral is banked: its outer edge is higher
@@ -97,23 +98,23 @@ local BASE_R = 194 -- the rock's foot (under the clouds) flares out to this
 -- ===== the arena floor: after the pit doors, the sand rings slide out into each other over the lava, so the mountain can fill the arena =====
 local PIT_R = 109.3 -- the lava pit under the pit doors
 -- the floor that slides open, from the middle out (the real pit doors are hidden and these rings cover the pit)
-local FALL_RINGS = { { 0, 20 }, { 20, 50 }, { 50, 80 }, { 80, PIT_R }, { PIT_R, 140 }, { 140, 170 }, { 170, 200 } }
-local FALL_OUTER = 200 -- lava out to here; the last ring (to SAND_OUTER) stays, with the finish on it
+local FALL_RINGS = { { 0, 20 }, { 20, 50 }, { 50, 80 }, { 80, PIT_R }, { PIT_R, 140 }, { 140, 170 }, { 170, 200 }, { 200, 220 } }
+local FALL_OUTER = 220 -- lava out to here, the foot of the arena wall: the whole floor goes (only a lip to SAND_OUTER stays)
 local SAND_OUTER = 221
 local SAND_BOTTOM, SAND_TOP = -0.4, 1.0 -- same height as the SandCollision blocks
 local TILE_COUNT = 72
 
 -- the road, top to bottom: from / to (share of the spiral's length), kind, width, steepness (relative)
 local SECTIONS = {
-	{ 0.00, 0.07, "colonnade", 48, 1.3 }, -- along a colonnade below the citadel
-	{ 0.07, 0.16, "temple", 58, 0.45 }, -- through a long roofed temple: weave between its columns
-	{ 0.16, 0.21, "columns", 50, 1.0 }, -- the legion's road blocks (shield walls, carts, amphorae, barricades)
-	{ 0.21, 0.28, "stairs", 50, 3.0 }, -- the grand staircase: bounce down the steps
-	{ 0.28, 0.40, "theatre", 52, 0.9 }, -- past the theatre
-	{ 0.40, 0.58, "lightning", 50, 1.0 }, -- spinning blades of fire
-	{ 0.58, 0.70, "gaps", 50, 1.0 }, -- the leap: a ramp and a hole in the road (miss it and you're out)
-	{ 0.70, 0.80, "cliff", 44, 1.1 }, -- a narrower cliff path, with the second leap
-	{ 0.80, 1.00, "mixed", 50, 0.9 }, -- road blocks and bars down to the base temple
+	{ 0.00, 0.07, "colonnade", 58, 1.3 }, -- along a colonnade below the citadel
+	{ 0.07, 0.16, "temple", 68, 0.45 }, -- through a long roofed temple: weave between its columns
+	{ 0.16, 0.21, "columns", 60, 1.0 }, -- the legion's road blocks (shield walls, carts, amphorae, barricades)
+	{ 0.21, 0.28, "stairs", 60, 3.0 }, -- the grand staircase: bounce down the steps
+	{ 0.28, 0.40, "theatre", 62, 0.9 }, -- past the theatre
+	{ 0.40, 0.58, "lightning", 60, 1.0 }, -- spinning blades of fire
+	{ 0.58, 0.70, "gaps", 60, 1.0 }, -- the leap: a ramp and a hole in the road (miss it and you're out)
+	{ 0.70, 0.80, "cliff", 54, 1.1 }, -- a narrower cliff path, with the second leap
+	{ 0.80, 1.00, "mixed", 60, 0.9 }, -- road blocks and bars down to the base temple
 }
 
 -- obstacles: placed between checkpoints (sample 15k + 7), so a put-back ball never lands on one
@@ -1393,7 +1394,7 @@ local function exitGeometry(path: Path): Exit
 		last = last,
 		fu = fu,
 		width = TRACK_W + 1,
-		height = 20,
+		height = ARCH_H - 5,
 		startDist = startDist,
 		hideDist = hideDist,
 		parkDist = parkDist,
@@ -2186,7 +2187,7 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			part(deco, "Coping", Vector3.new(1.4, 0.4, runLen + 1), railCf * CFrame.new(0, RAIL_H / 2 + 0.2, 0), GOLD, Enum.Material.Metal)
 		end
 		local acf = CFrame.fromMatrix(last + fu * (runLen + 0.5), right, Vector3.yAxis, -fu)
-		part(deco, "GateLintel", Vector3.new(TRACK_W + 2, 1, 1.4), acf * CFrame.new(0, 24.2, -3.2), GOLD, Enum.Material.Metal)
+		part(deco, "GateLintel", Vector3.new(TRACK_W + 2, 1, 1.4), acf * CFrame.new(0, ARCH_H + 0.2, -3.2), GOLD, Enum.Material.Metal)
 		-- the tunnel: through the arch the road runs into a dark tunnel on the sand strip. Inside it is black, and
 		-- see-through black veils get darker and darker until the last is solid, so a ball rolling in fades out of
 		-- sight. Outside it is clad in stone, so from the arena it reads as part of the arch, not a black box, and
@@ -2230,12 +2231,12 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		local capP = endP + fu * 1.6 + Vector3.new(0, tunnelH / 2 - TRACK_T + 0.6, 0)
 		noShadow(part(deco, "TunnelShellEnd", Vector3.new(tunnelW + 7, tunnelH + 3.2, 1.2), CFrame.lookAt(capP, capP + fu), MARBLE_SHADE, Enum.Material.Marble))
 		for _, s in ipairs({ -1, 1 }) do
-			local pier = part(deco, "ArchPier", Vector3.new(6, 26, 6), acf * CFrame.new(s * (TRACK_W / 2 + 3.5), 13, 0), MARBLE, Enum.Material.Marble)
+			local pier = part(deco, "ArchPier", Vector3.new(6, ARCH_H + 2, 6), acf * CFrame.new(s * (TRACK_W / 2 + 3.5), ARCH_H / 2 + 1, 0), MARBLE, Enum.Material.Marble)
 			solid(pier)
-			column(deco, (acf * CFrame.new(s * (TRACK_W / 2 + 3.5), 0, -3.8)).Position, 23, 0.9, false, true)
+			column(deco, (acf * CFrame.new(s * (TRACK_W / 2 + 3.5), 0, -3.8)).Position, ARCH_H - 1, 0.9, false, true)
 		end
-		arch(deco, acf, TRACK_W + 1, 24 - (TRACK_W + 1) / 2 - 1.6, 1.6, 6.4, MARBLE, Enum.Material.Marble, 24)
-		local attic = part(deco, "ArchAttic", Vector3.new(TRACK_W + 14, 6, 7), acf * CFrame.new(0, 29, 0), MARBLE, Enum.Material.Marble)
+		arch(deco, acf, TRACK_W + 1, ARCH_H - (TRACK_W + 1) / 2 - 1.6, 1.6, 6.4, MARBLE, Enum.Material.Marble, ARCH_H)
+		local attic = part(deco, "ArchAttic", Vector3.new(TRACK_W + 14, 6, 7), acf * CFrame.new(0, ARCH_H + 5, 0), MARBLE, Enum.Material.Marble)
 		local inscription = Instance.new("SurfaceGui")
 		inscription.Name = "Inscription"
 		inscription.Face = Enum.NormalId.Back -- the side the balls roll up to
@@ -2252,12 +2253,12 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		words.TextColor3 = Color3.fromRGB(120, 92, 40)
 		words.Parent = inscription
 		inscription.Parent = attic
-		part(deco, "ArchFrieze", Vector3.new(TRACK_W + 14.2, 1, 7.2), acf * CFrame.new(0, 26.5, 0), GOLD, Enum.Material.Metal)
-		part(deco, "ArchBeam", Vector3.new(TRACK_W + 1, 2, 6.4), acf * CFrame.new(0, 25, 0), MARBLE_DARK, Enum.Material.Marble)
+		part(deco, "ArchFrieze", Vector3.new(TRACK_W + 14.2, 1, 7.2), acf * CFrame.new(0, ARCH_H + 2.5, 0), GOLD, Enum.Material.Metal)
+		part(deco, "ArchBeam", Vector3.new(TRACK_W + 1, 2, 6.4), acf * CFrame.new(0, ARCH_H + 1, 0), MARBLE_DARK, Enum.Material.Marble)
 		-- a gold chariot (quadriga) on top
-		part(deco, "Quadriga", Vector3.new(5, 3, 4), acf * CFrame.new(0, 33.5, 0), GOLD, Enum.Material.Metal)
+		part(deco, "Quadriga", Vector3.new(5, 3, 4), acf * CFrame.new(0, ARCH_H + 9.5, 0), GOLD, Enum.Material.Metal)
 		for h = -1.5, 1.5 do
-			part(deco, "QuadrigaHorse", Vector3.new(1, 3.2, 4), acf * CFrame.new(h * 1.4, 33.8, -4), GOLD, Enum.Material.Metal)
+			part(deco, "QuadrigaHorse", Vector3.new(1, 3.2, 4), acf * CFrame.new(h * 1.4, ARCH_H + 9.8, -4), GOLD, Enum.Material.Metal)
 		end
 		for k = 0, 7 do
 			local x = -TRACK_W / 2 + (k + 0.5) * TRACK_W / 8
