@@ -136,17 +136,31 @@ local THRUST_BASE = 12
 local THRUST_COOLDOWN = 0.9
 local BLADE_PUSH = 0.7 -- share of a hit's push that follows the blade's travel (the rest: away from the attacker)
 local HIT_DRIVE, HIT_DRIVE_MAX = 0.45, 0.8 -- share of the blade's speed the struck part takes, and the most
-local STAGGER_DAMAGE = 15
-local STAGGER_TIME = 0.6
 -- Buried blade (Dec 17, J-Rose: "you could bury the sword into the Roblox character"): a hit of LODGE_DAMAGE or
 -- more does not bounce off. The blade passes into the victim's body for LODGE_TIME (no collision between the
 -- two), and the attacker's client holds the blade in the struck part for that time before it pulls free.
 local LODGE_DAMAGE, LODGE_TIME = 25, 0.45 -- lesser hits stop on the body and bounce (solid limbs)
 local KNOCKDOWN_DAMAGE = 30
-local KNOCKDOWN_TIME = 1.4
 local DISARM_TIME = 2
 local SLOW_TIME = 4
 local SLOW_WALKSPEED = 7
+-- Balance (Dec 17, settled with J-Rose: 1a 2a 3a 4a). Every fighter has balance 1..0. A hit takes
+-- damage * BALANCE_PER_DAMAGE off it (a leg hit LEG_BALANCE times that) and the whole body gets unsteadier as
+-- it drops (muscle strength falls to UNSTEADY_STRENGTH at 0). It comes back at BALANCE_REGEN a second, starting
+-- BALANCE_WAIT after the last hit. A fighter falls when balance runs out, on a hit of KNOCKDOWN_DAMAGE or more,
+-- or on a hit of RISE_KNOCK_DAMAGE or more while getting up. Down: limp for DOWN_TIME, then RISE_TIME of
+-- struggling up on weak muscles (both times LEG_SLOW_RISE per hurt-leg stage longer). A fighter on the ground
+-- can still be hit. A hit that does not fell the fighter is a stumble: weak muscles for STUMBLE_TIME.
+local BALANCE_PER_DAMAGE = 1 / 40
+local LEG_BALANCE = 1.6
+local BALANCE_WAIT, BALANCE_REGEN = 0.7, 0.35
+local UNSTEADY_STRENGTH = 0.5
+local DOWN_TIME, RISE_TIME = 1.0, 0.6
+local LEG_SLOW_RISE = { [0] = 1, [1] = 1.4, [2] = 1.9, [3] = 2.4 }
+local RISE_KNOCK_DAMAGE = 5
+local RISE_WALKSPEED = 3
+local STUMBLE_TIME, STUMBLE_STRENGTH = 0.35, 0.55
+local FALL_BALANCE = 0.6 -- balance a fighter has again once back on his feet
 local KNOCKBACK = 1.4 -- shove speed (studs/s) per point of damage (0.9 until Dec 17)
 local PARRY_SHOVE = 10 -- shove speed for the defender when a hard swing is parried
 local PARRY_HARD_SPEED = 55
@@ -231,6 +245,10 @@ type Fighter = {
 	NextThrust: number,
 	StaggerUntil: number,
 	KnockUntil: number,
+	RiseUntil: number, -- after KnockUntil: struggling back up until this time
+	Balance: number, -- 1 steady .. 0 falls
+	BalanceHitAt: number, -- time of the last hit taken (balance comes back BALANCE_WAIT later)
+	BalanceTick: number, -- time of the last balance update
 	SlowUntil: number,
 	WeaponBackAt: number,
 	ShieldBackAt: number, -- > 0: the shield was knocked off the hand and comes back at this time
@@ -375,6 +393,10 @@ local function newFighter(player: Player?, name: string, character: Model, root:
 		NextThrust = 0,
 		StaggerUntil = 0,
 		KnockUntil = 0,
+		RiseUntil = 0,
+		Balance = 1,
+		BalanceHitAt = 0,
+		BalanceTick = 0,
 		SlowUntil = 0,
 		WeaponBackAt = 0,
 		ShieldBackAt = 0,
@@ -845,10 +867,24 @@ local function applyHit(
 	elseif isLegZone(zone) then
 		victim.SlowUntil = now + SLOW_TIME
 	end
-	if damage >= KNOCKDOWN_DAMAGE then
-		victim.KnockUntil = now + KNOCKDOWN_TIME
-	elseif damage >= STAGGER_DAMAGE then
-		victim.StaggerUntil = now + STAGGER_TIME
+	-- Balance: stumble or fall
+	victim.Balance -= damage * BALANCE_PER_DAMAGE * (if isLegZone(zone) then LEG_BALANCE else 1)
+	victim.BalanceHitAt = now
+	local down = now < victim.KnockUntil
+	local rising = not down and now < victim.RiseUntil
+	if down then
+		victim.Balance = math.max(victim.Balance, 0) -- already on the ground: hit, but not kept down longer
+	elseif damage >= KNOCKDOWN_DAMAGE or victim.Balance <= 0 or (rising and damage >= RISE_KNOCK_DAMAGE) then
+		local legs = math.max(
+			worstStage(victim, { "LeftHip", "LeftKnee", "LeftAnkle" }),
+			worstStage(victim, { "RightHip", "RightKnee", "RightAnkle" })
+		)
+		local slow = LEG_SLOW_RISE[legs] or 1
+		victim.KnockUntil = now + DOWN_TIME * slow
+		victim.RiseUntil = victim.KnockUntil + RISE_TIME * slow
+		victim.Balance = FALL_BALANCE
+	else
+		victim.StaggerUntil = now + STUMBLE_TIME
 	end
 
 	for _, f in ipairs({ attacker, victim }) do
@@ -870,7 +906,7 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 		return
 	end
 	local speed, velocity = edgeSpeed(attacker, rig, now)
-	if now < attacker.NextHit or attacker.KO or now < attacker.KnockUntil or attacker.WeaponBackAt > 0 then
+	if now < attacker.NextHit or attacker.KO or now < attacker.RiseUntil or attacker.WeaponBackAt > 0 then
 		return
 	end
 	-- No thrusts with gladius and shield (Dec 16: the Thrust move was removed; only the four slashes).
@@ -975,15 +1011,30 @@ local function updateFighter(f: Fighter, now: number, fighting: boolean)
 		strength, limp = 0.05, true
 	elseif now < f.KnockUntil then
 		strength, limp = 0.08, true
-	elseif now < f.StaggerUntil then
-		strength = 0.25
+	elseif now < f.RiseUntil then
+		-- struggling up: the muscles come back from weak to nearly full over the rise
+		local left = (f.RiseUntil - now) / math.max(0.05, f.RiseUntil - f.KnockUntil)
+		strength = 0.9 - 0.65 * math.clamp(left, 0, 1)
+	else
+		-- on his feet: balance comes back, and the lower it is the unsteadier the whole body
+		if now - f.BalanceHitAt > BALANCE_WAIT and f.BalanceTick > 0 then
+			f.Balance = math.min(1, f.Balance + BALANCE_REGEN * math.min(0.2, now - f.BalanceTick))
+		end
+		strength = UNSTEADY_STRENGTH + (1 - UNSTEADY_STRENGTH) * math.clamp(f.Balance, 0, 1)
+		if now < f.StaggerUntil then
+			strength = math.min(strength, STUMBLE_STRENGTH)
+		end
 	end
-	Ragdoll.SetStrength(character, strength)
+	f.BalanceTick = now
+	-- (steps of 0.05, so the muscles are not rewritten every frame)
+	Ragdoll.SetStrength(character, math.floor(strength * 20 + 0.5) / 20)
 	Ragdoll.SetLimp(character, limp)
 
 	local speed = Ragdoll.DUEL_WALKSPEED
-	if not fighting then
+	if not fighting or now < f.KnockUntil then
 		speed = 0
+	elseif now < f.RiseUntil then
+		speed = RISE_WALKSPEED
 	elseif now < f.SlowUntil then
 		speed = SLOW_WALKSPEED
 	end
