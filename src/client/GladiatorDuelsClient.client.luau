@@ -43,14 +43,17 @@ local PITCH_MIN, PITCH_MAX = math.rad(-55), math.rad(95) -- up and down: from a 
 -- Slashes: while the swing button is held, a quick flick is read as a slash up, down, left or right. The weapon
 -- first winds up on the opposite side, then cuts through to the far side by itself (see drag).
 -- A slow drag just moves the tip. Rest the mouse for a moment and flick again for the next slash.
-local STROKE_START = 350 -- pixels per second: a drag at least this fast starts a stroke
+local STROKE_START = 250 -- pixels per second: a flick at least this fast is a slash (350 until Dec 17)
 local STROKE_IDLE = 60 -- pixels per second: slower than this counts as resting
 local STROKE_REST = 0.1 -- seconds of rest before the next drag is a new stroke
-local STROKE_WINDUP = 0.22 -- seconds the weapon gets to reach the wind-up before it cuts
-local STROKE_STRIKE = 0.3 -- seconds the cut gets to reach the far side before the next flick is read
-local WIND_YAW = math.rad(85) -- wind-up for a sideways drag
-local WIND_HIGH = math.rad(90) -- wind-up for a downward drag: over the head
-local WIND_LOW = math.rad(50) -- wind-up for an upward drag: low, by the hip
+-- Dec 17 (J-Rose: the first try was "not it"): a short, quick wind-up, a fast cut, then back to guard by itself.
+local STROKE_WINDUP = 0.12 -- seconds the weapon gets to reach the wind-up before it cuts
+local STROKE_STRIKE = 0.22 -- seconds the cut gets to reach the far side
+local STROKE_HOLD = 0.12 -- seconds held at the end of the cut before the weapon goes back to guard
+local SLASH_SMOOTH = 0.045 -- aim smoothing during a slash (quicker than a free swing)
+local WIND_YAW = math.rad(60) -- wind-up for a sideways flick
+local WIND_HIGH = math.rad(75) -- wind-up for a downward flick: up by the head
+local WIND_LOW = math.rad(35) -- wind-up for an upward flick: low, by the hip
 -- Pole weapons (character attribute PD_WeaponId) are held low by the right hip, the point forward and the shaft
 -- running back past the right side, never through the body (J-Rose, Dec 16). The aim turns less to the right
 -- than to the left: aimed right, the butt swings across to the left, behind the body.
@@ -65,7 +68,8 @@ local BODY_HALF_X, BODY_HALF_Z, BODY_TOP, BODY_BOTTOM = 1.05, 0.6, 2.2, -3.2
 local POLE_SLIDE_MAX = 2.5
 -- Where each slash ends: a chop ends low in front, a rising slash high; side cuts are at chest height. Up and
 -- down slashes go a little to the right, so the blade passes beside the head rather than through it.
-local SLASH_END_LOW, SLASH_END_HIGH = math.rad(40), math.rad(70)
+local SLASH_SIDE_END = math.rad(70) -- a side cut ends this far round on the other side
+local SLASH_END_LOW, SLASH_END_HIGH = math.rad(40), math.rad(65)
 local SLASH_SIDE_PITCH = math.rad(10)
 local SLASH_VERTICAL_YAW = math.rad(15)
 local GUARD_YAW, GUARD_PITCH = math.rad(8), math.rad(12) -- at rest the point is up, towards the opponent's face
@@ -452,10 +456,10 @@ local function poleSlide(basis: CFrame, rear: Vector3, aim: Vector3, back: numbe
 	return slide
 end
 
--- One frame of swing drag (`d` in pixels, X right, Y down). A quick flick after a rest is a slash (J-Rose,
--- Dec 16): the flick is read as up, down, left or right; the aim winds up on the opposite side, then cuts
--- through to the far side by itself (flick up: rising slash; down: overhead chop; left or right: side cut that
--- way). Drag during a slash is ignored. A slow drag between slashes moves the tip freely, as before.
+-- One frame of swing drag (`d` in pixels, X right, Y down). A quick flick is a slash (J-Rose, Dec 16): the flick
+-- is read as up, down, left or right; the aim winds up briefly on the opposite side, cuts through to the far side
+-- and goes back to guard, all by itself (flick up: rising slash; down: overhead chop; left or right: side cut
+-- that way). Drag during a slash is ignored. A slow drag between slashes moves the tip freely.
 local function drag(s: Session, d: Vector2, sens: number, dt: number)
 	local now = os.clock()
 	if not s.swingHeld then
@@ -479,13 +483,13 @@ local function drag(s: Session, d: Vector2, sens: number, dt: number)
 			endPitch = if down then -SLASH_END_LOW else SLASH_END_HIGH
 		else
 			local dir = math.sign(d.X)
-			windYaw, endYaw = math.clamp(-dir * WIND_YAW, -left, right), math.clamp(dir * WIND_YAW, -left, right)
+			windYaw, endYaw = math.clamp(-dir * WIND_YAW, -left, right), math.clamp(dir * SLASH_SIDE_END, -left, right)
 			windPitch, endPitch = SLASH_SIDE_PITCH, SLASH_SIDE_PITCH
 		end
 		s.yaw, s.pitch = windYaw, windPitch
 		s.slashEnd = Vector2.new(endYaw, endPitch)
 		s.windUntil = now + STROKE_WINDUP
-		s.strikeUntil = s.windUntil + STROKE_STRIKE
+		s.strikeUntil = s.windUntil + STROKE_STRIKE + STROKE_HOLD
 		return
 	elseif speed >= STROKE_START then
 		s.idle = 0
@@ -499,10 +503,16 @@ end
 
 -- Moves a slash on from its wind-up to its cut, once the wind-up time is over.
 local function stepSlash(s: Session)
+	local now = os.clock()
 	local slashEnd = s.slashEnd
-	if slashEnd and os.clock() >= s.windUntil then
+	if slashEnd and now >= s.windUntil then
 		s.yaw, s.pitch = slashEnd.X, slashEnd.Y
 		s.slashEnd = nil
+	elseif s.strikeUntil > 0 and now >= s.strikeUntil then
+		-- The cut is over: back to guard, ready for the next flick.
+		s.strikeUntil = 0
+		s.idle = STROKE_REST -- the next quick flick is a new slash straight away
+		s.yaw, s.pitch = GUARD_YAW, GUARD_PITCH
 	end
 end
 
@@ -622,9 +632,13 @@ local function update(s: Session, dt: number)
 	end
 	-- The aim the weapon follows turns at most AIM_SLEW rad/s, so a flick becomes a fast swing the weapon can
 	-- keep up with, instead of a jump that lets the blade's momentum carry it round the head.
-	-- The wind-up of a slash eases in like a stance change, so a new slash never snaps the blade round.
-	local winding = os.clock() < s.windUntil
-	local smooth = if swinging and not s.blocking and not winding then AIM_SMOOTH_SWING else AIM_SMOOTH_STANCE
+	-- A slash uses its own, quicker smoothing (SLASH_SMOOTH).
+	local slashing = s.strikeUntil > 0
+	local smooth = if s.blocking
+		then AIM_SMOOTH_STANCE
+		elseif slashing then SLASH_SMOOTH
+		elseif swinging then AIM_SMOOTH_SWING
+		else AIM_SMOOTH_STANCE
 	s.aimYaw, s.aimYawVel = smoothDamp(s.aimYaw, goalYaw, s.aimYawVel, smooth, AIM_SLEW, dt)
 	s.aimPitch, s.aimPitchVel = smoothDamp(s.aimPitch, goalPitch, s.aimPitchVel, smooth, AIM_SLEW, dt)
 

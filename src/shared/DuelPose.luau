@@ -57,6 +57,12 @@ local GUARD_LIFT = math.rad(38) -- free arm: upper arm raised forward
 local GUARD_ELBOW = math.rad(100)
 local BLOCK_LIFT = math.rad(70)
 local GUARD_SWING = 0.25 -- share of the aim's yaw the free arm swings with, for balance
+-- Shield arm (character attribute PD_Shield): the forearm points forward, so the shield (gripped behind its boss)
+-- stands upright in front of the body. Elbow + lift = 90 degrees keeps the forearm level. Raised, the arm comes
+-- in across the chest and up, so the shield covers from the eyes to the belt (J-Rose, Dec 17: it was "up in
+-- the air"). Lowered, it is held at the side, lower down.
+local SHIELD_REST_LIFT, SHIELD_REST_ELBOW, SHIELD_REST_YAW = math.rad(15), math.rad(70), math.rad(0)
+local SHIELD_UP_LIFT, SHIELD_UP_ELBOW, SHIELD_UP_YAW = math.rad(50), math.rad(40), math.rad(-38)
 local ELBOW_POLE = Vector3.new(0.55, -1, 0.4) -- where the weapon elbow points, in chest space (out, down, back)
 local OFF_ELBOW_POLE = Vector3.new(-0.7, -1, 0.3) -- the same for the left elbow while its hand is on the hilt
 -- Where the hands work: the weapon hand sits HAND_REACH from a point at the belt (HANDS_CENTRE: X right, Y from
@@ -469,6 +475,12 @@ function DuelPose.step(p: Pose, dt: number, input: Input)
 	elseif shoveLift then
 		setJoint(joints.LeftShoulder, CFrame.Angles(0, -STANCE_YAW, 0) * CFrame.Angles(shoveLift, 0, 0))
 		setJoint(joints.LeftElbow, CFrame.Angles(input.shoveElbow, 0, 0))
+	elseif p.character:GetAttribute("PD_Shield") == true then
+		local up = input.blocking
+		local lift = (if up then SHIELD_UP_LIFT else SHIELD_REST_LIFT) + BREATH * breath
+		local yaw = if up then SHIELD_UP_YAW else SHIELD_REST_YAW + input.yaw * GUARD_SWING
+		setJoint(joints.LeftShoulder, CFrame.Angles(0, yaw, 0) * CFrame.Angles(lift, 0, 0))
+		setJoint(joints.LeftElbow, CFrame.Angles(if up then SHIELD_UP_ELBOW else SHIELD_REST_ELBOW, 0, 0))
 	else
 		local lift = (if input.blocking then BLOCK_LIFT else GUARD_LIFT) + BREATH * breath - math.rad(6) * forward
 		setJoint(

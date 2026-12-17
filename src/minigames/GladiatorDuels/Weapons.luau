@@ -643,6 +643,7 @@ function Weapons.Equip(character: Model, def: Def): Rig?
 	local shieldWeld: Weld? = nil
 	if def.Shield and leftHand then
 		local s, board = buildShield()
+		-- With the forearm pointing forward (DuelPose), the hand's Z axis stands upright: so does the shield's long side.
 		local handHold = if leftHand.Name == "LeftHand" then CFrame.new(0, -0.15, 0) else CFrame.new(0, -1, 0)
 		s:PivotTo(leftHand.CFrame * handHold)
 		s.Parent = character

@@ -64,7 +64,7 @@ GladiatorDuels.Description =
 	"1v1 physics sword fights! Hold the mouse button and move to swing (swipe on phone, RT + right stick on console)."
 
 -- ===== Tuning =====
-local MAX_HP = 300 -- raised from 100 (Jon, 2026-12-14) so playtest duels last longer
+local MAX_HP = 200 -- 300 until Dec 17 (J-Rose: limb hits did too little; with less health every hit counts)
 local ROUND_TIME = 50 -- seconds per bracket round
 local SOLO_TIME = 180 -- seconds of practice against the training post or the bot (60 until 2026-12-14)
 local COUNTDOWN = 3
@@ -112,12 +112,12 @@ local ZONE_MULT: { [string]: number } = {
 	Head = 1.6,
 	UpperTorso = 1.0,
 	LowerTorso = 0.9,
-	UpperArm = 0.6,
-	LowerArm = 0.5,
-	Hand = 0.4,
-	UpperLeg = 0.6,
-	LowerLeg = 0.5,
-	Foot = 0.35,
+	UpperArm = 0.8, -- limbs raised on Dec 17 (J-Rose: hands and legs "take like no damage")
+	LowerArm = 0.75,
+	Hand = 0.6,
+	UpperLeg = 0.8,
+	LowerLeg = 0.75,
+	Foot = 0.6,
 }
 local HAND_DROP_DAMAGE = 8 -- a hand hit this hard knocks the weapon (right) or shield (left) out of it
 local SHIELD_HITS = 8 -- blocked blows before the shield breaks
@@ -145,7 +145,7 @@ local PARRY_HARD_SPEED = 55
 -- Joint injuries (see injure). Every limb joint has its own health. A hit damages the joint nearest the part
 -- it lands on (upper arm = shoulder, lower arm = elbow, hand = wrist; the same for hip, knee and ankle).
 local JOINT_HP = 100
-local JOINT_WEAR = 0.4 -- share of a hit's damage a joint takes (lowered with MAX_HP x3, so limbs last longer too)
+local JOINT_WEAR = 1.0 -- share of a hit's damage a joint takes (0.4 until Dec 17: limbs were almost never hurt)
 local HURT_AT = 60 -- joint health at or below this: "hurt"
 -- Stages: 0 healthy, 1 hurt, 2 broken, 3 severed (only Sharp weapons sever, see DAMAGE_TYPES.Sever).
 local STAGE_MUSCLE = { [0] = 1, [1] = 0.45, [2] = 0.04, [3] = 0 } -- muscle multiplier
@@ -523,6 +523,31 @@ local function zoneOf(part: BasePart): string?
 	return nil
 end
 
+-- Distance from a point to the surface of a part's box (0 inside it).
+local function distanceToPart(part: BasePart, p: Vector3): number
+	local q = part.CFrame:PointToObjectSpace(p)
+	local h = part.Size / 2
+	local outside = Vector3.new(
+		math.max(math.abs(q.X) - h.X, 0),
+		math.max(math.abs(q.Y) - h.Y, 0),
+		math.max(math.abs(q.Z) - h.Z, 0)
+	)
+	return outside.Magnitude
+end
+
+-- A short white flash on the body part a blow lands on, seen by everyone (no blood).
+local function flashPart(part: BasePart)
+	local h = Instance.new("Highlight")
+	h.Name = "PD_HitFlash"
+	h.Adornee = part
+	h.FillColor = Color3.new(1, 1, 1)
+	h.FillTransparency = 0.35
+	h.OutlineTransparency = 1
+	h.DepthMode = Enum.HighlightDepthMode.Occluded
+	h.Parent = part
+	Debris:AddItem(h, 0.15)
+end
+
 -- Damage multiplier of a zone ("LeftLowerArm" -> LowerArm).
 local function zoneMult(zone: string): number
 	local part = string.match(zone, "^Left(%u.*)$") or string.match(zone, "^Right(%u.*)$") or zone
@@ -749,6 +774,7 @@ local function applyHit(
 	end
 	victim.Hp = math.max(0, victim.Hp - damage)
 	playSound(at, HIT_SOUND, 0.6 + damage / 60, fx)
+	flashPart(part)
 
 	local away = victim.Root.Position - attacker.Root.Position
 	away = Vector3.new(away.X, 0, away.Z)
@@ -832,16 +858,22 @@ local function checkHits(duel: Duel, attacker: Fighter, now: number, remote: Rem
 	if #touched == 0 then
 		return
 	end
+	-- The part nearest the edge's striking point is what was hit (Dec 17). Until then the zone with the highest
+	-- damage won, so a blow that brushed the torso never counted on the arm or leg it really struck, and a touch
+	-- on the weapon or shield anywhere blocked it.
+	local strike = edgePoint(rig)
 	local best: string? = nil
 	local bestPart: BasePart? = nil
+	local bestDist = math.huge
 	for _, part in ipairs(touched) do
 		local zone = if part:GetAttribute("PD_Severed") then nil else zoneOf(part)
-		if zone == "Guard" then
-			best = if part:GetAttribute("PD_Shield") then "Shield" else "Guard"
-			break
-		elseif zone and (not best or zoneMult(zone) > zoneMult(best)) then
-			best = zone
-			bestPart = part
+		if zone then
+			local dist = distanceToPart(part, strike)
+			if dist < bestDist then
+				bestDist = dist
+				best = if zone == "Guard" and part:GetAttribute("PD_Shield") then "Shield" else zone
+				bestPart = part
+			end
 		end
 	end
 	if not best then
