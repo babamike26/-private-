@@ -1,0 +1,53 @@
+name: review
+# The automatic reviewer. It grades a pull request with tools/review_check.py (see the top of that file).
+# The script and the tool versions come from the base branch, so a pull request cannot change its own grade.
+# Nothing from the pull request is executed: its files are only formatted-checked, linted and built by Rojo.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+permissions:
+  contents: read
+jobs:
+  review-grade:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Take the check and the tool versions from the base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          if git cat-file -e "origin/$BASE_REF:tools/review_check.py" 2>/dev/null; then
+            git show "origin/$BASE_REF:tools/review_check.py" > "$RUNNER_TEMP/review_check.py"
+          else
+            # Only for the pull request that adds the check: main has no copy yet.
+            cp tools/review_check.py "$RUNNER_TEMP/review_check.py"
+          fi
+          git show "origin/$BASE_REF:rokit.toml" > "$RUNNER_TEMP/rokit.toml"
+      - name: Install stylua, selene and rojo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver() { sed -n "s/^$1 = \".*@\(.*\)\"/\1/p" "$RUNNER_TEMP/rokit.toml"; }
+          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/dl"
+          cd "$RUNNER_TEMP/dl"
+          gh release download "v$(ver stylua)" -R JohnnyMorganz/StyLua -p 'stylua-linux-x86_64.zip'
+          gh release download "$(ver selene)" -R Kampfkarren/selene -p "selene-$(ver selene)-linux.zip"
+          gh release download "v$(ver rojo)" -R rojo-rbx/rojo -p "rojo-$(ver rojo)-linux-x86_64.zip"
+          for z in *.zip; do unzip -oq "$z" -d "$RUNNER_TEMP/bin"; done
+          chmod +x "$RUNNER_TEMP/bin/"*
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Review grade
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          stylua --version && selene --version && rojo --version
+          python3 "$RUNNER_TEMP/review_check.py" --base "origin/$BASE_REF" --require-tools

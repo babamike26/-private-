@@ -1,12 +1,6 @@
 name: safety
-# pull_request_target runs this file from the base branch, so a pull request cannot change its own check.
-# The job only reads the pull request's files; it never runs code from the pull request.
-# pull_request stays for one more pull request (the transition); a follow-up pull request removes it.
 on:
   pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, labeled, unlabeled]
-  pull_request_target:
     branches: [main]
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:

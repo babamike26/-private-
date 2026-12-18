@@ -14,7 +14,7 @@ It FAILS (exit 1) when a change could delete or overwrite something important:
   5. Deleted or renamed-away files in src/ or studio-only/   -> needs the PR label "allow-delete".
   6. Changes to default.project.json or syncback.project.json -> needs the PR label "allow-project-change".
   7. Files that another open pull request also changes        -> needs the PR label "overlap-ok".
-  8. Changes to tools/safety_check.py or .github/             -> needs the PR label "allow-safety-change".
+  8. Changes to tools/safety_check.py, tools/review_check.py or .github/ -> needs the PR label "allow-safety-change".
   9. The PR label "do-not-merge" is set (a merge hold). Only the human who set the hold removes it.
 Labels are the "yes, a human agreed" switch: a Claude must ask its human before adding one.
 """
@@ -23,7 +23,7 @@ import argparse, json, os, re, subprocess, sys, urllib.request
 FORBIDDEN_TOP = {"Workspace", "Lighting", "Terrain", "StarterGui", "SoundService", "Teams"}
 PROJECT_FILES = ["default.project.json", "syncback.project.json"]
 PROTECTED_DIRS = ("src/", "studio-only/")
-SAFETY_FILES = ("tools/safety_check.py", ".github/")
+SAFETY_FILES = ("tools/safety_check.py", "tools/review_check.py", ".github/")
 HOLD_LABEL = "do-not-merge"
 errors, warnings = [], []
 

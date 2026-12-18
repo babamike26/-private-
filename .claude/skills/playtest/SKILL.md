@@ -38,3 +38,14 @@ Safety rules (from CLAUDE.md and docs/coordination.md; never skip):
    the next build starts clean anyway.
 8. **Report** in technical-manual style (numbered lists, no emojis): what was tested, OK / NOT OK per item, errors
    from the log, fixes made (commit ids). Do not push: pushing has its own checklist (logs first).
+
+## Runs by Claude with the Studio MCP server
+
+Use the `Roblox_Studio` MCP tools (`.mcp.json`, Windows), not desktop clicks. Each PC turns the server on once
+in Studio (start page > MCP > Enable Studio as MCP server).
+- Allowlisted in `.claude/settings.json`: Studio state, play start/stop, console output, script and tree reads,
+  screen capture. `execute_luau` and the input tools ask, because they act on any open place. A PC that runs
+  only test copies can allow them in `.claude/settings.local.json`.
+- Open only test copies with `open_place`. Before `close_place`, call `save_place` or the save prompt blocks it.
+- Script edits go through `src/` and Rojo, not `multi_edit`.
+- The `Read` denies in settings do not stop shell reads.
