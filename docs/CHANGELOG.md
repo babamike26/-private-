@@ -12,6 +12,47 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 18, 2026 (01:10 PT) - ohBabamiki + Claude
+
+### Shark Platform: full rework (repo change, branch babamiki/shark-rework, #69)
+
+Mike's rework in the test copy. Files: src/minigames/SharkPlatform.luau (rewritten),
+src/client/SharkPlatformClient.client.luau.
+
+- Raft: round, a hub (r 8) and three rings of planks (8, 12 and 16 sectors, 8 studs wide), rope hoops, floats, a
+  broken mast with a lantern. It is an unanchored body held by a rigid AlignPosition and AlignOrientation
+  (server-owned), on a spring (SPRING 38, DAMPING 4.6): it rocks all the time and settles smoothly after a bump.
+  Neighbouring planks, the hub and the ropes sit at slightly different heights so no two faces overlap.
+- Sharks: SHARKS_START 3 -> 5, SHARKS_MAX 6 -> 8. Each is a chain of pieces that follows the path its nose took,
+  so the body curves. They hold an even ring round the raft. Three attacks:
+  - Bump from below (every 11 s down to 5 s): the raft tips and heaves, players near the spot are thrown.
+  - Breach (every 4.5 s down to 2 s, first at 4 s): a shark picked at random aims once at where a player stands
+    at take-off and leaps across the deck. The first player it hits is taken in its jaws, carried off and dragged
+    under; they are out after DRAG_TIME 2.4 s. Others hit in the same leap are knocked aside. No lane marker.
+  - Bite (every 5.5 s down to 3 s): a shark bites one plank off the outer ring. The old timed ring collapse is gone.
+- Swimmers: sharks chase at 18 to 26 studs/s (was 9 to 14). A shark that reaches a swimmer grabs them and drags
+  them under the same way.
+- Opening: players wait in the Emperor's Box. The pit doors open and the flood rises out of the pit over
+  FLOOD_TIME 7 s (from y -38 to WATER_LEVEL 22) carrying the raft, the barrels and the sharks; then the players
+  are put on the raft and the countdown runs. The doors stay open under the water for the round.
+- No lava in this game: Neon and "lava" parts under Floor.LavaPit are hidden and their lights and emitters
+  switched off for the round. FloorDecor parts over the pit are hidden too. All are put back in cleanup.
+- A solid layer (DeepWater) lies 12 studs under the surface, because see-through parts do not draw behind the
+  glass of the Emperor's Box; below floor level it sits 2 studs under the surface.
+- End: the flood sinks over DRAIN_TIME 5 s to half-way down the pit (y -20) with the raft still afloat, the doors
+  close, and only then is everything removed.
+- Winning: with two or more players there is no time limit; the round runs until one player is left and that
+  player wins. A player in a shark's jaws counts as gone. Solo: survive ROUND_LIMIT 150 s.
+- Client: while the round's remote exists, a tiny alternating velocity keeps the local character awake, so a
+  player standing still does not sink into the rocking deck.
+- Model request M-009 (shark, effects, raft kit) is in the Model Factory Queue.
+
+Tested: run in Studio in the local test copy after each change, solo and with the 15 TestBots, no script errors
+seen. Seen: the flood and raft rising from the pit from the box, players boarding, breaches, a grab in the water,
+a full round going from 11 players to one, the water in the pit and the doors closing at the end. Not seen up
+close: a bump, a bite, a breach grab, standing still for a long time. stylua, selene, rojo build and the Luau
+tests were not run on this machine (CI runs them).
+
 ## Dec 18, 2026 (01:00 PT) - ohBabamiki + Claude
 
 ### Medusa's Gaze: bigger Medusa, ruins, gaze light, turn-to-stone sequence, start trench (repo change, branch babamiki/medusa-fix, #68)
