@@ -70,5 +70,5 @@ Test attributes (on ServerStorage): `ForceGame`, `Bots`, `BotSkill`, `<Mode>Bots
 4. **Mouse handoff.** After the ready notice, Claude does not use the mouse or keyboard on the PC until J-Rose says
    "done". Then Claude may use them again (for example to stop Play or read the Studio window).
 5. **Logs.** After "done", run `-Action Logs` (or `-Action Stop`) and read the saved file. Do not ask J-Rose to copy
-   Output lines. Report errors with file and line from the log.
+   Output lines. Run `python tools/check_log.py <file>` on it and report each error with file and line.
 6. **Teardown.** `-Action Stop` when the test series is over, then release the Action items center lock.

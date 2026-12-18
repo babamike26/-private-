@@ -51,6 +51,22 @@ Mailbox J-017, Mike's yes to (1), (2) and (3) on Dec 17, 19:28 PT.
 - After the merge: the Google Docs and the Mailbox sheet become read-only archives, and the open Mailbox rows
   become issues.
 
+## Dec 17, 2026 (20:10 PT) - JROSE + Claude
+
+### Log check script tools/check_log.py (repo change, branch jon/log-check)
+
+Playbook item 2 (sections 5.4 and 6, lesson L12): a runner or Studio can report success after a script error.
+
+- tools/check_log.py reads Lune test output, a Studio log file (tools\playtest.ps1 -Action Logs) or Studio MCP
+  get_console_output text. It fails (exit 1) on script errors (path:line: message, attempt to index nil, not a
+  valid member, module load errors, timeouts, FLog::CreatorError lines). For Lune output it also fails when the
+  summary line is missing or 0 tests ran. Known Studio engine noise (asset fetch, cloud, StyleRule) is skipped
+  and counted. Warnings (Infinite yield, warn()) are listed; --fail-on-warn makes them fail.
+- CI: the luau-tests job saves the test output and runs check_log.py on it, plus its unit tests
+  (tools/test_check_log.py).
+- CLAUDE.md "Before saying a change is done" has a step 5 for the log check. docs/playtest.md uses it for logs.
+- No game change. Nothing to playtest.
+
 ## Dec 17, 2026 (11:30 PT) - JROSE + Claude
 
 ### PR #31 MERGED as 20234fa (Dec 17, 11:30 PT, on J-Rose's 'merge'): Naval Battle Blender generator scripts, tools only (repo change, branch jon/naval-model-tools)

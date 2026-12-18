@@ -21,4 +21,10 @@ jobs:
           chmod +x "$RUNNER_TEMP/lune/lune"
           echo "$RUNNER_TEMP/lune" >> "$GITHUB_PATH"
       - name: Run Luau tests
-        run: lune run tools/lune/run-tests.luau
+        shell: bash
+        run: lune run tools/lune/run-tests.luau 2>&1 | tee "$RUNNER_TEMP/luau-tests.log"
+      - name: Check the test log for errors
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m unittest discover -s tools -p "test_check_log.py"
+          python3 tools/check_log.py --kind lune "$RUNNER_TEMP/luau-tests.log"

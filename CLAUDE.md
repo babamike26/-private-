@@ -52,6 +52,10 @@ only the part you need: [overview](docs/guide/overview.md), [world and arena](do
 2. `selene src` (fix new warnings you introduced)
 3. `rojo build default.project.json -o builds/check.rbxl`
 4. `lune run tools/lune/run-tests.luau` (Luau tests without Studio; add a `tests/**/*.spec.luau` for new pure logic)
+5. Log check: `lune run tools/lune/run-tests.luau 2>&1 | python tools/check_log.py --kind lune`. After a Studio
+   run, save the `get_console_output` text (Studio MCP) or the `tools\playtest.ps1 -Action Logs` file and run
+   `python tools/check_log.py <file>`. Exit 1 = an error to fix. Fix the cause, not the check. Add
+   `--ignore <regex>` only for engine noise, never for our own scripts.
 
 Then say what to test in Studio (Play, Play Here, or a multi-client test if networking changed).
 
