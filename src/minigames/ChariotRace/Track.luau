@@ -10,19 +10,26 @@
 --   d  sideways offset from the centre line. d < 0 is toward the pool, d > 0 toward the arena wall.
 --      The racing surface is -HALF_WIDTH .. +HALF_WIDTH.
 --
--- Layout: the pool is r 0 .. PIT_R (109). The track is the whole arena floor, r 111 .. 218 (the arena wall is at r 220).
+-- Layout: the pool is r 0 .. PIT_R (109). The track is the whole arena floor and on under the stands:
+-- r 111 .. 254. The arena wall (r 220) and the bottom of the first seat rows are cut away for the round up to
+-- CLEAR studs above the sand (Track.hideProps), and Track.build adds the floor, back wall and torches there.
 
 local Track = {}
 
 Track.PIT_R = 109 -- the pit under the pit doors
-Track.RADIUS = 164.5 -- centre-line radius of the ring
-Track.HALF_WIDTH = 53.5 -- half the width of the racing surface
-Track.LENGTH = 2 * math.pi * Track.RADIUS -- about 1034 studs
+Track.RADIUS = 182.5 -- centre-line radius of the ring
+Track.HALF_WIDTH = 71.5 -- half the width of the racing surface
+Track.LENGTH = 2 * math.pi * Track.RADIUS -- about 1147 studs
+Track.WALL_R = 219 -- inner face of the arena wall: the track goes on under the stands from here
+Track.CLEAR = 26 -- headroom under the stands
 
 local PIT_R = Track.PIT_R
 local R = Track.RADIUS
 local W = Track.HALF_WIDTH
 local L = Track.LENGTH
+local WALL_R = Track.WALL_R
+local CLEAR = Track.CLEAR
+local OUTER_R = R + W + 2.5 -- the back wall under the stands
 
 local STONE = Color3.fromRGB(205, 195, 175)
 local MARBLE = Color3.fromRGB(235, 230, 220)
@@ -147,7 +154,66 @@ function Track.build(parent: Instance, floorY: number): Built
 	local model = Instance.new("Model")
 	model.Name = "Circus"
 
-	-- no fences: a low marble rim at the water's edge; the arena wall is the outer edge
+	-- under the stands: sand floor, a dark ceiling, a stone back wall and a ring of torches
+	local sandColor, sandMat = Color3.fromRGB(214, 190, 140), Enum.Material.Sand
+	local floorFolder = workspace:FindFirstChild("Lobby")
+		and (workspace:FindFirstChild("Lobby") :: Instance):FindFirstChild("Colosseum")
+		and ((workspace:FindFirstChild("Lobby") :: Instance):FindFirstChild("Colosseum") :: Instance):FindFirstChild("Floor")
+	local realSand = floorFolder and floorFolder:FindFirstChild("ArenaSand")
+	if realSand and realSand:IsA("BasePart") then
+		sandColor, sandMat = realSand.Color, realSand.Material
+	end
+	local under = Instance.new("Model")
+	under.Name = "Undercroft"
+	under.Parent = model
+	local SEGS = 48
+	local depth = OUTER_R - WALL_R + 3
+	local midR = (OUTER_R + WALL_R - 3) / 2
+	for i = 0, SEGS - 1 do
+		local a = (i + 0.5) / SEGS * 2 * math.pi
+		local out = Vector3.new(math.cos(a), 0, math.sin(a))
+		local wide = 2 * math.pi * OUTER_R / SEGS + 1.5
+		local facing = CFrame.lookAt(out * midR, out * (midR + 10)) -- Z runs outward
+		local sand = part(under, "Sand", Vector3.new(wide, 1.4, depth), facing + Vector3.new(0, floorY - 0.7, 0), sandColor, sandMat)
+		sand.CanCollide = true
+		part(
+			under,
+			"Ceiling",
+			Vector3.new(wide, 0.8, depth),
+			facing + Vector3.new(0, floorY + CLEAR + 0.4, 0),
+			Color3.fromRGB(70, 62, 54),
+			Enum.Material.Slate
+		)
+		part(
+			under,
+			"BackWall",
+			Vector3.new(wide, CLEAR + 1, 3),
+			CFrame.lookAt(out * (OUTER_R + 1.5), out * (OUTER_R + 10)) + Vector3.new(0, floorY + CLEAR / 2, 0),
+			Color3.fromRGB(150, 138, 120),
+			Enum.Material.Brick
+		)
+		if i % 2 == 0 then
+			local bracket = part(
+				under,
+				"Torch",
+				Vector3.new(0.8, 3, 0.8),
+				CFrame.new(out * (OUTER_R - 1) + Vector3.new(0, floorY + 15, 0)),
+				BRONZE,
+				Enum.Material.Metal
+			)
+			local fire = Instance.new("Fire")
+			fire.Heat = 8
+			fire.Size = 5
+			fire.Parent = bracket
+			local light = Instance.new("PointLight")
+			light.Color = Color3.fromRGB(255, 180, 100)
+			light.Range = 46
+			light.Brightness = 1.3
+			light.Parent = bracket
+		end
+	end
+
+	-- no fences: a low marble rim at the water's edge; the back wall under the stands is the outer edge
 	edgeWall(model, "PoolRim", PIT_R + 1 - R, floorY, 1.2, 2, MARBLE, Enum.Material.Marble, 9)
 
 	-- an island in the middle of the pool with the fountain, the lap board and the statue
@@ -596,27 +662,64 @@ function Track.pit(parent: Instance, floorY: number): Pit
 	}
 end
 
--- Gladiator props on the arena floor would sit on the track: hide them for the round (same pattern as
--- ChariotDodge). Returns a function that puts them back exactly as they were.
+-- Gladiator props on the arena floor would sit on the track: hidden for the round (same pattern as
+-- ChariotDodge). The track also runs on under the stands, so for the round the arena wall, the gates and the
+-- first seat rows are cut away up to CLEAR studs above the sand: a part that reaches higher keeps its top and
+-- loses its bottom; a part that is all below the headroom is hidden. Returns a function that puts everything
+-- back exactly as it was.
 function Track.hideProps(): () -> ()
 	local lobby = workspace:FindFirstChild("Lobby")
 	local col = lobby and lobby:FindFirstChild("Colosseum")
 	local decor = col and col:FindFirstChild("FloorDecor")
 	local props = decor and decor:FindFirstChild("GladiatorProps")
-	local saved: { { inst: BasePart, transparency: number, collide: boolean } } = {}
+	type Saved = { inst: BasePart, transparency: number, collide: boolean, size: Vector3, cf: CFrame }
+	local saved: { Saved } = {}
+	local function keep(d: BasePart)
+		table.insert(saved, { inst = d, transparency = d.Transparency, collide = d.CanCollide, size = d.Size, cf = d.CFrame })
+	end
 	if props then
 		for _, d in ipairs(props:GetDescendants()) do
 			if d:IsA("BasePart") then
-				table.insert(saved, { inst = d, transparency = d.Transparency, collide = d.CanCollide })
+				keep(d)
 				d.Transparency = 1
 				d.CanCollide = false
 			end
 		end
 	end
+	local floorY = 1 -- the sand top; close enough for the cut height
+	local cutY = floorY + CLEAR
+	for _, name in ipairs({ "Walls", "Seats", "Decor", "WaterInlets" }) do
+		local folder = col and col:FindFirstChild(name)
+		if folder then
+			for _, d in ipairs(folder:GetDescendants()) do
+				if d:IsA("BasePart") then
+					local p = d.Position
+					local r = math.sqrt(p.X * p.X + p.Z * p.Z)
+					local bottom, top = p.Y - d.Size.Y / 2, p.Y + d.Size.Y / 2
+					if r > WALL_R - 14 and r < OUTER_R + 2 and bottom < cutY - 0.5 then
+						local upright = d.CFrame.UpVector.Y > 0.99
+						if top > cutY + 3 and upright and d:IsA("Part") and d.Shape == Enum.PartType.Block then
+							keep(d)
+							d.Size = Vector3.new(d.Size.X, top - cutY, d.Size.Z)
+							d.CFrame = d.CFrame + Vector3.new(0, (cutY - bottom) / 2, 0)
+						elseif top <= cutY + 3 then
+							keep(d)
+							d.Transparency = 1
+							d.CanCollide = false
+						end
+					end
+				end
+			end
+		end
+	end
 	return function()
-		for _, s in ipairs(saved) do
-			s.inst.Transparency = s.transparency
-			s.inst.CanCollide = s.collide
+		for _, s0 in ipairs(saved) do
+			if s0.inst.Parent then
+				s0.inst.Size = s0.size
+				s0.inst.CFrame = s0.cf
+				s0.inst.Transparency = s0.transparency
+				s0.inst.CanCollide = s0.collide
+			end
 		end
 		table.clear(saved)
 	end
