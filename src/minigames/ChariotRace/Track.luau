@@ -705,6 +705,7 @@ function Track.stands(): Stands
 	local floorY = 1 -- the sand top; close enough for the cut height
 	local cutY = floorY + CLEAR
 	local SINK = CLEAR + 3
+	local WALL_TOP = 36
 	type Mover = { inst: BasePart, cf: CFrame, plug: boolean, transparency: number, drop: number }
 	local movers: { Mover } = {}
 	local plugs = Instance.new("Folder")
@@ -737,12 +738,12 @@ function Track.stands(): Stands
 		end
 	end
 
-	-- the top of the seats (the bleacher floor) under a pillar: the lowest surface between the headroom and the
-	-- pillar's top, found by casting down through the stands. nil if there is none.
+	-- the floor a pillar of the spectator box should stand on: the lowest surface (seats, wall or gallery floor)
+	-- between the headroom and the pillar's top, found by casting down through the stands.
 	local seatParams = RaycastParams.new()
 	seatParams.FilterType = Enum.RaycastFilterType.Include
 	local seatFolders: { Instance } = {}
-	for _, folderName in ipairs({ "Seats", "Walls" }) do
+	for _, folderName in ipairs({ "Seats", "Walls", "ViewerBox" }) do
 		local f = col and col:FindFirstChild(folderName)
 		if f then
 			table.insert(seatFolders, f)
@@ -761,14 +762,16 @@ function Track.stands(): Stands
 			if not hit then
 				break
 			end
-			lowest = hit.Position.Y
+			if hit.Instance.Name ~= "Support" and hit.Instance.Transparency < 1 then
+				lowest = hit.Position.Y
+			end
 			y = hit.Position.Y - 0.05
 		end
-		return lowest
+		return lowest or (if top > WALL_TOP + 2 then WALL_TOP else nil) -- nothing under it: end at the top of the arena wall
 	end
 
 	local function cut()
-		-- ViewerBox: only the pillars (Support) that stand under the seats, on the new part of the track
+		-- ViewerBox: only its pillars (Support). They are shortened to stand on the seats or the gallery floor.
 		for _, name in ipairs({ "Walls", "Seats", "Decor", "WaterInlets", "ViewerBox" }) do
 			local folder = col and col:FindFirstChild(name)
 			if folder then
@@ -783,7 +786,7 @@ function Track.stands(): Stands
 							+ math.abs(cf0.LookVector.Y) * d.Size.Z
 						) / 2
 						local bottom, top = p.Y - half, p.Y + half
-						local inner = if name == "ViewerBox" then WALL_R - 1 else WALL_R - 14
+						local inner = if name == "ViewerBox" then PIT_R else WALL_R - 14
 						local onSeats = if name == "ViewerBox" and r > inner and r < OUTER_R + 2 and bottom < cutY - 0.5
 							then seatFloor(d, top)
 							else nil
