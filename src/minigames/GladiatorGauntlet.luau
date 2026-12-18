@@ -596,24 +596,43 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	local lastDeg: { [Player]: number } = {}
 	local hits: { [Player]: number } = {}
 	local lastHit: { [Player]: number } = {}
-	for i, player in ipairs(players) do
-		local row = math.floor((i - 1) / 7)
-		local col = (i - 1) % 7
-		local deg = 3 + row * 2.2
-		local r = R_IN + 22 + col * 11
-		ctx.Teleport(player, trackCF(deg, r, floorY + 3.5))
-		if not TestBots.isBot(player) then
-			remote:FireClient(player, "Look", tangent(deg))
+	local lobby = workspace:FindFirstChild("Lobby")
+	local viewer = lobby and lobby:FindFirstChild("ViewerSpot", true)
+	local boxSpot: CFrame? = if viewer and viewer:IsA("BasePart") then viewer.CFrame else nil
+	local function toBox(player: Player)
+		if boxSpot then
+			ctx.Teleport(player, boxSpot * CFrame.new(math.random(-16, 16), 3, math.random(-3, 2)))
+		else
+			ctx.Teleport(player, trackCF(6, 163, floorY + 4))
 		end
-		progress[player] = deg
-		lastDeg[player] = deg
+	end
+	for _, player in ipairs(players) do
+		progress[player] = 0
+		lastDeg[player] = 0
 		hits[player] = 0
-		player:SetAttribute("GauntletLives", LIVES)
-		local char = player.Character
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if hum then
-			savedSpeed[hum] = hum.WalkSpeed
-			hum.WalkSpeed = 0
+		toBox(player)
+	end
+	local function spawnOnGrid()
+		for i, player in ipairs(players) do
+			if player.Parent and ctx.IsAlive(player) then
+				local row = math.floor((i - 1) / 7)
+				local col = (i - 1) % 7
+				local deg = 3 + row * 2.2
+				local r = R_IN + 22 + col * 11
+				ctx.Teleport(player, trackCF(deg, r, floorY + 3.5))
+				if not TestBots.isBot(player) then
+					remote:FireClient(player, "Look", tangent(deg))
+				end
+				progress[player] = deg
+				lastDeg[player] = deg
+				player:SetAttribute("GauntletLives", LIVES)
+				local char = player.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if hum then
+					savedSpeed[hum] = hum.WalkSpeed
+					hum.WalkSpeed = 0
+				end
+			end
 		end
 	end
 	local function unfreeze()
@@ -939,6 +958,8 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 			task.wait(1 / 20)
 		end
 		setRise(0)
+		spawnOnGrid()
+		task.wait(1)
 		for _, player in ipairs(ctx.GetAlive()) do
 			local root = ctx.GetRoot(player)
 			if root and not TestBots.isBot(player) then
@@ -1015,16 +1036,6 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		player:SetAttribute("GauntletLives", nil)
 	end
 
-	local lobby = workspace:FindFirstChild("Lobby")
-	local viewer = lobby and lobby:FindFirstChild("ViewerSpot", true)
-	local boxSpot: CFrame? = if viewer and viewer:IsA("BasePart") then viewer.CFrame else nil
-	local function toBox(player: Player)
-		if boxSpot then
-			ctx.Teleport(player, boxSpot * CFrame.new(math.random(-16, 16), 3, math.random(-3, 2)))
-		else
-			ctx.Teleport(player, trackCF(4, 163, floorY + 4))
-		end
-	end
 	for _, player in ipairs(players) do
 		if player.Parent and ctx.GetRoot(player) then
 			toBox(player)
