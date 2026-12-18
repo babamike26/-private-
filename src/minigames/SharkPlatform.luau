@@ -19,6 +19,7 @@ local SAND_TOP = 1.0
 local WATER_LEVEL = 22
 local WATER_R = 218
 local SWIM_DEPTH = 3.2
+local DEEP_BELOW = 12
 local SWIM_R = 66
 local SWIM_SPEED = 9
 local RAFT_SPEED = 16
@@ -299,6 +300,11 @@ function SharkPlatform.Run(ctx: any): { Player }
 	local water = ghost(part(folder, "FloodWater", Vector3.new(0.2, WATER_R * 2, WATER_R * 2), CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(24, 92, 132), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder))
 	water.Reflectance = 0.1
 	water.Transparency = 0.18
+	-- a solid layer deep under the surface: see-through parts vanish behind the glass of the Emperor's Box,
+	-- so this is what the water looks like from in there
+	local deepWater = ghost(part(folder, "DeepWater", Vector3.new(0.4, WATER_R * 2, WATER_R * 2), CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(16, 66, 100), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder))
+	deepWater.Transparency = 1
+	deepWater.CastShadow = false
 	local waterLevel = SAND_TOP
 	local barrels: { BasePart } = {}
 	for k = 1, 28 do
@@ -310,6 +316,9 @@ function SharkPlatform.Run(ctx: any): { Player }
 		local h = math.max(0.2, level - (SAND_TOP - 0.1))
 		water.Size = Vector3.new(h, WATER_R * 2, WATER_R * 2)
 		water.CFrame = CFrame.new(0, SAND_TOP - 0.1 + h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
+		local deepY = level - DEEP_BELOW
+		deepWater.Transparency = if deepY > SAND_TOP + 0.3 then 0 else 1
+		deepWater.CFrame = CFrame.new(0, math.max(SAND_TOP + 0.3, deepY), 0) * CFrame.Angles(0, 0, math.rad(90))
 	end
 	local swimFloor = part(folder, "SwimFloor", Vector3.new(1, SWIM_R * 2, SWIM_R * 2), CFrame.new(0, WATER_LEVEL - SWIM_DEPTH - 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.new(0, 0, 0), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
 	swimFloor.Transparency = 1
