@@ -92,7 +92,7 @@ Remotes.list = {
 	Gauntlet = {
 		owner = "src/minigames/GladiatorGauntlet.luau",
 		madeIn = "code",
-		toClient = { "Push" },
+		toClient = { "Push", "Look" },
 	},
 	CameraFocus = {
 		owner = "src/minigames/NavalBattle/init.luau",

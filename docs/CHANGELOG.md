@@ -12,6 +12,45 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 18, 2026 (00:50 PT) - ohBabamiki + Claude
+
+### Gladiator Gauntlet: rebuilt as a full-arena course round the open pit (repo change, branch babamiki/gauntlet-arena, #65)
+
+Mike's rebuild in the test copy. Files: src/minigames/GladiatorGauntlet.luau (rewritten),
+src/client/GauntletClient.client.luau, src/shared/Net/Remotes.luau (Gauntlet toClient gains "Look").
+The old walled ring on the closed floor (r 60-108, three laps) is gone.
+
+- Opening: players wait in the Emperor's Box (Lobby ViewerSpot) while the pit doors open (LavaPit Open = true)
+  and the whole course rises 64 studs out of the ground over 4 s. They are then placed on a grid behind the start
+  line (deg 3-8), the client turns the camera to face the course (remote message "Look"), and the countdown runs.
+- One lap, counter-clockwise, from the start arch at deg 11 to the finish line at deg 352. Every trap runs from
+  the pit edge (r 109.5) to the arena wall (r 219), so none can be walked round:
+  1. Spike field, deg 16-46: 8 x 10 pads, amber warning 0.6 s, spikes up 0.6 s, cycle 2.4 s, in waves.
+  2. Pillar jumps over the pit, deg 52-100.5: walls at deg 56.5 and 95 close the sand; three routes of pillars
+     (r 101 fixed at two heights, r 89 bobbing +-3, r 77 collapsing 1.1 s after a touch and back after 5.5 s).
+  3. Blades, deg 110-135: six beams, four pendulum blades each (24), period 2.0 s.
+  4. Boulder ramp, deg 146-186, rising 20 studs, r 125-217.5, nine lanes, then a level deck to deg 200. The strip
+     between the ramp and the pit is a lava moat.
+  5. Sweeper decks 20 studs over the pit (deg 198, 219, 240) joined by plank bridges, with spinning bars to jump;
+     a tower and a ramp back down to the sand at about deg 266.
+  6. Fire lines, deg 274-309: eight lines of eight jets; each line has a two-jet gap that moves every 1.6 s.
+  7. Crushers, deg 319-343: 5 rows of 8 stone blocks, cycle 2.8 s, floor mark turns red 0.5 s before the drop.
+- Finish: a temple front across the whole track at deg 354-358 (steps, ten columns, pediment, VICTORY sign,
+  glowing door); its back wall closes the track behind the start grid. Confetti when someone wins.
+- Rules: LAPS 3 -> one lap; LIVES 3 -> 5; ROUND_LIMIT 240 (unchanged). A trap hit costs a life and knocks the
+  player back. Falling into the pit or the moat costs a life (not within 4 s of a trap hit) and sends the player
+  to the last of seven checkpoints. First past deg 352 wins; at the time limit the player furthest round wins.
+  The status line shows the leader's progress in percent.
+- End: everyone to the Emperor's Box, the course sinks over 2 s, the doors close, LavaPit Open = false.
+- GauntletClient: lives label no longer says "of 3"; handles "Look" (camera behind the character, facing the
+  given direction).
+- About 1,300 anchored parts; static ones move together with BulkMoveTo at 20 Hz for the rise and the sink.
+
+Tested: run in Studio in the local test copy after each change, solo, no script errors seen; the start view, the
+layout from the server camera and the temple were checked. Not seen: a player going through any trap, a win at the
+temple, the round ending, and anything with more than one player. stylua, selene, rojo build and the Luau tests
+were not run on this machine (CI runs them).
+
 ## Dec 17, 2026 (21:50 PT) - ohBabamiki + Claude
 
 ### Race to the End: rebuilt as a pillar course round the lava pit (repo change, branch babamiki/race-pillars, #62)
