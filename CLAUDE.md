@@ -56,6 +56,7 @@ because it changes what Rojo deletes/overwrites in Studio for both people.
 1. `stylua src` (format)
 2. `selene src` (lint — fix new warnings you introduced)
 3. `rojo build default.project.json -o builds/check.rbxl` (proves the project still builds)
+4. `lune run tools/lune/run-tests.luau` (Luau tests without Studio; add a `tests/**/*.spec.luau` for new pure logic)
 
 Then tell the user what to test in Studio (Play / Play Here / multi-client test if networking changed).
 
