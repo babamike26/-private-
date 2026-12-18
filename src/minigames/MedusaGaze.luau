@@ -32,9 +32,11 @@ local CHECK = 0.05
 local START_Z = 160
 local START_HALF = 70 -- the start line runs from x -70 to 70
 local MEDUSA_Z = -165
-local PEDESTAL_R = 7
-local PEDESTAL_H = 5
-local TOUCH_R = 10 -- this close to the pedestal's centre counts as touching her
+local SCALE = 4
+local PEDESTAL_R = 25
+local PEDESTAL_H = 10
+local STEP_R = 32
+local TOUCH_R = 36 -- this close to the pedestal's centre counts as touching her
 local COLUMNS = {
 	Vector3.new(-50, 0, -115),
 	Vector3.new(40, 0, -85),
@@ -44,6 +46,14 @@ local COLUMNS = {
 	Vector3.new(18, 0, 50),
 	Vector3.new(-35, 0, 88),
 	Vector3.new(55, 0, 112),
+	Vector3.new(-78, 0, -70),
+	Vector3.new(80, 0, -60),
+	Vector3.new(10, 0, -100),
+	Vector3.new(-30, 0, 5),
+	Vector3.new(30, 0, -40),
+	Vector3.new(-70, 0, 70),
+	Vector3.new(75, 0, 60),
+	Vector3.new(-5, 0, 105),
 }
 
 -- timing (start of round -> end of round)
@@ -93,8 +103,18 @@ local CENTER: { [string]: Vector3 } = {
 local MEDUSA_PARTS = { "Medusa_Tail", "Medusa_Body", "Medusa_Snakes", "Medusa_Eyes", "Medusa_SnakeEyes" }
 -- extra cover in the field (pivot on the floor); they face Medusa
 local DECOR = {
-	{ name = "Statue_Run", at = Vector3.new(-25, 0, -80), yaw = 0 },
-	{ name = "Statue_Shield", at = Vector3.new(30, 0, 10), yaw = 0 },
+	{ name = "Statue_Run", at = Vector3.new(-25, 0, -80), yaw = 180 },
+	{ name = "Statue_Shield", at = Vector3.new(30, 0, 10), yaw = 180 },
+	{ name = "Statue_Run", at = Vector3.new(48, 0, -52), yaw = 160 },
+	{ name = "Statue_Shield", at = Vector3.new(-48, 0, -20), yaw = 200 },
+	{ name = "Statue_Run", at = Vector3.new(8, 0, 22), yaw = 175 },
+	{ name = "Statue_Shield", at = Vector3.new(-20, 0, 62), yaw = 190 },
+	{ name = "Statue_Run", at = Vector3.new(66, 0, 88), yaw = 170 },
+	{ name = "Statue_Shield", at = Vector3.new(-58, 0, 118), yaw = 185 },
+	{ name = "Statue_Run", at = Vector3.new(-66, 0, -105), yaw = 150 },
+	{ name = "Statue_Shield", at = Vector3.new(62, 0, -112), yaw = 215 },
+	{ name = "Column_Drum", at = Vector3.new(15, 0, 80), yaw = 75 },
+	{ name = "Column_Drum", at = Vector3.new(-12, 0, -62), yaw = 10 },
 	{ name = "Column_Drum", at = Vector3.new(-45, 0, 60), yaw = 30 },
 	{ name = "Column_Drum", at = Vector3.new(35, 0, -130), yaw = -50 },
 }
@@ -378,13 +398,165 @@ function MedusaGaze.Run(ctx: any): { Player }
 	-- the pedestal, Medusa, the start line, broken columns
 	waitForTemplates()
 	local pedestal = part(folder, "Pedestal", Vector3.new(PEDESTAL_H, PEDESTAL_R * 2, PEDESTAL_R * 2), CFrame.new(0, floorY + PEDESTAL_H / 2, MEDUSA_Z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
-	local step = part(folder, "PedestalStep", Vector3.new(1.5, PEDESTAL_R * 2 + 4, PEDESTAL_R * 2 + 4), CFrame.new(0, floorY + 0.75, MEDUSA_Z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
-	if mesh("Pedestal", folder, CFrame.new(Vector3.new(0, floorY, MEDUSA_Z) + CENTER.Pedestal)) then
+	local step = part(folder, "PedestalStep", Vector3.new(1.5, STEP_R * 2, STEP_R * 2), CFrame.new(0, floorY + 0.75, MEDUSA_Z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
+	local pedestalLook = mesh("Pedestal", folder, CFrame.new(0, floorY + PEDESTAL_H / 2, MEDUSA_Z))
+	if pedestalLook then
+		pedestalLook.Size = Vector3.new(STEP_R * 2, PEDESTAL_H, STEP_R * 2)
 		pedestal.Transparency = 1 -- the mesh is the look; these stay for collision
 		step.Transparency = 1
 	end
 	local medusa = buildMedusa(folder, Vector3.new(0, floorY + PEDESTAL_H, MEDUSA_Z))
+	medusa.model:ScaleTo(SCALE)
 	face(medusa, 0)
+
+	-- the raised stone circle in the middle of the floor sinks flush with the sand for this round
+	local sunk: { { inst: BasePart, cf: CFrame } } = {}
+	do
+		local lobby = workspace:FindFirstChild("Lobby")
+		local col = lobby and lobby:FindFirstChild("Colosseum")
+		for _, name in ipairs({ "Floor", "FloorDecor" }) do
+			local group = col and col:FindFirstChild(name)
+			if group then
+				for _, d in ipairs(group:GetDescendants()) do
+					if d:IsA("BasePart") and d.Anchored and math.max(d.Size.X, d.Size.Y, d.Size.Z) < 70 then
+						local pos = d.Position
+						local cf = d.CFrame
+						local half = (math.abs(cf.XVector.Y) * d.Size.X + math.abs(cf.YVector.Y) * d.Size.Y + math.abs(cf.ZVector.Y) * d.Size.Z) / 2
+						local top = pos.Y + half
+						if Vector3.new(pos.X, 0, pos.Z).Magnitude < 34 and top > floorY + 0.08 and top < floorY + 4 and pos.Y - half > floorY - 1.5 then
+							table.insert(sunk, { inst = d, cf = d.CFrame })
+							d.CFrame = d.CFrame - Vector3.new(0, top - floorY + 0.06, 0)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- her gaze: a green shaft from her eyes to the start line, a glow on the sand and green light on the field
+	local gazeParts: { BasePart } = {}
+	local gazeLights: { PointLight } = {}
+	local gazeBeam: Beam
+	do
+		local eyeY = floorY + PEDESTAL_H + MESH_EYE_OFFSET.Y * SCALE
+		local eyeZ = MEDUSA_Z - MESH_EYE_OFFSET.Z * SCALE
+		local holder = part(folder, "GazeFx", Vector3.new(1, 1, 1), CFrame.new(0, eyeY, eyeZ), EYE_ON, Enum.Material.SmoothPlastic)
+		holder.Transparency = 1
+		holder.CanCollide = false
+		holder.CanQuery = false
+		local a0 = Instance.new("Attachment")
+		a0.Parent = holder
+		local a1 = Instance.new("Attachment")
+		a1.WorldPosition = Vector3.new(0, floorY + 6, START_Z + 6)
+		a1.Parent = holder
+		gazeBeam = Instance.new("Beam")
+		gazeBeam.Attachment0 = a0
+		gazeBeam.Attachment1 = a1
+		gazeBeam.Width0 = 14
+		gazeBeam.Width1 = 170
+		gazeBeam.FaceCamera = true
+		gazeBeam.Color = ColorSequence.new(EYE_ON)
+		gazeBeam.LightEmission = 0.6
+		gazeBeam.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0.95) })
+		gazeBeam.Segments = 1
+		gazeBeam.Enabled = false
+		gazeBeam.Parent = holder
+		local strips = 10
+		for i = 0, strips - 1 do
+			local z0 = eyeZ + 20 + i * (START_Z + 8 - eyeZ - 20) / strips
+			local z1 = eyeZ + 20 + (i + 1) * (START_Z + 8 - eyeZ - 20) / strips
+			local w = 40 + (i + 0.5) / strips * 130
+			local glow = part(folder, "GazeGlow", Vector3.new(w, 0.1, z1 - z0), CFrame.new(0, floorY + 0.07, (z0 + z1) / 2), EYE_ON, Enum.Material.Neon)
+			glow.CanCollide = false
+			glow.CanQuery = false
+			glow.Transparency = 1
+			table.insert(gazeParts, glow)
+			for _, x in ipairs({ -w / 3, 0, w / 3 }) do
+				if i % 2 == 0 then
+					local lamp = part(folder, "GazeLamp", Vector3.new(1, 1, 1), CFrame.new(x, floorY + 22, (z0 + z1) / 2), EYE_ON, Enum.Material.SmoothPlastic)
+					lamp.Transparency = 1
+					lamp.CanCollide = false
+					lamp.CanQuery = false
+					local light = Instance.new("PointLight")
+					light.Color = EYE_ON
+					light.Range = 60
+					light.Brightness = 1.4
+					light.Enabled = false
+					light.Parent = lamp
+					table.insert(gazeLights, light)
+				end
+			end
+		end
+	end
+	local function gazeFx(on: boolean)
+		gazeBeam.Enabled = on
+		for _, g in ipairs(gazeParts) do
+			g.Transparency = if on then 0.9 else 1
+		end
+		for _, l in ipairs(gazeLights) do
+			l.Enabled = on
+		end
+	end
+
+	-- ruins: a broken colonnade behind her, low walls for cover, braziers with green fire, mist round her base
+	do
+		for i = 0, 8 do
+			local a = math.rad(200 + i * 17.5)
+			local x, z = math.cos(a) * 42, MEDUSA_Z + math.sin(a) * 42
+			local h = ({ 62, 38, 70, 70, 54, 70, 70, 30, 58 })[i + 1]
+			local shaft = part(folder, "RuinColumn", Vector3.new(h, 9, 9), CFrame.new(x, floorY + 3 + h / 2, z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
+			shaft.CanQuery = false
+			part(folder, "RuinBase", Vector3.new(12, 3, 12), CFrame.new(x, floorY + 1.5, z) * CFrame.Angles(0, -a, 0), MARBLE, Enum.Material.Marble).CanQuery = false
+			if h == 70 then
+				part(folder, "RuinCapital", Vector3.new(12, 3, 12), CFrame.new(x, floorY + 74.5, z) * CFrame.Angles(0, -a, 0), MARBLE, Enum.Material.Marble).CanQuery = false
+			end
+		end
+		for _, pair in ipairs({ { 2, 3 }, { 5, 6 } }) do
+			local a0, a1 = math.rad(200 + pair[1] * 17.5), math.rad(200 + pair[2] * 17.5)
+			local p0 = Vector3.new(math.cos(a0) * 42, floorY + 79, MEDUSA_Z + math.sin(a0) * 42)
+			local p1 = Vector3.new(math.cos(a1) * 42, floorY + 79, MEDUSA_Z + math.sin(a1) * 42)
+			part(folder, "RuinLintel", Vector3.new(11, 6, (p1 - p0).Magnitude + 12), CFrame.lookAt((p0 + p1) / 2, p1), MARBLE, Enum.Material.Marble).CanQuery = false
+		end
+		local walls = {
+			{ -40, -60, 20, 7 }, { 22, -70, -30, 6 }, { 58, -30, 80, 8 }, { -75, -10, -15, 6 }, { 0, 0, 5, 7 },
+			{ 40, 30, -40, 6 }, { -45, 40, 35, 8 }, { 70, 20, 100, 6 }, { -10, 60, -10, 7 }, { 35, 90, 25, 6 }, { -70, 100, -25, 7 },
+		}
+		for _, w in ipairs(walls) do
+			local cf = CFrame.new(w[1], floorY, w[2]) * CFrame.Angles(0, math.rad(w[3]), 0)
+			part(cover, "RuinWall", Vector3.new(13, w[4], 3), cf * CFrame.new(0, w[4] / 2, 0), MARBLE, Enum.Material.Marble)
+			part(cover, "RuinWall", Vector3.new(6, w[4] * 0.55, 3), cf * CFrame.new(9.5, w[4] * 0.275, 0), STONE, Enum.Material.Slate)
+			local chip = part(folder, "RuinBlock", Vector3.new(4, 2.5, 3), cf * CFrame.new(-10, 1.25, 3) * CFrame.Angles(0, 0.6, 0.15), MARBLE, Enum.Material.Marble)
+			chip.CanQuery = false
+		end
+		for _, x in ipairs({ -92, 92 }) do
+			for z = -120, 150, 54 do
+				part(folder, "BrazierPost", Vector3.new(2, 7, 2), CFrame.new(x, floorY + 3.5, z), STONE, Enum.Material.Slate).CanQuery = false
+				local bowl = part(folder, "Brazier", Vector3.new(1.5, 5, 5), CFrame.new(x, floorY + 7.6, z) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(70, 60, 40), Enum.Material.Metal, Enum.PartType.Cylinder)
+				bowl.CanQuery = false
+				local fire = Instance.new("Fire")
+				fire.Color = Color3.fromRGB(90, 255, 110)
+				fire.SecondaryColor = Color3.fromRGB(20, 120, 40)
+				fire.Size = 8
+				fire.Heat = 14
+				fire.Parent = bowl
+				local light = Instance.new("PointLight")
+				light.Color = Color3.fromRGB(120, 255, 140)
+				light.Range = 28
+				light.Brightness = 1.2
+				light.Parent = bowl
+			end
+		end
+		local mist = Instance.new("ParticleEmitter")
+		mist.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		mist.Color = ColorSequence.new(Color3.fromRGB(110, 200, 120))
+		mist.Size = NumberSequence.new(14, 26)
+		mist.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.75), NumberSequenceKeypoint.new(1, 1) })
+		mist.Lifetime = NumberRange.new(5, 8)
+		mist.Speed = NumberRange.new(1, 3)
+		mist.SpreadAngle = Vector2.new(180, 180)
+		mist.Rate = 10
+		mist.Parent = step
+	end
 	local line = part(folder, "StartLine", Vector3.new(START_HALF * 2 + 8, 0.2, 2), CFrame.new(0, floorY + 0.1, START_Z - 4), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
 	line.CanCollide = false
 	line.CanQuery = false
@@ -441,7 +613,7 @@ function MedusaGaze.Run(ctx: any): { Player }
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { cover }
 	local function canSee(target: Vector3): boolean
-		local eye = if medusa.isMesh then medusa.model:GetPivot():PointToWorldSpace(MESH_EYE_OFFSET) else medusa.base + Vector3.new(0, 14.3, 0)
+		local eye = if medusa.isMesh then medusa.model:GetPivot():PointToWorldSpace(MESH_EYE_OFFSET * SCALE) else medusa.base + Vector3.new(0, 14.3 * SCALE, 0)
 		local hit = workspace:Raycast(eye, target - eye, params)
 		return hit == nil
 	end
@@ -574,8 +746,10 @@ function MedusaGaze.Run(ctx: any): { Player }
 			-- she looks
 			turn(0, 180, TURN_TIME)
 			eyesOn(medusa, true)
+			gazeFx(true)
 			local over = phase(GAZE_MIN + math.random() * (GAZE_MAX - GAZE_MIN), true, "FREEZE! Medusa is watching")
 			eyesOn(medusa, false)
+			gazeFx(false)
 			glowSnakes(medusa, false)
 			if over then
 				break
@@ -610,6 +784,11 @@ function MedusaGaze.Run(ctx: any): { Player }
 
 	-- after everyone has been moved out: clear Medusa, columns and statues
 	task.delay(0.5, function()
+		for _, k in ipairs(sunk) do
+			if k.inst.Parent then
+				k.inst.CFrame = k.cf
+			end
+		end
 		folder:Destroy()
 	end)
 	return winners
