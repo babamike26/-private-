@@ -740,11 +740,14 @@ function Track.stands(): Stands
 
 	local function cut()
 		-- ViewerBox: only its pillars (Support). They are shortened to end on the ceiling of the new track.
-		for _, name in ipairs({ "Walls", "Seats", "Decor", "WaterInlets", "ViewerBox" }) do
+		-- TopBoards: the poles of the leaderboards (BoardSupport), treated the same way.
+		local POSTS = { ViewerBox = "Support", TopBoards = "BoardSupport" }
+		for _, name in ipairs({ "Walls", "Seats", "Decor", "WaterInlets", "ViewerBox", "TopBoards" }) do
 			local folder = col and col:FindFirstChild(name)
 			if folder then
 				for _, d in ipairs(folder:GetDescendants()) do
-					if d:IsA("BasePart") and (name ~= "ViewerBox" or d.Name == "Support") then
+					local post = POSTS[name]
+					if d:IsA("BasePart") and (not post or d.Name == post) then
 						local p = d.Position
 						local r = math.sqrt(p.X * p.X + p.Z * p.Z)
 						local cf0 = d.CFrame
@@ -754,8 +757,8 @@ function Track.stands(): Stands
 							+ math.abs(cf0.LookVector.Y) * d.Size.Z
 						) / 2
 						local bottom, top = p.Y - half, p.Y + half
-						local inner = if name == "ViewerBox" then PIT_R else WALL_R - 14
-						local onSeats = if name == "ViewerBox" and r > inner and r < OUTER_R + 2 and bottom < cutY - 0.5
+						local inner = if post then PIT_R else WALL_R - 14
+						local onSeats = if post and r > inner and r < OUTER_R + 2 and bottom < cutY - 0.5
 								and top > BASE_TOP + 2
 							then BASE_TOP
 							else nil
