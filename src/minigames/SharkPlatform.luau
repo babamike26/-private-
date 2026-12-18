@@ -1100,6 +1100,9 @@ function SharkPlatform.Run(ctx: any): { Player }
 		end
 		remote:SetAttribute("Phase", "Fight")
 		fighting = true
+		local versus = (ctx.StartCount or #players) >= 2
+		local champion: Player? = nil
+		local lastOut: Player? = nil
 		local t0 = os.clock()
 		local nextBump = BUMP_START * 0.6
 		local nextBreach = BREACH_FIRST
@@ -1111,7 +1114,8 @@ function SharkPlatform.Run(ctx: any): { Player }
 		while true do
 			local t = os.clock() - t0
 			roundT = t
-			if t > ROUND_LIMIT then
+			-- with two or more players there is no time limit: it runs until one is left
+			if t > ROUND_LIMIT and not versus then
 				break
 			end
 			if t >= nextBump then
@@ -1131,6 +1135,8 @@ function SharkPlatform.Run(ctx: any): { Player }
 				nextShark = t + SHARK_ADD_EVERY
 			end
 			local left = 0
+			local free: { Player } = {}
+			local lastHeld: Player? = nil
 			local eatenMsg: string? = nil
 			for _, player in ipairs(ctx.GetAlive()) do
 				local root = ctx.GetRoot(player)
@@ -1178,19 +1184,38 @@ function SharkPlatform.Run(ctx: any): { Player }
 				end
 				if out then
 					enteredWater[player] = nil
+					lastOut = player
 					ctx.Eliminate(player)
 				else
+					local since = grabbed[player]
+					if not since then
+						table.insert(free, player)
+					elseif not lastHeld or since > (grabbed[lastHeld] or 0) then
+						lastHeld = player
+					end
 					left += 1
 				end
 			end
-			local need = if (ctx.StartCount or #players) >= 2 then 2 else 1
-			if left < need then
+			if versus then
+				-- someone in a shark's jaws is as good as gone: the last one still free has won
+				if #free == 1 then
+					champion = free[1]
+					break
+				elseif #free == 0 then
+					champion = lastHeld or lastOut
+					break
+				end
+			elseif left < 1 then
 				break
 			end
-			ctx.SetStatus(eatenMsg or (if os.clock() < flashUntil then flashMsg else nil) or string.format("Shove them off! Watch the sharks | %d left | %ds", left, math.max(0, math.ceil(ROUND_LIMIT - t))))
+			ctx.SetStatus(eatenMsg or (if os.clock() < flashUntil then flashMsg else nil) or (if versus then string.format("Last one alive wins! | %d left", left) else string.format("Stay out of the water! | %ds", math.max(0, math.ceil(ROUND_LIMIT - t)))))
 			task.wait(1 / CHECK_RATE)
 		end
-		for _, p in ipairs(ctx.GetAlive()) do
+		if champion then
+			ctx.SetStatus(champion.Name .. " is the last one alive and wins!")
+			table.insert(winners, champion)
+		end
+		for _, p in ipairs(if versus then {} else ctx.GetAlive()) do
 			table.insert(winners, p)
 		end
 	end)
