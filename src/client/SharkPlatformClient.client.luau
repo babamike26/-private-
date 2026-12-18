@@ -9,6 +9,7 @@
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local REMOTE_NAME = "SharkPlatform"
 local SHOVE_ACTION = "SharkPlatformShove"
@@ -102,6 +103,20 @@ local function watch(remote: RemoteEvent)
 		remote.OnClientEvent:Connect(function(kind: any, value: any)
 			if kind == "Push" and typeof(value) == "Vector3" and value.Magnitude < 200 then
 				applyPush(value)
+			end
+		end)
+	)
+	-- a character that stands still falls asleep and stops following the rocking raft, so it sinks into the
+	-- deck: a nudge too small to see keeps it awake for the round
+	local flip = 1
+	table.insert(
+		conns,
+		RunService.Heartbeat:Connect(function()
+			local char = player.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if root and not root.Anchored then
+				flip = -flip
+				root.AssemblyLinearVelocity += Vector3.new(0, 0.03 * flip, 0)
 			end
 		end)
 	)
