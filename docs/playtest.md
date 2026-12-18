@@ -57,7 +57,7 @@ Test attributes (on ServerStorage): `ForceGame`, `Bots`, `BotSkill`, `<Mode>Bots
    "Clear test settings" in the Playtest Guard toolbar to clear them at once.
 2. In the live place, PlaytestGuard never clears anything. It opens a red "LIVE PLACE" panel while a test attribute is
    set. Studio has no publish event, so the panel cannot block Publish; it stays open until the attributes are clear.
-   A live-place ForceGame is only allowed with the ForceGame lock in the Developer guide.
+   A live-place ForceGame is only allowed with the ForceGame lock issue (docs/coordination.md).
 3. Each build starts from clear attributes, so nothing carries over from an earlier test.
 
 ## 6. Session rules for Claude (all threads)

@@ -1,8 +1,9 @@
 # Naval Battle: project context
 
 Context for building the **Naval Battle** mini game in *Baba's Mini Games* (Roblox). Read this before doing
-any work. The full game reference is Mike's developer guide ("Baba's Mini Games – Developer guide") and the
-repo's `CLAUDE.md`; this file is the short version plus everything specific to Naval Battle.
+any work. The full game reference is `docs/guide/` and the repo's `CLAUDE.md`; this file adds what is specific
+to Naval Battle. Where its process rules differ from `CLAUDE.md`, `docs/coordination.md` or
+`docs/pull-requests.md` (Dec 18, 2026), those files win.
 
 Last updated: 2026-12-13.
 
@@ -30,8 +31,7 @@ on the arena floor, losers go back to the box and winners get coins. It's owned 
   deleting anything in Studio that isn't a file.
 - Only one Rojo connection to the live place at a time, and only when publishing, after merging to `main`.
 - Never commit directly to `main` or force-push. Work on a branch `jon/<topic>` and open a PR; the other person merges.
-- **Claim work before starting:** put your name in the checklist's "Who" column and in the Handoff log's
-  "Now in progress". At the end of a session, add a Handoff log row.
+- **Claim work before starting:** open or take an issue and assign your human (docs/coordination.md).
 - **Hands off without agreeing first:** the Colosseum's position, the arena floor (pit doors, lava pit, SandCollision,
   baseplate slabs), the GameLoop and its `ctx` contract, `MiniGameAssets.SiegeTower`.
 - Build in edit mode, never during a playtest; play-mode changes are thrown away.
@@ -56,22 +56,18 @@ on the arena floor, losers go back to the box and winners get coins. It's owned 
   (create the gitignored `builds` folder first if it's missing).
 - Tools: `rokit install` installs rojo 7.7.1, stylua 2.5.2 and selene 0.30.0 from `rokit.toml`.
 - Live testing: `rojo serve default.project.json` (port 34872), then Connect in the Rojo plugin in the local test copy.
-- **Rule (Jon, 2026-12-13): before every push, review and update the Change log and the dev log (Handoff log)**
-  in the Google Doc Developer guide (not repo files).
-  No push until both logs have the new entries.
+- **Before every push:** the PR adds its entry to `docs/CHANGELOG.md`.
 
 - **Sync rule (Mike, 2026-12-13), before and after every push or pull:** (1) `git fetch` and pull/rebase on the
-  latest `main` before the first change of a session; (2) read the Google Change log, then the Developer guide
-  (Locks, Claude notes); (3) check open GitHub PRs for overlapping files; (4) push only if all of that is clean.
-  (F chat "general" posts dropped 2026-12-14, agreed by Mike and Jon: the Change log, Handoff log and PR file list
-  show every change.) Mike holds the GameLoop lock:
+  latest `main` before the first change of a session; (2) read the open `mailbox` and `lock` issues; (3) check open GitHub PRs for overlapping files; (4) push only if all of that is clean.
+  Mike holds the GameLoop lock:
   never edit `src/server/GameLoop.server.luau`.
 
 **Push checklist**
 
 1. Checks pass: `stylua` (only on files you changed), `selene src`, `rojo build`.
 2. `git status` is clean; the commits touch only your own files (no reformatted files of the other dev).
-3. List the Change log and Handoff log entries to add, and wait for confirmation that they're in.
+3. The PR has its `docs/CHANGELOG.md` entry.
 4. Push to your own branch only (`git push origin jon/<topic>`): never `main`, never force.
 
 ## 4. How a mini game works
@@ -221,4 +217,4 @@ opens Studio). See docs/playtest.md. QA list: docs/qa/naval-battle.md.
   FloodWater part surface on top while terrain fills underneath). Requested by Jon 2026-12-13.
 - **Before merging:** the module is in the random rotation as soon as it's in `MiniGames`. Either finish the gameplay
   first or don't merge until it's ready.
-- After each session: commit on the branch, update the Change log and Handoff log (required before any push, see section 3), and open a PR for Mike to review.
+- After each session: commit on the branch, add the `docs/CHANGELOG.md` entry, and open a PR.
