@@ -35,14 +35,16 @@ local SPRING = 38
 local DAMPING = 4.6
 local BUMP_KICK = 1.15
 
-local SHARKS_START = 3
-local SHARKS_MAX = 6
+local SHARKS_START = 5
+local SHARKS_MAX = 8
 local SHARK_ADD_EVERY = 45
 local CRUISE_SPEED = 12
 local CHASE_START = 9
 local CHASE_END = 14
 local NOTICE = 0.8
 local EAT_R = 4.5
+local DRAG_TIME = 2.4
+local DRAG_DEPTH = 9
 local CRUISE_DEPTH = 1.4
 
 local BUMP_START, BUMP_END = 11, 5
@@ -54,7 +56,7 @@ local BUMP_LIFT = 34
 local BREACH_START, BREACH_END = 10, 4.5
 local BREACH_FIRST = 7
 local BREACH_MARGIN = 13
-local BREACH_WARN = 1.0
+local BREACH_WARN = 0.35
 local BREACH_SPEED = 46
 local BREACH_HIT_R = 4.6
 local KNOCK_PUSH = 62
@@ -149,7 +151,7 @@ local function buildRaft(parent: Instance, y: number): (BasePart, { Plank }, { V
 	end
 	local planks: { Plank } = {}
 	local spots: { Vector3 } = {}
-	fix(part(model, "Hub", Vector3.new(PLANK_T, HUB_R * 2 + 0.6, HUB_R * 2 + 0.6), CFrame.new(0, y, 0) * CFrame.Angles(0, 0, math.rad(90)), WOOD_B, Enum.Material.WoodPlanks, Enum.PartType.Cylinder))
+	fix(part(model, "Hub", Vector3.new(PLANK_T, HUB_R * 2 + 0.6, HUB_R * 2 + 0.6), CFrame.new(0, y + 0.12, 0) * CFrame.Angles(0, 0, math.rad(90)), WOOD_B, Enum.Material.WoodPlanks, Enum.PartType.Cylinder))
 	for a = 0, 5 do
 		table.insert(spots, Vector3.new(math.cos(a) * 4.5, 3.5, math.sin(a) * 4.5))
 	end
@@ -159,7 +161,8 @@ local function buildRaft(parent: Instance, y: number): (BasePart, { Plank }, { V
 		local width = 2 * r1 * math.tan(math.pi / sectors) + 0.1
 		for s = 0, sectors - 1 do
 			local angle = (s + (ring % 2) * 0.5) / sectors * 2 * math.pi
-			local cf = CFrame.new(0, y, 0) * CFrame.Angles(0, -angle - math.pi / 2, 0) * CFrame.new(0, 0, -(r0 + r1) / 2)
+			-- neighbours overlap a little, so they sit at slightly different heights and never share a face
+			local cf = CFrame.new(0, y + ((s + ring) % 2) * 0.05 + (ring % 2) * 0.025, 0) * CFrame.Angles(0, -angle - math.pi / 2, 0) * CFrame.new(0, 0, -(r0 + r1) / 2)
 			local p = part(model, "Plank", Vector3.new(width, PLANK_T, RING_W - 0.12), cf, if (s + ring) % 2 == 0 then WOOD_A else WOOD_B, Enum.Material.WoodPlanks)
 			table.insert(planks, { part = p, weld = fix(p), ring = ring, angle = angle, gone = false, marked = false })
 			table.insert(spots, Vector3.new(math.cos(angle) * (r0 + r1) / 2, 3.5, math.sin(angle) * (r0 + r1) / 2))
@@ -173,7 +176,7 @@ local function buildRaft(parent: Instance, y: number): (BasePart, { Plank }, { V
 		-- a rope hoop round each ring
 		for s = 0, 23 do
 			local a = s / 24 * 2 * math.pi
-			local rope = ghost(part(model, "Rope", Vector3.new(2 * r0 * math.tan(math.pi / 24) + 0.1, 0.25, 0.35), CFrame.new(0, y + PLANK_T / 2 + 0.05, 0) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -r0), ROPE, Enum.Material.Fabric))
+			local rope = ghost(part(model, "Rope", Vector3.new(2 * r0 * math.tan(math.pi / 24) + 0.1, 0.25, 0.35), CFrame.new(0, y + PLANK_T / 2 + 0.1 + (s % 2) * 0.03, 0) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -r0), ROPE, Enum.Material.Fabric))
 			rope.Massless = true
 			fix(rope)
 		end
@@ -218,6 +221,7 @@ type Shark = {
 	hit: { [Player]: boolean },
 	jawOpen: number,
 	lastWake: number,
+	prey: BasePart?,
 }
 
 local function buildShark(parent: Instance, index: number): ({ Piece }, BasePart, CFrame)
@@ -321,7 +325,7 @@ function SharkPlatform.Run(ctx: any): { Player }
 		if #ripples > 60 then
 			return
 		end
-		local p = ghost(part(fx, "Ripple", Vector3.new(0.08, from, from), CFrame.new(at.X, waterLevel + 0.06, at.Z) * CFrame.Angles(0, 0, math.rad(90)), FOAM, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder))
+		local p = ghost(part(fx, "Ripple", Vector3.new(0.08, from, from), CFrame.new(at.X, waterLevel + 0.05 + math.random() * 0.12, at.Z) * CFrame.Angles(0, 0, math.rad(90)), FOAM, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder))
 		p.Transparency = 0.55
 		p.CastShadow = false
 		table.insert(ripples, { part = p, t = 0, life = life, from = from, to = to })
@@ -445,6 +449,7 @@ function SharkPlatform.Run(ctx: any): { Player }
 			hit = {},
 			jawOpen = 0,
 			lastWake = 0,
+			prey = nil,
 		})
 	end
 	for _ = 1, math.min(SHARKS_MAX, SHARKS_START + math.floor(#players / 8)) do
@@ -452,6 +457,7 @@ function SharkPlatform.Run(ctx: any): { Player }
 	end
 
 	local enteredWater: { [Player]: number } = {}
+	local grabbed: { [Player]: number } = {}
 	local roundT = 0
 	local fighting = false
 	local flashMsg, flashUntil = "", 0
@@ -544,7 +550,7 @@ function SharkPlatform.Run(ctx: any): { Player }
 				table.remove(s.trail)
 			end
 		end
-		local fast = s.state == "bumpIn" or s.state == "breach" or s.state == "chase" or s.state == "biteIn"
+		local fast = s.state == "bumpIn" or s.state == "breach" or s.state == "chase" or s.state == "biteIn" or s.state == "drag"
 		local beat = clock * (if fast then 11 else 5.5) + s.phase
 		local frames: { [number]: CFrame } = {}
 		for _, pc in ipairs(s.pieces) do
@@ -702,6 +708,23 @@ function SharkPlatform.Run(ctx: any): { Player }
 					splash(s.a, 1.6)
 					leave(s)
 				end
+			elseif s.state == "drag" then
+				-- it has someone in its jaws: out and down, shaking them
+				local prey = s.prey
+				local away = unitOr(flat(s.pos), s.out)
+				steer(s, s.pos + away * 30 + Vector3.new(-away.Z, 0, away.X) * 10 * s.side, CRUISE_SPEED * 1.2, 1.8, dt)
+				s.pos = Vector3.new(s.pos.X, math.max(waterLevel - DRAG_DEPTH, s.pos.Y - 4.2 * dt), s.pos.Z)
+				if prey and prey.Parent and s.t < DRAG_TIME - 0.05 then
+					local at = s.pos + s.dir * 1.6 + Vector3.new(0, -0.4, 0)
+					prey.CFrame = CFrame.lookAt(at, at + Vector3.new(-s.dir.Z, 0, s.dir.X)) * CFrame.Angles(0, 0, math.rad(80) + math.sin(s.t * 22) * 0.35)
+					if clock - s.lastWake > 0.3 then
+						s.lastWake = clock
+						ripple(at, 2, 7, 0.8)
+					end
+				else
+					s.prey = nil
+					leave(s)
+				end
 			elseif s.state == "leave" then
 				-- under the raft it keeps going straight and deep, and comes up once it is clear
 				local away = unitOr(flat(s.pos), s.out)
@@ -798,18 +821,6 @@ function SharkPlatform.Run(ctx: any): { Player }
 		s.out = u
 		s.state = "breachIn"
 		s.t = 0
-		-- a dark stripe on the deck shows where it will cross
-		local centre = (s.a + s.b) / 2
-		local marker = ghost(part(folder, "BreachLane", Vector3.new(6, 0.12, half * 2), CFrame.lookAt(Vector3.new(centre.X, raftRoot.Position.Y + PLANK_T / 2 + 0.1, centre.Z), Vector3.new(s.b.X, raftRoot.Position.Y + PLANK_T / 2 + 0.1, s.b.Z)), Color3.fromRGB(120, 20, 20), Enum.Material.SmoothPlastic))
-		marker.Transparency = 0.55
-		marker.CastShadow = false
-		marker.Anchored = false
-		marker.Massless = true
-		local w = Instance.new("WeldConstraint")
-		w.Part0 = raftRoot
-		w.Part1 = marker
-		w.Parent = marker
-		s.marker = marker
 	end
 
 	local function startBite()
@@ -947,7 +958,16 @@ function SharkPlatform.Run(ctx: any): { Player }
 				local out = false
 				if root then
 					local p = root.Position
-					if p.Y < SINK_Y then
+					local held = grabbed[player]
+					if held then
+						if os.clock() - held >= DRAG_TIME then
+							eatenMsg = player.Name .. " was dragged under by a shark!"
+							burst(fx, Vector3.new(p.X, waterLevel + 0.5, p.Z), Color3.fromRGB(170, 20, 20), 40, 2, 20)
+							root.Anchored = false
+							grabbed[player] = nil
+							out = true
+						end
+					elseif p.Y < SINK_Y then
 						eatenMsg = player.Name .. " sank!"
 						out = true
 					elseif inWater(root) then
@@ -957,10 +977,17 @@ function SharkPlatform.Run(ctx: any): { Player }
 						end
 						setSpeed(player, SWIM_SPEED)
 						for _, s in ipairs(sharks) do
-							if s.state ~= "breach" and flat(s.pos - p).Magnitude < EAT_R then
-								eatenMsg = player.Name .. " was eaten by a shark!"
-								burst(fx, Vector3.new(p.X, waterLevel + 0.5, p.Z), Color3.fromRGB(170, 20, 20), 40, 2, 20)
-								out = true
+							if (s.state == "circle" or s.state == "chase") and not s.prey and flat(s.pos - p).Magnitude < EAT_R then
+								-- the bite: it takes hold and pulls them under
+								grabbed[player] = os.clock()
+								root.Anchored = true
+								root.AssemblyLinearVelocity = Vector3.zero
+								s.prey = root
+								s.state = "drag"
+								s.t = 0
+								splash(p, 2)
+								flashMsg = player.Name .. " was grabbed by a shark!"
+								flashUntil = os.clock() + 2
 								break
 							end
 						end
@@ -991,6 +1018,12 @@ function SharkPlatform.Run(ctx: any): { Player }
 		warn("Shark Platform error: " .. tostring(err))
 	end
 	fighting = false
+	for player in pairs(grabbed) do
+		local root = ctx.GetRoot(player)
+		if root then
+			root.Anchored = false
+		end
+	end
 	remote:SetAttribute("Phase", "Over")
 	for hum, speed in pairs(savedSpeed) do
 		if hum.Parent then
