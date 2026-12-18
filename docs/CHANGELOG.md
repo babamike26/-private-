@@ -12,6 +12,49 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 18, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Medusa's Gaze: bigger Medusa, ruins, gaze light, turn-to-stone sequence, start trench (repo change, branch babamiki/medusa-fix, #68)
+
+Mike's rework in the test copy. Files: src/minigames/MedusaGaze.luau, new src/client/MedusaClient.client.luau,
+src/shared/Net/Remotes.luau (new entry MedusaGaze, toClient "Petrify").
+
+- Model fix: each medusa_v01 mesh is now placed turned half a turn about its own centre. The pieces faced the
+  opposite way to their manifest offsets, so the torso floated off the tail and looked backwards. The statues in
+  the field are turned the same way (not checked up close).
+- Medusa is shown at 4 times size (Model:ScaleTo) on a wider, lower pedestal: PEDESTAL_R 7 -> 25, PEDESTAL_H
+  5 -> 10, step radius 32, TOUCH_R 10 -> 36 (reaching the pedestal wins). Her eyes are about 52 studs up, so
+  cover only hides a player who is close behind it.
+- Arena: 8 more broken columns (16), 10 statues instead of 2, 2 more column drums, 11 low ruined walls (cover),
+  a broken colonnade of nine tall columns and two lintels behind her, braziers down both sides, mist at her base.
+  The raised stone circle in the middle of the floor sinks flush with the sand for the round and is put back.
+- Her gaze: while she looks, a green Beam runs from her eyes to the start, the sand glows green, 15 PointLights
+  light the field, the braziers burn green, and every piece of cover throws a long shadow away from her (flat
+  dark parts; length from her eye height and the distance). With her back turned none of it shows.
+- Timing: her back stays turned for 0.7-2 s (25%), 2.5-5 s (55%) or 5.5-8.5 s (20%), a little shorter late in the
+  round. About 38% of turns are fakes (snakes flare only, or one or two part turns of 35-80 degrees). A look
+  lasts 1.6-4.5 s; 18% of the time she turns away and looks again within a second. TURN_TIME 0.3 -> 0.45 with an
+  ease in and out. The status line no longer shows the time left or "Medusa stirs...".
+- Caught: a copy of the player's character stays where they were caught, throws its arms up and tips its head
+  back, then turns to stone from the feet up over 1.3 s with dust, and stays as a statue (cover) for the round.
+  The real character is held under the sand for PETRIFY_TIME 4 + 0.8 s and then eliminated, so the round waits
+  for it. MedusaClient plays the camera shot for the caught player: back out of the head, round to the front,
+  hold on the statue.
+- Start: a trench dug 3 studs into the floor (TRENCH_DEPTH), 190 long, with sand-coloured banks, plank walls,
+  duckboards, six plank ramps out, shields, spears, helmets, crates, shovels and dirt piles. A broken stone wall
+  of seven segments stands 22 studs ahead of it. Players spawn in the trench behind the wall segments, three to a
+  segment. For the round ArenaSand is hidden and the SandCollision blocks between 50 and 130 degrees are switched
+  off; five sand-coloured slabs (four at floor level, one as the trench floor) stand in. All of it is put back in
+  cleanup, and also if building the arena fails (Run wraps the round in a pcall).
+- Model requests filed in the Model Factory Queue: M-007 (backdrop and turn-to-stone effects) and M-008 (turn and
+  idle animation). The code here is the stand-in until they arrive.
+
+Tested: run in Studio in the local test copy after each change, solo, no script errors seen. Seen: Medusa joined
+up and at 4 times size, the gaze light and shadows over one full cycle, the centre circle sunk, a catch with the
+camera shot and the statue, the wall and the trench from behind. Not seen: a win at the pedestal, the round ending
+with the real sand coming back, the new timing over a full round, the statues up close, more than one player.
+stylua, selene, rojo build and the Luau tests were not run on this machine (CI runs them).
+
 ## Dec 18, 2026 (00:50 PT) - ohBabamiki + Claude
 
 ### Gladiator Gauntlet: rebuilt as a full-arena course round the open pit (repo change, branch babamiki/gauntlet-arena, #65)
