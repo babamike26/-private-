@@ -868,9 +868,9 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 				local p = root.Position
 				local deg = angleOf(p)
 				local r = math.sqrt(p.X * p.X + p.Z * p.Z)
-				if p.Y < floorY - 12 and r < PIT_R + 3 then
-					fall(player, deg, p)
-				elseif deg > RAMP_FROM - 1 and deg < RAMP_END + 0.4 and r > PIT_R and r < RAMP_IN - 1.5 and p.Y < floorY + 6 then
+				local inPit = p.Y < floorY - 12 and r < PIT_R + 3
+				local inMoat = deg > RAMP_FROM - 1 and deg < RAMP_END + 0.4 and r > PIT_R and r < RAMP_IN - 1.5 and p.Y < floorY + 6
+				if inPit or inMoat then
 					fall(player, deg, p)
 				elseif not running then
 					continue
