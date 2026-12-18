@@ -12,9 +12,6 @@
 --
 -- Layout: the pool is r 0 .. PIT_R (109). The track is the whole arena floor, r 111 .. 218 (the arena wall is at r 220).
 
-local AssetService = game:GetService("AssetService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
 local Track = {}
 
 Track.PIT_R = 109 -- the pit under the pit doors
@@ -193,7 +190,7 @@ function Track.build(parent: Instance, floorY: number, laps: number): Built
 	bowlWater.Transparency = 0.3
 	drum("FountainColumn", 4, 10.8, 16.3, MARBLE, Enum.Material.Marble)
 	drum("GoldBand", 4.3, 15.5, 16.3, GOLD, Enum.Material.Metal)
-	part(island, "Plinth", Vector3.new(11, 2, 11), CFrame.new(0, floorY + 17.3, 0), MARBLE, Enum.Material.Marble)
+	part(island, "Plinth", Vector3.new(14, 2, 14), CFrame.new(0, floorY + 17.3, 0), MARBLE, Enum.Material.Marble)
 	local STATUE_FEET = floorY + 18.3
 	for _, deg in ipairs({ 22.5, 157.5, 202.5, 247.5, 292.5, 337.5 }) do -- none toward the lap counter
 		local a = math.rad(deg)
@@ -221,55 +218,98 @@ function Track.build(parent: Instance, floorY: number, laps: number): Built
 		jet.Parent = nozzle
 	end
 
-	-- A plain marble figure built from parts. Used when the statue mesh does not load.
-	local function blockStatue()
-		local function limb(name: string, size: Vector3, cf: CFrame, shape: Enum.PartType?)
-			part(island, name, size, cf + Vector3.new(0, STATUE_FEET, 0), MARBLE, Enum.Material.Marble, shape)
+	-- The statue: a robed goddess in white marble, facing the Emperor's Box. She holds a gilded torch high in
+	-- one hand and pours water from an urn with the other. Built from rounded parts (drums, balls, rods).
+	local WHITE = Color3.fromRGB(244, 242, 236)
+	local K = 1.15 -- scale: she stands about 50 studs tall
+	local function at(x: number, y: number, z: number): Vector3
+		return Vector3.new(x * K, STATUE_FEET + y * K, z * K)
+	end
+	local function piece(name: string, size: Vector3, cf: CFrame, color: Color3?, shape: Enum.PartType?): Part
+		local p = part(island, name, size * K, cf, color or WHITE, Enum.Material.Marble, shape)
+		if color == GOLD then
+			p.Material = Enum.Material.Metal
+		else
+			p.Reflectance = 0.04
 		end
-		limb("LegL", Vector3.new(3.4, 15, 3.6), CFrame.new(-2.3, 7.5, 0))
-		limb("LegR", Vector3.new(3.4, 15, 3.6), CFrame.new(2.3, 7.5, 1) * CFrame.Angles(math.rad(-8), 0, 0))
-		limb("Tunic", Vector3.new(9.4, 6, 5.6), CFrame.new(0, 16, 0))
-		limb("Torso", Vector3.new(9, 10, 5), CFrame.new(0, 23.5, 0))
-		limb("Head", Vector3.new(5, 5, 5), CFrame.new(0, 31.3, 0), Enum.PartType.Ball)
-		limb("ArmShield", Vector3.new(2.8, 11, 2.8), CFrame.new(-6.2, 22.5, 1.5) * CFrame.Angles(math.rad(-25), 0, 0))
-		limb("ArmSpear", Vector3.new(2.8, 12, 2.8), CFrame.new(6.4, 29, 0) * CFrame.Angles(0, 0, math.rad(-20)))
-		limb("Shield", Vector3.new(1.2, 11, 11), CFrame.new(-6.5, 20, 4.4) * CFrame.Angles(0, math.rad(90), 0), Enum.PartType.Cylinder)
-		part(
-			island,
-			"Spear",
-			Vector3.new(44, 0.9, 0.9),
-			CFrame.new(8.6, STATUE_FEET + 22, 0) * UP,
-			GOLD,
-			Enum.Material.Metal,
+		return p
+	end
+	local function ring(name: string, radius: number, y0: number, y1: number, color: Color3?)
+		piece(name, Vector3.new(y1 - y0, radius * 2, radius * 2), CFrame.new(at(0, (y0 + y1) / 2, 0)) * UP, color, Enum.PartType.Cylinder)
+	end
+	local function ball(name: string, d: number, x: number, y: number, z: number, color: Color3?): Part
+		return piece(name, Vector3.new(d, d, d), CFrame.new(at(x, y, z)), color, Enum.PartType.Ball)
+	end
+	local function rod(name: string, a: Vector3, b: Vector3, radius: number, color: Color3?)
+		piece(
+			name,
+			Vector3.new((b - a).Magnitude / K, radius * 2, radius * 2),
+			CFrame.lookAt((a + b) / 2, b) * CFrame.Angles(0, math.pi / 2, 0),
+			color,
 			Enum.PartType.Cylinder
 		)
 	end
-	-- The statue: J-Rose's gladiator-with-shield mesh (ModelAssets.medusa_v01.Statue_Shield), seven times
-	-- life size, in plain white marble, facing the Emperor's Box.
-	task.spawn(function()
-		local okStatue, err = pcall(function()
-			local assets = require(ReplicatedStorage:WaitForChild("ModelAssets", 5)) :: any
-			local entry = assets.medusa_v01.Statue_Shield
-			local mesh = AssetService:CreateMeshPartAsync(entry.mesh, { CollisionFidelity = Enum.CollisionFidelity.Box })
-			local size = (entry.size :: Vector3) * 7
-			mesh.Name = "Statue"
-			mesh.Size = size
-			mesh.Anchored = true
-			mesh.CanCollide = false
-			mesh.CanQuery = false
-			mesh.CanTouch = false
-			mesh.Material = Enum.Material.Marble
-			mesh.Color = Color3.fromRGB(244, 242, 236)
-			mesh.CFrame = CFrame.new(0, STATUE_FEET + size.Y / 2, 0) * CFrame.Angles(0, math.pi, 0)
-			mesh.Parent = island
-		end)
-		if not okStatue then
-			warn("[ChariotRace] statue mesh did not load, using the block statue: " .. tostring(err))
-			if island.Parent then
-				blockStatue()
-			end
-		end
-	end)
+	-- robe: a hem and a stack of drums that narrows to the waist, so it reads as falling cloth
+	ring("Hem", 5.3, 0, 1.2)
+	for n = 0, 9 do
+		local y0 = 1.2 + n * 2.1
+		ring("Robe", 5.0 - n * 0.2, y0, y0 + 2.2)
+	end
+	ring("Sash", 3.35, 22.0, 23.0, GOLD)
+	ring("Torso", 3.0, 23.0, 30.2)
+	ball("Chest", 6.2, 0, 28.2, 0.5)
+	-- cloak falling from the shoulders down the back
+	piece("Cloak", Vector3.new(7.4, 27, 0.9), CFrame.new(at(0, 17.5, -3.6)) * CFrame.Angles(math.rad(-7), 0, 0))
+	-- shoulders, neck, head, hair and a gold laurel wreath
+	rod("Shoulders", at(-4.3, 30.4, 0), at(4.3, 30.4, 0), 1.6)
+	ball("ShoulderL", 3.2, -4.3, 30.4, 0)
+	ball("ShoulderR", 3.2, 4.3, 30.4, 0)
+	ring("Neck", 1.15, 30.2, 33.2)
+	ball("Head", 5.0, 0, 35.2, 0)
+	ball("Hair", 5.0, 0, 35.6, -0.7)
+	ball("HairBun", 2.8, 0, 36.4, -3.0)
+	ring("Laurel", 2.75, 36.2, 36.8, GOLD)
+	-- right arm raised with the torch
+	local elbowR, handR = at(7.0, 34.0, 0.6), at(8.2, 40.5, 1.2)
+	rod("UpperArmR", at(4.3, 30.4, 0), elbowR, 1.05)
+	ball("ElbowR", 2.2, 7.0, 34.0, 0.6)
+	rod("ForearmR", elbowR, handR, 0.95)
+	ball("HandR", 2.0, 8.2, 40.5, 1.2)
+	rod("TorchShaft", at(8.2, 38.5, 1.2), at(8.2, 45.5, 1.2), 0.55, GOLD)
+	local cup = piece("TorchCup", Vector3.new(1.6, 3.4, 3.4), CFrame.new(at(8.2, 46.2, 1.2)) * UP, GOLD, Enum.PartType.Cylinder)
+	local flame = ball("Flame", 2.6, 8.2, 47.8, 1.2, Color3.fromRGB(255, 170, 60))
+	flame.Material = Enum.Material.Neon
+	local fire = Instance.new("Fire")
+	fire.Heat = 14
+	fire.Size = 9
+	fire.Parent = cup
+	local glow = Instance.new("PointLight")
+	glow.Color = Color3.fromRGB(255, 190, 110)
+	glow.Range = 60
+	glow.Brightness = 1.6
+	glow.Parent = flame
+	-- left arm down and forward with the urn; water pours from it into the bowl
+	local elbowL, handL = at(-6.2, 25.5, 1.0), at(-5.2, 22.5, 5.0)
+	rod("UpperArmL", at(-4.3, 30.4, 0), elbowL, 1.05)
+	ball("ElbowL", 2.2, -6.2, 25.5, 1.0)
+	rod("ForearmL", elbowL, handL, 0.95)
+	ball("Urn", 4.4, -5.0, 22.2, 6.6)
+	rod("UrnNeck", at(-5.0, 22.0, 7.6), at(-5.0, 20.4, 9.6), 1.0)
+	rod("UrnLip", at(-5.0, 20.5, 9.5), at(-5.0, 20.0, 10.1), 1.5, GOLD)
+	local spout = part(island, "UrnSpout", Vector3.new(0.4, 0.4, 0.4), CFrame.new(at(-5.0, 20.0, 10.2)) * CFrame.Angles(math.rad(180), 0, 0), WHITE, Enum.Material.Marble)
+	spout.Transparency = 1
+	local pour = Instance.new("ParticleEmitter")
+	pour.EmissionDirection = Enum.NormalId.Top
+	pour.Speed = NumberRange.new(4, 6)
+	pour.Acceleration = Vector3.new(0, -40, 4)
+	pour.Lifetime = NumberRange.new(1.2, 1.4)
+	pour.Rate = 60
+	pour.SpreadAngle = Vector2.new(4, 4)
+	pour.Color = ColorSequence.new(Color3.fromRGB(215, 238, 255))
+	pour.LightEmission = 0.3
+	pour.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(1, 1.6) })
+	pour.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 0.9) })
+	pour.Parent = spout
 	-- lap counter: a rack of big bronze eggs facing the Emperor's Box; one drops each time the leader
 	-- completes a lap
 	local eggs: { Part } = {}
