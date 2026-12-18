@@ -21,6 +21,8 @@ local SWIM_DEPTH = 3.2
 local DEEP_BELOW = 12
 local PIT_R = 109
 local DRAIN_DROP = 62
+local PIT_HALF = -20
+local DRAIN_TIME = 5
 local PIT_START = -38
 local FLOOD_TIME = 7
 local SWIM_R = 66
@@ -309,7 +311,6 @@ function SharkPlatform.Run(ctx: any): { Player }
 	local deepWater = ghost(part(folder, "DeepWater", Vector3.new(0.4, WATER_R * 2, WATER_R * 2), CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(16, 66, 100), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder))
 	deepWater.CastShadow = false
 	local waterLevel = PIT_START
-	local deepMin = -math.huge
 	local barrels: { BasePart } = {}
 	for k = 1, 28 do
 		local a = k / 28 * 2 * math.pi
@@ -323,7 +324,8 @@ function SharkPlatform.Run(ctx: any): { Player }
 		water.CFrame = CFrame.new(0, level - h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
 		deepWater.Transparency = 0
 		deepWater.Size = Vector3.new(0.4, WATER_R * 2, WATER_R * 2)
-		deepWater.CFrame = CFrame.new(0, math.max(deepMin, level - DEEP_BELOW), 0) * CFrame.Angles(0, 0, math.rad(90))
+		local deepY = if level >= SAND_TOP + 0.5 then math.max(SAND_TOP + 0.3, level - DEEP_BELOW) else level - 2
+		deepWater.CFrame = CFrame.new(0, deepY, 0) * CFrame.Angles(0, 0, math.rad(90))
 	end
 	setWater(PIT_START)
 	local swimFloor = part(folder, "SwimFloor", Vector3.new(1, SWIM_R * 2, SWIM_R * 2), CFrame.new(0, WATER_LEVEL - SWIM_DEPTH - 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.new(0, 0, 0), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
@@ -1209,41 +1211,24 @@ function SharkPlatform.Run(ctx: any): { Player }
 		end
 	end
 
-	-- the end: the flood drops, then the water, raft, barrels and sharks are drawn round and down into the
-	-- open pit; the doors close and the floor and the lava are put back as they were
+	-- the end: the flood sinks back until the pit is half full, with the raft still floating on it; the doors
+	-- close over it, and only then is it all removed and the floor and the lava put back as they were
 	task.delay(0.5, function()
 		remote:Destroy()
-		deepMin = SAND_TOP + 0.3
 		local from = waterLevel
 		local d0 = os.clock()
-		while os.clock() - d0 < 3 do
-			setWater(from + (SAND_TOP - from) * ((os.clock() - d0) / 3))
+		while os.clock() - d0 < DRAIN_TIME do
+			local k = (os.clock() - d0) / DRAIN_TIME
+			setWater(from + (PIT_HALF - from) * k * k * (3 - 2 * k))
 			task.wait()
 		end
-		setWater(SAND_TOP)
-		d0 = os.clock()
-		local steamed = false
-		while os.clock() - d0 < 2.8 do
-			local k = (os.clock() - d0) / 2.8
-			drain = k
-			local across = math.max(2, WATER_R * 2 * (1 - k) ^ 1.5)
-			local y = SAND_TOP + 0.5 - k * k * DRAIN_DROP
-			water.Size = Vector3.new(0.3, across, across)
-			water.CFrame = CFrame.new(0, y, 0) * CFrame.Angles(0, 0, math.rad(90))
-			deepWater.Size = Vector3.new(0.4, across, across)
-			deepWater.CFrame = CFrame.new(0, y - 0.4, 0) * CFrame.Angles(0, 0, math.rad(90))
-			if k > 0.75 and not steamed then
-				steamed = true
-				burst(fx, Vector3.new(0, SAND_TOP - 6, 0), Color3.fromRGB(235, 235, 235), 60, 6, 40)
-			end
-			task.wait()
+		setWater(PIT_HALF)
+		if #doors > 0 then
+			moveDoors(1, 0, 2.5)
+			placeDoors(0)
 		end
 		stepConn:Disconnect()
 		folder:Destroy()
-		if #doors > 0 then
-			moveDoors(1, 0, 2.2)
-			placeDoors(0)
-		end
 		for _, h in ipairs(hidden) do
 			if h.inst.Parent then
 				h.inst.Transparency = h.transparency
