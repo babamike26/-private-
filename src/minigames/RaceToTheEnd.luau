@@ -20,6 +20,7 @@ Race.Description =
 local TIME_LIMIT = 180
 local PIT_R = 109 -- the pit under the pit doors
 local PIT_BOTTOM = -46 -- the pillars stand in the lava (surface at -40)
+local LAVA_Y = -40
 local RING_R = 80 -- centre line of the course
 local STEP_DEG = 15 -- one station every 15 degrees (21 studs)
 local START_DEG = 90 -- the pier: the +Z side, in front of the Emperor's Box
@@ -539,14 +540,48 @@ function Race.Run(ctx: any): { Player }
 	if connection then
 		connection:Disconnect()
 	end
+	-- The course drops away under everyone. The moment a player reaches the lava they are put in the
+	-- Emperor's Box; anyone still in the pit when the doors are about to close goes there too.
+	local lobby = workspace:FindFirstChild("Lobby")
+	local viewer = lobby and lobby:FindFirstChild("ViewerSpot", true)
+	local boxSpot: CFrame? = if viewer and viewer:IsA("BasePart") then viewer.CFrame else nil
+	local function toBox(player: Player)
+		if boxSpot then
+			ctx.Teleport(player, boxSpot * CFrame.new(math.random(-16, 16), 3, math.random(-3, 2)))
+		else
+			ctx.Teleport(player, CFrame.new(polar(START_DEG, PIT_R + 20, floorY + 4)))
+		end
+	end
+	local function rescue(everyoneInPit: boolean): number
+		local falling = 0
+		for _, player in ipairs(ctx.Players) do
+			local root = player.Parent and ctx.GetRoot(player)
+			if root then
+				local pos = root.Position
+				local inPit = math.sqrt(pos.X * pos.X + pos.Z * pos.Z) < PIT_R + 2 and pos.Y < floorY - 2
+				if inPit and (everyoneInPit or pos.Y < LAVA_Y + 4) then
+					toBox(player)
+				elseif inPit then
+					falling += 1
+				end
+			end
+		end
+		return falling
+	end
 	if ok then
 		local steps = 2 * 30
 		for i = 1, steps do
 			local t = i / steps
 			setRise(RISE * t * t * (3 - 2 * t))
+			rescue(false)
+			task.wait(1 / 30)
+		end
+		local deadline = os.clock() + 2.5
+		while rescue(false) > 0 and os.clock() < deadline do
 			task.wait(1 / 30)
 		end
 	end
+	rescue(true)
 	arena:Destroy()
 	if ok then
 		moveDoors(1, 0, 2)
