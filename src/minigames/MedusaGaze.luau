@@ -225,7 +225,7 @@ local function buildMeshMedusa(parent: Instance, base: Vector3): Medusa?
 	model.Name = "Medusa"
 	local parts: { [string]: MeshPart } = {}
 	for _, name in ipairs(MEDUSA_PARTS) do
-		local m = mesh(name, model, CFrame.new(CENTER[name]))
+		local m = mesh(name, model, CFrame.new(CENTER[name]) * CFrame.Angles(0, math.pi, 0))
 		if m then
 			parts[name] = m
 		end
