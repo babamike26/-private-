@@ -53,12 +53,12 @@ local BUMP_R = 15
 local BUMP_PUSH = 34
 local BUMP_LIFT = 34
 
-local BREACH_START, BREACH_END = 10, 4.5
-local BREACH_FIRST = 7
+local BREACH_START, BREACH_END = 4.5, 2
+local BREACH_FIRST = 4
 local BREACH_MARGIN = 13
 local BREACH_WARN = 0.35
 local BREACH_SPEED = 46
-local BREACH_HIT_R = 4.6
+local BREACH_HIT_R = 5.5
 local KNOCK_PUSH = 62
 local KNOCK_LIFT = 40
 
@@ -222,6 +222,8 @@ type Shark = {
 	jawOpen: number,
 	lastWake: number,
 	prey: BasePart?,
+	slot: number,
+	aim: BasePart?,
 }
 
 local function buildShark(parent: Instance, index: number): ({ Piece }, BasePart, CFrame)
@@ -450,6 +452,8 @@ function SharkPlatform.Run(ctx: any): { Player }
 			jawOpen = 0,
 			lastWake = 0,
 			prey = nil,
+			slot = i,
+			aim = nil,
 		})
 	end
 	for _ = 1, math.min(SHARKS_MAX, SHARKS_START + math.floor(#players / 8)) do
@@ -655,6 +659,18 @@ function SharkPlatform.Run(ctx: any): { Player }
 				s.pos = Vector3.new(s.a.X, s.pos.Y, s.a.Z) - s.out * (2 + 2 * math.sin(s.t * 6))
 				depth(s, waterLevel - 0.6, dt)
 				if s.t >= BREACH_WARN then
+					-- aimed once, at where its target stands right now; it does not follow them after that
+					local aim = s.aim
+					s.aim = nil
+					if aim and aim.Parent and not inWater(aim) then
+						local target = flat(aim.Position)
+						local u = unitOr(target - flat(s.a), s.out)
+						local mid = target:Dot(u)
+						local off = (target - u * mid).Magnitude
+						local half = math.sqrt(math.max(1, radius * radius - off * off))
+						s.out = u
+						s.b = target + u * (half - mid + BREACH_MARGIN)
+					end
 					s.state = "breach"
 					s.t = 0
 					table.clear(s.hit)
@@ -744,10 +760,14 @@ function SharkPlatform.Run(ctx: any): { Player }
 					s.state = "chase"
 					steer(s, root.Position, chase, 3.2, dt)
 				else
+					-- each shark keeps its own place in a ring round the raft, so they surround it
 					s.state = "circle"
-					local r = math.clamp(s.radius + math.sin(clock * 0.3 + s.phase) * 5, radius + 9, radius + 30)
-					local a = math.atan2(s.pos.Z, s.pos.X) + s.side * 0.55
-					steer(s, Vector3.new(math.cos(a) * r, 0, math.sin(a) * r), CRUISE_SPEED, 1.6, dt)
+					local r = radius + 9 + (s.slot % 3) * 5 + math.sin(clock * 0.3 + s.phase) * 2
+					local slotAngle = clock * 0.2 + s.slot / #sharks * 2 * math.pi
+					local here = math.atan2(s.pos.Z, s.pos.X)
+					local behind = (slotAngle - here + math.pi) % (2 * math.pi) - math.pi
+					local a = here + math.clamp(behind, -0.2, 0.7)
+					steer(s, Vector3.new(math.cos(a) * r, 0, math.sin(a) * r), CRUISE_SPEED * (if behind > 0.5 then 1.6 elseif behind < -0.1 then 0.6 else 1), 1.8, dt)
 				end
 				depth(s, cruiseY + math.sin(clock * 0.8 + s.phase) * 0.35, dt)
 			end
@@ -802,14 +822,16 @@ function SharkPlatform.Run(ctx: any): { Player }
 		if #onRaft == 0 then
 			return
 		end
-		local target = flat(onRaft[math.random(1, #onRaft)].Position)
+		local aim = onRaft[math.random(1, #onRaft)]
+		local target = flat(aim.Position)
 		if target.Magnitude > radius then
 			target = target.Unit * radius
 		end
-		local s = freeShark(target)
+		local s = freeShark(nil)
 		if not s then
 			return
 		end
+		s.aim = aim
 		-- the run goes over the target, in from the shark's side of the raft
 		local u = unitOr(flat(target - s.pos), Vector3.xAxis)
 		u = (CFrame.Angles(0, (math.random() - 0.5) * 0.5, 0) * u).Unit
