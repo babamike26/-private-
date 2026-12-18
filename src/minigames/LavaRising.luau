@@ -15,42 +15,44 @@
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 
 local LavaRising = {}
 LavaRising.Name = "Lava Rising"
-LavaRising.Description = "A siege tower rises from the arena! Climb it before the lava floods the Colosseum. Stay above the lava to win!"
+LavaRising.Description =
+	"A siege tower rises from the arena! Climb it before the lava floods the Colosseum. Stay above the lava to win!"
 
-local LAVA_START = -40     -- lava surface in the pit
-local LAVA_FLOOR = -1      -- lava reaches the arena floor at the end of phase 1
-local LAVA_SLOW_AT = 56    -- just under the 3rd floor (deck at 58.2): from here the lava slows down
-local LAVA_MAX = 110       -- tower top deck is at about 118
-local PHASE1 = 6           -- seconds for the lava to fill the pit (the bottom deck goes under at the end)
-local PHASE_FAST = 11      -- seconds for the lava to rise from the arena floor to LAVA_SLOW_AT
-local PHASE_SLOW = 27      -- seconds for the last climb from LAVA_SLOW_AT to LAVA_MAX
-local HOLD = 5             -- seconds at the top before the round ends
-local FIRE_MIN_Y = 77      -- parts at or above this height (4th floor deck at 78.2 and up) can burn
-local COLLAPSE_AFTER = 18  -- seconds after the fire starts before the burnt top of the tower collapses
+local LAVA_START = -40 -- lava surface in the pit
+local LAVA_FLOOR = -1 -- lava reaches the arena floor at the end of phase 1
+local LAVA_SLOW_AT = 56 -- just under the 3rd floor (deck at 58.2): from here the lava slows down
+local LAVA_MAX = 110 -- tower top deck is at about 118
+local PHASE1 = 6 -- seconds for the lava to fill the pit (the bottom deck goes under at the end)
+local PHASE_FAST = 11 -- seconds for the lava to rise from the arena floor to LAVA_SLOW_AT
+local PHASE_SLOW = 27 -- seconds for the last climb from LAVA_SLOW_AT to LAVA_MAX
+local HOLD = 5 -- seconds at the top before the round ends
+local FIRE_MIN_Y = 77 -- parts at or above this height (4th floor deck at 78.2 and up) can burn
+local COLLAPSE_AFTER = 18 -- seconds after the fire starts before the burnt top of the tower collapses
 local BURN_MIN, BURN_MAX = 6, 11 -- a burning part breaks off after this many seconds
 local SPREAD_UP, SPREAD_SIDE = 0.35, 0.15 -- chance per half second that fire jumps to a part above / beside
-local MAX_FIRES = 70       -- at most this many Fire effects at once (performance)
+local MAX_FIRES = 70 -- at most this many Fire effects at once (performance)
 local CHAR = Color3.fromRGB(28, 20, 16)
 local FLOOR3_ABOVE_BOTTOM = 60 -- the 3rd floor deck is 60 studs above the bottom deck (58.2 vs -1.8)
-local BOLT_COOLDOWN = 1    -- seconds between a player's lightning bolts
-local BOLT_RANGE = 45      -- studs: how far away a bolt can strike
-local BOLT_WIDTH = 5       -- studs: a player this close to the bolt's path gets hit (so you don't need a perfect click)
-local BOLT_PUSH = 90       -- knockback speed away from the caster
-local BOLT_LIFT = 46       -- and upward
+local BOLT_COOLDOWN = 1 -- seconds between a player's lightning bolts
+local BOLT_RANGE = 45 -- studs: how far away a bolt can strike
+local BOLT_WIDTH = 5 -- studs: a player this close to the bolt's path gets hit (so you don't need a perfect click)
+local BOLT_PUSH = 90 -- knockback speed away from the caster
+local BOLT_LIFT = 46 -- and upward
 local BOLT_SOUND = "rbxasset://sounds/electronicpingshort.wav"
-local TOWER_DROP = 175     -- the tower waits this far below its raised position
-local GLASS_DROP = 127     -- the glass waits this far down (hidden under the arena floor)
-local DOOR_SLIDE = 42      -- the floor first opens just enough for the tower to come up
-local DOOR_FULL = 113      -- then slides all the way open once everyone is on the tower (PitDoor SlideDist)
+local TOWER_DROP = 175 -- the tower waits this far below its raised position
+local GLASS_DROP = 127 -- the glass waits this far down (hidden under the arena floor)
+local DOOR_SLIDE = 42 -- the floor first opens just enough for the tower to come up
+local DOOR_FULL = 113 -- then slides all the way open once everyone is on the tower (PitDoor SlideDist)
 local TOWER_RISE_DELAY = 1.5 -- seconds after the doors start opening before the tower starts rising
 local TOWER_RISE_TIME = 7
-local ARENA_R = 210        -- lava radius (just inside the glass)
-local BURN_TIME = 1.2      -- seconds of burning in the lava: the damage over this time is enough to kill
-local BURN_TICKS = 4       -- the burn damage comes in this many hits (each one flashes the health bar)
+local ARENA_R = 210 -- lava radius (just inside the glass)
+local BURN_TIME = 1.2 -- seconds of burning in the lava: the damage over this time is enough to kill
+local BURN_TICKS = 4 -- the burn damage comes in this many hits (each one flashes the health bar)
 local BURN_SOUND = "rbxassetid://135070355372217" -- "Sizzling" (Creator Store)
 local UP = CFrame.Angles(0, 0, math.rad(90))
 
@@ -58,7 +60,9 @@ local UP = CFrame.Angles(0, 0, math.rad(90))
 local function animatePivot(model, fromCF, toCF, seconds)
 	local steps = math.max(1, math.floor(seconds * 30))
 	for i = 1, steps do
-		if not model.Parent then return end
+		if not model.Parent then
+			return
+		end
 		local t = i / steps
 		local e = t * t * (3 - 2 * t)
 		model:PivotTo(fromCF:Lerp(toCF, e))
@@ -78,7 +82,9 @@ local function getDoors()
 	if floor then
 		for _, name in ipairs({ "PitDoorA", "PitDoorB" }) do
 			local door = floor:FindFirstChild(name)
-			if door and door:GetAttribute("ClosedPivot") then table.insert(doors, door) end
+			if door and door:GetAttribute("ClosedPivot") then
+				table.insert(doors, door)
+			end
 		end
 	end
 	return doors
@@ -140,7 +146,8 @@ local function deckSpots(tower, count)
 		local p = deck.CFrame * Vector3.new((math.random() * 2 - 1) * halfX, 0, (math.random() * 2 - 1) * halfZ)
 		local hit = workspace:Raycast(Vector3.new(p.X, top + 12, p.Z), Vector3.new(0, -16, 0), rayParams)
 		if hit and math.abs(hit.Position.Y - top) < 0.6 then
-			local clear = workspace:GetPartBoundsInBox(CFrame.new(p.X, top + 3.2, p.Z), Vector3.new(3, 5.5, 3), boxParams)
+			local clear =
+				workspace:GetPartBoundsInBox(CFrame.new(p.X, top + 3.2, p.Z), Vector3.new(3, 5.5, 3), boxParams)
 			if #clear == 0 then
 				table.insert(spots, Vector3.new(p.X, top + 3, p.Z))
 			end
@@ -177,12 +184,30 @@ local function addPedestal(tower)
 	local dark = Color3.fromRGB(64, 58, 52)
 	block("Column", Vector3.new(50, h, 50), CFrame.new(cx, base + h / 2, cz), stone, Enum.Material.Slate)
 	block("Cap", Vector3.new(58, 2, 58), CFrame.new(cx, top - 1, cz), dark, Enum.Material.Slate)
-	block("CapBand", Vector3.new(54, 1.2, 54), CFrame.new(cx, top - 2.6, cz), Color3.fromRGB(150, 112, 62), Enum.Material.Cobblestone)
+	block(
+		"CapBand",
+		Vector3.new(54, 1.2, 54),
+		CFrame.new(cx, top - 2.6, cz),
+		Color3.fromRGB(150, 112, 62),
+		Enum.Material.Cobblestone
+	)
 	for k = 0, 3 do
 		local a = k * math.pi / 2
 		local dx, dz = math.cos(a), math.sin(a)
-		block("Buttress", Vector3.new(7, h - 3, 7), CFrame.new(cx + dx * 26, base + (h - 3) / 2, cz + dz * 26), dark, Enum.Material.Slate)
-		block("Buttress", Vector3.new(7, h - 3, 7), CFrame.new(cx + (dx - dz) * 26, base + (h - 3) / 2, cz + (dz + dx) * 26), dark, Enum.Material.Slate)
+		block(
+			"Buttress",
+			Vector3.new(7, h - 3, 7),
+			CFrame.new(cx + dx * 26, base + (h - 3) / 2, cz + dz * 26),
+			dark,
+			Enum.Material.Slate
+		)
+		block(
+			"Buttress",
+			Vector3.new(7, h - 3, 7),
+			CFrame.new(cx + (dx - dz) * 26, base + (h - 3) / 2, cz + (dz + dx) * 26),
+			dark,
+			Enum.Material.Slate
+		)
 	end
 	model.Parent = tower
 end
@@ -431,7 +456,9 @@ local function makeBurner(tower)
 			end)
 			for _, e in ipairs(lowerLadders) do
 				local out = Vector3.new(e.pos.X, 0, e.pos.Z)
-				out = if out.Magnitude > 1 then out.Unit else Vector3.new(rng:NextNumber(-1, 1), 0, rng:NextNumber(-1, 1)).Unit
+				out = if out.Magnitude > 1
+					then out.Unit
+					else Vector3.new(rng:NextNumber(-1, 1), 0, rng:NextNumber(-1, 1)).Unit
 				crumble(e, out * rng:NextNumber(3, 8) + Vector3.new(0, -4, 0))
 				task.wait(0.08)
 			end
@@ -447,7 +474,9 @@ local function setPitOpen(on)
 	if pit then
 		pit:SetAttribute("Open", on)
 		for _, l in ipairs(pit:GetDescendants()) do
-			if l:IsA("PointLight") then l.Enabled = on end
+			if l:IsA("PointLight") then
+				l.Enabled = on
+			end
 		end
 	end
 end
@@ -464,7 +493,9 @@ local function makeLava(parent)
 		p.CanCollide = false
 		p.CanQuery = false
 		p.CanTouch = false
-		if shape then p.Shape = shape end
+		if shape then
+			p.Shape = shape
+		end
 		p.Size = size
 		p.CFrame = cf
 		p.Color = color
@@ -472,14 +503,34 @@ local function makeLava(parent)
 		p.Parent = m
 		return p
 	end
-	local body = mk("LavaBody", Vector3.new(1, ARENA_R * 2, ARENA_R * 2), CFrame.new(0, LAVA_START, 0) * UP, Color3.fromRGB(255, 90, 15), Enum.Material.CrackedLava, Enum.PartType.Cylinder)
-	local glow = mk("LavaGlow", Vector3.new(0.3, ARENA_R * 2 - 2, ARENA_R * 2 - 2), CFrame.new(0, 0.15, 0) * UP, Color3.fromRGB(255, 130, 30), Enum.Material.Neon, Enum.PartType.Cylinder)
+	local body = mk(
+		"LavaBody",
+		Vector3.new(1, ARENA_R * 2, ARENA_R * 2),
+		CFrame.new(0, LAVA_START, 0) * UP,
+		Color3.fromRGB(255, 90, 15),
+		Enum.Material.CrackedLava,
+		Enum.PartType.Cylinder
+	)
+	local glow = mk(
+		"LavaGlow",
+		Vector3.new(0.3, ARENA_R * 2 - 2, ARENA_R * 2 - 2),
+		CFrame.new(0, 0.15, 0) * UP,
+		Color3.fromRGB(255, 130, 30),
+		Enum.Material.Neon,
+		Enum.PartType.Cylinder
+	)
 	glow.Transparency = 0.6
 	table.insert(movers, { part = glow, base = glow.CFrame })
 	for k = 0, 8 do
 		local a = k / 8 * 2 * math.pi
 		local r = k == 0 and 0 or 120
-		local h = mk("LavaLight", Vector3.new(1, 1, 1), CFrame.new(math.cos(a) * r, 8, math.sin(a) * r), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
+		local h = mk(
+			"LavaLight",
+			Vector3.new(1, 1, 1),
+			CFrame.new(math.cos(a) * r, 8, math.sin(a) * r),
+			Color3.new(1, 1, 1),
+			Enum.Material.SmoothPlastic
+		)
 		h.Transparency = 1
 		local l = Instance.new("PointLight")
 		l.Range = 60
@@ -491,7 +542,13 @@ local function makeLava(parent)
 	for k = 0, 11 do
 		local a = k / 12 * 2 * math.pi
 		local r = (k % 2 == 0) and 90 or 170
-		local fx = mk("FXEmitter", Vector3.new(36, 1, 36), CFrame.new(math.cos(a) * r, 0.5, math.sin(a) * r), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
+		local fx = mk(
+			"FXEmitter",
+			Vector3.new(36, 1, 36),
+			CFrame.new(math.cos(a) * r, 0.5, math.sin(a) * r),
+			Color3.new(1, 1, 1),
+			Enum.Material.SmoothPlastic
+		)
 		fx.Transparency = 1
 		local e = Instance.new("ParticleEmitter")
 		e.Name = "Embers"
@@ -526,7 +583,9 @@ local function makeLava(parent)
 		local on = y > -0.5
 		if on ~= effectsOn then
 			effectsOn = on
-			for _, e in ipairs(effects) do e.Enabled = on end
+			for _, e in ipairs(effects) do
+				e.Enabled = on
+			end
 		end
 		local bottom = LAVA_START - 8
 		local h = math.max(1, y - bottom)
@@ -615,7 +674,9 @@ function LavaRising.Run(ctx)
 	local arenas = workspace:FindFirstChild("Arenas") or workspace
 	for _, n in ipairs({ "SiegeTower", "LavaBarrier", "RisingLava" }) do
 		local old = arenas:FindFirstChild(n)
-		if old then old:Destroy() end
+		if old then
+			old:Destroy()
+		end
 	end
 	local assets = game:GetService("ServerStorage"):WaitForChild("MiniGameAssets")
 	local tower = assets.SiegeTower:Clone()
@@ -689,7 +750,8 @@ function LavaRising.Run(ctx)
 		params.FilterType = Enum.RaycastFilterType.Include
 		params.FilterDescendantsInstances = { tower }
 		for _, o in ipairs({ { 8, 8 }, { -8, 8 }, { 8, -8 }, { -8, -8 }, { 11, 0 }, { -11, 0 }, { 0, 11 }, { 0, -11 } }) do
-			local hit = workspace:Raycast(Vector3.new(cx + o[1], topDeckY + 25, cz + o[2]), Vector3.new(0, -40, 0), params)
+			local hit =
+				workspace:Raycast(Vector3.new(cx + o[1], topDeckY + 25, cz + o[2]), Vector3.new(0, -40, 0), params)
 			if hit and math.abs(hit.Position.Y - topDeckY) < 3 then
 				topGoal = hit.Position
 				break
@@ -727,8 +789,10 @@ function LavaRising.Run(ctx)
 	boltRemote.Parent = ReplicatedStorage
 	local nextBolt: { [any]: number } = {}
 	local boltBurning: { [any]: boolean } = {} -- filled in below (players already in the lava can't strike)
-	boltRemote.OnServerEvent:Connect(function(player, kind, aimPoint)
-		if kind ~= "Strike" or typeof(aimPoint) ~= "Vector3" or aimPoint ~= aimPoint then
+	local boltGate = Remotes.gate("LavaBolt")
+	boltRemote.OnServerEvent:Connect(function(player, ...)
+		local valid, _, aimPoint = boltGate:check(player, ...)
+		if not valid then
 			return
 		end
 		if not ctx.IsAlive(player) or boltBurning[player] then
@@ -811,7 +875,9 @@ function LavaRising.Run(ctx)
 		while ctx.ShouldContinue() do
 			local now = os.clock()
 			local t = now - t0
-			if t > total then break end
+			if t > total then
+				break
+			end
 			paused = isStudio and ServerStorage:GetAttribute("LavaPaused") == true
 			if not paused then
 				lavaClock += now - lastTick
@@ -851,7 +917,9 @@ function LavaRising.Run(ctx)
 					lavaSplash(root, lavaY)
 					task.delay(BURN_TIME, function()
 						local f = root:FindFirstChild("LavaFire")
-						if f then f:Destroy() end
+						if f then
+							f:Destroy()
+						end
 						if not roundOver and ctx.IsAlive(player) then
 							ctx.Eliminate(player)
 						end
@@ -862,11 +930,13 @@ function LavaRising.Run(ctx)
 				nextStatus = t + 0.5
 				local left = 0
 				for _, p in ipairs(ctx.GetAlive()) do
-					if not burning[p] then left += 1 end
+					if not burning[p] then
+						left += 1
+					end
 				end
-				local msg = if paused then "Lava paused (test)"
-					elseif lt < PHASE1
-					then "Climb the tower! Lava filling the pit"
+				local msg = if paused
+					then "Lava paused (test)"
+					elseif lt < PHASE1 then "Climb the tower! Lava filling the pit"
 					elseif not fireStarted then "Lava rising fast!"
 					elseif not collapsed then "The top of the tower is on fire!"
 					else "The tower is collapsing!"
@@ -885,7 +955,9 @@ function LavaRising.Run(ctx)
 	end
 	local winners = {}
 	for _, p in ipairs(ctx.GetAlive()) do
-		if not burning[p] then table.insert(winners, p) end
+		if not burning[p] then
+			table.insert(winners, p)
+		end
 	end
 	if #winners == 0 then
 		-- the collapse took everyone: whoever fell last (within a second) wins
@@ -910,9 +982,17 @@ function LavaRising.Run(ctx)
 			task.wait(1 / 30)
 		end
 		local done = 0
-		task.spawn(function() animatePivot(tower, tower:GetPivot(), towerDown, 6) done += 1 end)
-		task.spawn(function() animatePivot(glass, glass:GetPivot(), glassDown, 5) done += 1 end)
-		while done < 2 do task.wait(0.1) end
+		task.spawn(function()
+			animatePivot(tower, tower:GetPivot(), towerDown, 6)
+			done += 1
+		end)
+		task.spawn(function()
+			animatePivot(glass, glass:GetPivot(), glassDown, 5)
+			done += 1
+		end)
+		while done < 2 do
+			task.wait(0.1)
+		end
 		moveDoors(false, 3.5, DOOR_FULL)
 		setPitOpen(false)
 		tower:Destroy()

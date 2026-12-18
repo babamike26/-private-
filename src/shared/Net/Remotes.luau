@@ -1,0 +1,157 @@
+--!strict
+local Guard = require(script.Parent.Guard)
+
+export type Action = { args: { Guard.Check }, gap: number }
+export type Spec = {
+	owner: string,
+	madeIn: "code" | "Studio",
+	toServer: { [string]: Action }?,
+	plain: Action?,
+	toClient: { string }?,
+}
+
+local Remotes = {}
+
+Remotes.list = {
+	AdminRemote = {
+		owner = "src/server/AdminServer.server.luau",
+		madeIn = "Studio",
+		toServer = {
+			SetAdminMode = { args = { Guard.boolean }, gap = 0.2 },
+			SetTestBots = { args = { Guard.boolean }, gap = 1 },
+		},
+	},
+	BalloonBattle = {
+		owner = "src/minigames/BalloonBattle.luau",
+		madeIn = "code",
+		toServer = {
+			Fire = { args = { Guard.point() }, gap = 0.1 },
+		},
+	},
+	BuildBattle = {
+		owner = "src/minigames/BuildBattle.luau",
+		madeIn = "code",
+		toServer = {
+			Place = { args = { Guard.oneOf("Large", "Small"), Guard.point(), Guard.boolean }, gap = 0.05 },
+			Stab = { args = { Guard.direction(0.5, 10) }, gap = 0.1 },
+			Throw = { args = { Guard.point() }, gap = 0.1 },
+		},
+	},
+	ChariotRaceWhip = {
+		owner = "src/minigames/ChariotRace/init.luau",
+		madeIn = "code",
+		plain = { args = {}, gap = 0.2 },
+	},
+	TorchThrow = {
+		owner = "src/minigames/HotPotatoTorch.luau",
+		madeIn = "code",
+		plain = { args = { Guard.direction(0.01, 10) }, gap = 0.25 },
+	},
+	LavaBolt = {
+		owner = "src/minigames/LavaRising.luau",
+		madeIn = "code",
+		toServer = {
+			Strike = { args = { Guard.point() }, gap = 0.1 },
+		},
+		toClient = { "Push" },
+	},
+	NavalCombat = {
+		owner = "src/minigames/NavalBattle/Combat.luau",
+		madeIn = "code",
+		toServer = {
+			Aim = { args = { Guard.direction(0.01, 1e5) }, gap = 0.04 },
+			Fire = { args = {}, gap = 0.2 },
+		},
+	},
+	SharkPlatform = {
+		owner = "src/minigames/SharkPlatform.luau",
+		madeIn = "code",
+		toServer = {
+			Shove = { args = {}, gap = 0.1 },
+		},
+		toClient = { "Shoved" },
+	},
+	GladiatorDuelsEvent = {
+		owner = "src/minigames/GladiatorDuels/init.luau",
+		madeIn = "code",
+		toClient = { "Shove", "Injury", "Hit", "Parry" },
+	},
+	Gauntlet = {
+		owner = "src/minigames/GladiatorGauntlet.luau",
+		madeIn = "code",
+		toClient = { "Push" },
+	},
+	CameraFocus = {
+		owner = "src/minigames/NavalBattle/init.luau",
+		madeIn = "Studio",
+		toClient = {},
+	},
+} :: { [string]: Spec }
+
+export type Gate = {
+	name: string,
+	check: (self: Gate, player: any, ...any) -> (boolean, ...any),
+}
+
+local function inStudio(): boolean
+	local ok, studio = pcall(function()
+		return game:GetService("RunService"):IsStudio()
+	end)
+	return ok and studio == true
+end
+
+function Remotes.gate(name: string, clock: (() -> number)?): Gate
+	local spec = Remotes.list[name]
+	if not spec or not (spec.toServer or spec.plain) then
+		error(`Remotes.gate: {name} is not a client-to-server remote in src/shared/Net/Remotes.luau`, 2)
+	end
+	local now = clock or os.clock
+	local studio = inStudio()
+	local limiters: { [string]: Guard.Limiter } = {}
+	local warned = Guard.limiter(1)
+
+	local function reject(player: any, why: string): boolean
+		if studio and warned:allow(player, now()) then
+			warn(`[Remotes] {name}: dropped a packet from {tostring(player)} ({why})`)
+		end
+		return false
+	end
+
+	local function admit(player: any, key: string, action: Action, ...: any): (boolean, { any })
+		local ok, args = Guard.args(action.args, ...)
+		if not ok then
+			return reject(player, `bad arguments for {key}`), args
+		end
+		local limiter = limiters[key]
+		if not limiter then
+			limiter = Guard.limiter(action.gap)
+			limiters[key] = limiter
+		end
+		return limiter:allow(player, now()), args
+	end
+
+	local gate = { name = name }
+	function gate.check(_, player: any, ...: any): (boolean, ...any)
+		local plain = spec.plain
+		if plain then
+			local ok, args = admit(player, "", plain, ...)
+			if not ok then
+				return false
+			end
+			return true, table.unpack(args, 1, #plain.args)
+		end
+		local key = ...
+		local action = if type(key) == "string" then (spec.toServer :: { [string]: Action })[key] else nil
+		if not action then
+			return reject(player, "unknown action")
+		end
+		local ok, args = admit(player, key, action, select(2, ...))
+		if not ok then
+			return false
+		end
+		return true, key, table.unpack(args, 1, #action.args)
+	end
+	return gate :: any
+end
+
+return Remotes

@@ -22,6 +22,7 @@
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local RunService = game:GetService("RunService")
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 
@@ -54,8 +55,6 @@ local WATER_DRAG = 3 -- how fast a ball slows under water
 local KNOCK_TIME = 0.25 -- seconds the knockback push lasts
 local PROJECTILE_LIFE = 6 -- seconds before a projectile that hit nothing is removed
 local MAX_PROJECTILES = 24 -- oldest is removed past this (keeps phones happy)
-local MIN_AIM_GAP = 0.04 -- seconds between aim events from one player
-local MIN_FIRE_GAP = 0.2
 
 local IRON = Color3.fromRGB(40, 40, 45)
 
@@ -163,6 +162,7 @@ end
 
 function Combat.start(opts: Options): Handle
 	local remote = getRemote()
+	local gate = Remotes.gate(Combat.REMOTE_NAME)
 	remote:SetAttribute("CannonSpeed", CANNON_SPEED)
 	remote:SetAttribute("CannonGravity", CANNON_GRAVITY)
 	remote:SetAttribute("WaterY", opts.waterY)
@@ -176,8 +176,6 @@ function Combat.start(opts: Options): Handle
 	local pieces: { Piece } = {}
 	local pieceBySeat: { [BasePart]: Piece } = {}
 	local piecesByCrew: { [number]: { Piece } } = {}
-	local lastAim: { [Player]: number } = {}
-	local lastFire: { [Player]: number } = {}
 	local projectiles: { Projectile } = {}
 	local connections: { RBXScriptConnection } = {}
 	local locked = true
@@ -466,26 +464,17 @@ function Combat.start(opts: Options): Handle
 
 	table.insert(
 		connections,
-		remote.OnServerEvent:Connect(function(player: Player, action: any, aim: any)
-			if locked or not crewOf[player] or not opts.isAlive(player) then
+		remote.OnServerEvent:Connect(function(player: Player, ...: any)
+			local valid, action, aim = gate:check(player, ...)
+			if not valid or locked or not crewOf[player] or not opts.isAlive(player) then
 				return
 			end
-			local now = os.clock()
 			if action == "Aim" then
-				if lastAim[player] and now - lastAim[player] < MIN_AIM_GAP then
-					return
-				end
-				lastAim[player] = now
-				local dir = validAim(aim)
 				local piece = seatedPiece(player)
-				if dir and piece then
-					setWant(piece, dir)
+				if piece then
+					setWant(piece, aim)
 				end
 			elseif action == "Fire" then
-				if lastFire[player] and now - lastFire[player] < MIN_FIRE_GAP then
-					return
-				end
-				lastFire[player] = now
 				local piece = seatedPiece(player)
 				if piece and piece.loaded then
 					firePiece(piece, player)

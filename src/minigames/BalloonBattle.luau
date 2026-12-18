@@ -14,12 +14,14 @@
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 local RunService = game:GetService("RunService")
 
 local BalloonBattle = {}
 BalloonBattle.Name = "Balloon Battle"
-BalloonBattle.Description = "Hot-air balloons with cannons over a flooded arena! Pop the others and stay above the water!"
+BalloonBattle.Description =
+	"Hot-air balloons with cannons over a flooded arena! Pop the others and stay above the water!"
 BalloonBattle.MinPlayers = 3 -- not enforced yet (the game stays in the rotation at any player count)
 
 local REMOTE_NAME = "BalloonBattle"
@@ -66,7 +68,15 @@ local WICKER = Color3.fromRGB(150, 110, 60)
 local IRON = Color3.fromRGB(45, 45, 50)
 local ROPE = Color3.fromRGB(200, 180, 140)
 
-local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+local function part(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	mat: Enum.Material,
+	shape: Enum.PartType?
+): Part
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Anchored = true
@@ -131,16 +141,46 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 	seat.Parent = model
 	-- envelope, ropes, burner
 	local envY = 4 + 3 + ENVELOPE / 2
-	local envelope = part(model, "Envelope", Vector3.new(ENVELOPE, ENVELOPE * 1.1, ENVELOPE), at3(0, envY, 0), color, Enum.Material.Fabric, Enum.PartType.Ball)
+	local envelope = part(
+		model,
+		"Envelope",
+		Vector3.new(ENVELOPE, ENVELOPE * 1.1, ENVELOPE),
+		at3(0, envY, 0),
+		color,
+		Enum.Material.Fabric,
+		Enum.PartType.Ball
+	)
 	for _, c in ipairs({ { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } }) do
 		local from = at3(2.8 * c[1], 3.8, 2.8 * c[2]).Position
 		local to = at3(4.2 * c[1], envY - ENVELOPE * 0.42, 4.2 * c[2]).Position
 		local mid = (from + to) / 2
-		part(model, "Rope", Vector3.new(0.2, 0.2, (to - from).Magnitude), CFrame.lookAt(mid, to), ROPE, Enum.Material.Fabric)
+		part(
+			model,
+			"Rope",
+			Vector3.new(0.2, 0.2, (to - from).Magnitude),
+			CFrame.lookAt(mid, to),
+			ROPE,
+			Enum.Material.Fabric
+		)
 	end
-	local burner = part(model, "Burner", Vector3.new(1.2, 1, 1.2), at3(0, envY - ENVELOPE * 0.55 - 1.4, 0), IRON, Enum.Material.Metal)
+	local burner = part(
+		model,
+		"Burner",
+		Vector3.new(1.2, 1, 1.2),
+		at3(0, envY - ENVELOPE * 0.55 - 1.4, 0),
+		IRON,
+		Enum.Material.Metal
+	)
 	-- a small steady flame (a Fire effect streams a huge trail across the camera when the balloon moves)
-	local flame = part(model, "Flame", Vector3.new(0.7, 1.4, 0.7), at3(0, envY - ENVELOPE * 0.55 - 0.4, 0), Color3.fromRGB(255, 150, 40), Enum.Material.Neon, Enum.PartType.Ball)
+	local flame = part(
+		model,
+		"Flame",
+		Vector3.new(0.7, 1.4, 0.7),
+		at3(0, envY - ENVELOPE * 0.55 - 0.4, 0),
+		Color3.fromRGB(255, 150, 40),
+		Enum.Material.Neon,
+		Enum.PartType.Ball
+	)
 	flame.Transparency = 0.15
 	flame.CanQuery = false
 	local light = Instance.new("PointLight")
@@ -149,8 +189,23 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 	light.Brightness = 2
 	light.Parent = burner
 	-- cannon on the front rim (front = -Z, the way the balloon faces)
-	part(model, "CannonMount", Vector3.new(1.4, 0.8, 1.4), at3(0, 4.2, -3), Color3.fromRGB(90, 60, 35), Enum.Material.Wood)
-	part(model, "CannonBarrel", Vector3.new(3.6, 1, 1), at3(0, 4.9, -4.2) * CFrame.Angles(0, math.rad(90), 0), IRON, Enum.Material.Metal, Enum.PartType.Cylinder)
+	part(
+		model,
+		"CannonMount",
+		Vector3.new(1.4, 0.8, 1.4),
+		at3(0, 4.2, -3),
+		Color3.fromRGB(90, 60, 35),
+		Enum.Material.Wood
+	)
+	part(
+		model,
+		"CannonBarrel",
+		Vector3.new(3.6, 1, 1),
+		at3(0, 4.9, -4.2) * CFrame.Angles(0, math.rad(90), 0),
+		IRON,
+		Enum.Material.Metal,
+		Enum.PartType.Cylinder
+	)
 	local muzzle = part(model, "Muzzle", Vector3.new(0.4, 0.4, 0.4), at3(0, 4.9, -6.2), IRON, Enum.Material.Metal)
 	muzzle.Transparency = 1
 	-- weld everything to the basket floor
@@ -225,7 +280,15 @@ function BalloonBattle.Run(ctx: any): { Player }
 	remote.Parent = ReplicatedStorage
 
 	-- the water: a flat cylinder that grows upwards from the sand
-	local water = part(folder, "FloodWater", Vector3.new(0.2, WATER_R * 2, WATER_R * 2), CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(40, 110, 150), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+	local water = part(
+		folder,
+		"FloodWater",
+		Vector3.new(0.2, WATER_R * 2, WATER_R * 2),
+		CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(40, 110, 150),
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Cylinder
+	)
 	water.CanQuery = false
 	water.Reflectance = 0.08
 	water.Transparency = 0.15
@@ -309,7 +372,8 @@ function BalloonBattle.Run(ctx: any): { Player }
 		b.popped = true
 		b.poppedAt = os.clock()
 		b.lift.Enabled = false
-		local burst = part(folder, "Pop", Vector3.new(1, 1, 1), b.envelope.CFrame, b.envelope.Color, Enum.Material.Fabric)
+		local burst =
+			part(folder, "Pop", Vector3.new(1, 1, 1), b.envelope.CFrame, b.envelope.Color, Enum.Material.Fabric)
 		burst.Transparency = 1
 		burst.CanQuery = false
 		local e = Instance.new("ParticleEmitter")
@@ -370,8 +434,10 @@ function BalloonBattle.Run(ctx: any): { Player }
 	type Ball = { part: BasePart, pos: Vector3, vel: Vector3, by: Player, born: number }
 	local balls: { Ball } = {}
 
-	remote.OnServerEvent:Connect(function(player: Player, action: any, aim: any)
-		if action ~= "Fire" or typeof(aim) ~= "Vector3" or aim.X ~= aim.X then
+	local gate = Remotes.gate(REMOTE_NAME)
+	remote.OnServerEvent:Connect(function(player: Player, ...: any)
+		local valid, _, aim = gate:check(player, ...)
+		if not valid then
 			return
 		end
 		local b = balloons[player]
@@ -390,7 +456,15 @@ function BalloonBattle.Run(ctx: any): { Player }
 		end
 		local t = to.Magnitude / BALL_SPEED
 		local vel = to.Unit * BALL_SPEED + Vector3.new(0, 0.5 * BALL_GRAVITY * t, 0)
-		local p = part(ballFolder, "Cannonball", Vector3.new(BALL_SIZE, BALL_SIZE, BALL_SIZE), CFrame.new(from), IRON, Enum.Material.Metal, Enum.PartType.Ball)
+		local p = part(
+			ballFolder,
+			"Cannonball",
+			Vector3.new(BALL_SIZE, BALL_SIZE, BALL_SIZE),
+			CFrame.new(from),
+			IRON,
+			Enum.Material.Metal,
+			Enum.PartType.Ball
+		)
 		p.CanQuery = false
 		local smoke = Instance.new("ParticleEmitter")
 		smoke.Color = ColorSequence.new(Color3.fromRGB(200, 200, 200))
@@ -486,7 +560,9 @@ function BalloonBattle.Run(ctx: any): { Player }
 			if left < need or not ctx.ShouldContinue() then
 				break
 			end
-			local msg = if t < WATER_RISE then "The water is rising! Fly up!" else "Pop the other balloons! Click to fire"
+			local msg = if t < WATER_RISE
+				then "The water is rising! Fly up!"
+				else "Pop the other balloons! Click to fire"
 			ctx.SetStatus(string.format("%s | %d left | %ds", msg, left, math.max(0, math.ceil(ROUND_TIME - t))))
 			task.wait(0.1)
 		end

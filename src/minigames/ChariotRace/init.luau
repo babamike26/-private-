@@ -30,6 +30,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
@@ -117,6 +118,7 @@ function ChariotRace.Run(ctx: any): { Player }
 
 	local restoreProps = Track.hideProps()
 	local remote = getRemote()
+	local whipGate = Remotes.gate("ChariotRaceWhip")
 	local chariots: { Chariot.Chariot } = {}
 	local byPlayer: { [Player]: Chariot.Chariot } = {}
 	local saved: { [Player]: Saved } = {}
@@ -216,9 +218,9 @@ function ChariotRace.Run(ctx: any): { Player }
 		-- whip requests: only the seated driver of a chariot in this race, server-side cooldown
 		table.insert(
 			connections,
-			remote.OnServerEvent:Connect(function(player: Player)
+			remote.OnServerEvent:Connect(function(player: Player, ...: any)
 				local c = byPlayer[player]
-				if not racing or not c or c.driver ~= player then
+				if not whipGate:check(player, ...) or not racing or not c or c.driver ~= player then
 					return
 				end
 				local character = player.Character

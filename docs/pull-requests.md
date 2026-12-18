@@ -28,7 +28,8 @@ Report the results to your human in plain words.
 - **review-grade** (`tools/review_check.py`) must pass. Must-fix items: `rojo build` fails, new selene errors, a new
   `.luau` file without `--!strict`, `game.Players` style access, `loadstring`/`getfenv`/`setfenv`/
   `require(<asset id>)`, a mini game without `Name`/`Description`/`Run`, test leftovers (ForceGame set in code,
-  ClaudeDebug), a description that does not say how the change was tested. Other findings cost points; a PR needs
+  ClaudeDebug), a description that does not say how the change was tested, a changed server file with a remote
+  handler that does not use `Remotes.gate` ([remotes.md](remotes.md)). Other findings cost points; a PR needs
   70 of 100. `allow-low-grade` lets a low score pass; it does not lift a must-fix item.
 - Add any label only after your human says yes in chat. Never edit the check scripts or `.github/` to get past a
   failure.
@@ -46,6 +47,18 @@ Full PR grading (the strict grading loop, merge only at A or B with a Pass) is n
   `docs/CHANGELOG.md`).
 
 Every other PR merges when safety-check and review-grade pass. If unsure, grade it.
+
+## Input safety in PR grading
+
+PR grading always scores input safety when a PR adds or changes a remote, a handler, or a part a player owns
+(`SetNetworkOwner(player)`). A Revise if any of these is missing ([remotes.md](remotes.md)):
+
+1. The remote is in `src/shared/Net/Remotes.luau` with tight argument checks and a flood gap.
+2. The handler calls `gate:check` before it reads an argument.
+3. The handler checks the sender: in the round, alive, right team or seat, right phase; admin first for admin actions.
+4. Game limits (cooldown, reach, ammo) are checked on the server.
+5. The client sends wishes (aim, direction), never results (hits, damage, score, positions to teleport to).
+6. `tests/Net/` passes; new pure validation logic has a test with bad input.
 
 ## Merge
 

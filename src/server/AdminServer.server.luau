@@ -4,6 +4,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 
 -- The place owner is always an admin. Add more Roblox usernames here to make them admins too.
 local ADMIN_NAMES = {
@@ -34,9 +35,14 @@ for _, player in ipairs(Players:GetPlayers()) do
 	setup(player)
 end
 
-remote.OnServerEvent:Connect(function(player, action, value)
-	if not player:GetAttribute("IsAdmin") then
-		return -- only admins can use admin features
+local gate = Remotes.gate("AdminRemote")
+remote.OnServerEvent:Connect(function(player, ...)
+	if player:GetAttribute("IsAdmin") ~= true then
+		return
+	end
+	local valid, action, value = gate:check(player, ...)
+	if not valid then
+		return
 	end
 	if action == "SetAdminMode" then
 		player:SetAttribute("AdminMode", value == true)

@@ -16,12 +16,14 @@
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 local RunService = game:GetService("RunService")
 
 local SharkPlatform = {}
 SharkPlatform.Name = "Shark Platform"
-SharkPlatform.Description = "Sharks circle the raft and leap out at you! Shove the others into the water, and climb back before the sharks get you!"
+SharkPlatform.Description =
+	"Sharks circle the raft and leap out at you! Shove the others into the water, and climb back before the sharks get you!"
 
 -- round
 local COUNTDOWN = 3
@@ -91,7 +93,15 @@ local CRACKED = Color3.fromRGB(70, 48, 30)
 local SHARK = Color3.fromRGB(96, 108, 120)
 local SHARK_BELLY = Color3.fromRGB(205, 210, 214)
 
-local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+local function part(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	mat: Enum.Material,
+	shape: Enum.PartType?
+): Part
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Anchored = true
@@ -136,7 +146,14 @@ local function buildRaft(parent: Instance): (BasePart, { Plank }, { Vector3 })
 	local model = Instance.new("Model")
 	model.Name = "Raft"
 	model.Parent = parent
-	local root = part(model, "RaftRoot", Vector3.new(2, 1, 2), CFrame.new(0, RAFT_TOP - PLANK_T / 2, 0), WOOD_A, Enum.Material.Wood)
+	local root = part(
+		model,
+		"RaftRoot",
+		Vector3.new(2, 1, 2),
+		CFrame.new(0, RAFT_TOP - PLANK_T / 2, 0),
+		WOOD_A,
+		Enum.Material.Wood
+	)
 	root.Transparency = 1
 	root.CanCollide = false
 	root.CanQuery = false
@@ -148,7 +165,14 @@ local function buildRaft(parent: Instance): (BasePart, { Plank }, { Vector3 })
 			local x = -half + (i + 0.5) * PLANK
 			local z = -half + (j + 0.5) * PLANK
 			local ring = math.min(i, j, RAFT_TILES - 1 - i, RAFT_TILES - 1 - j) -- 0 = outer ring
-			local p = part(model, "Plank", Vector3.new(PLANK - 0.15, PLANK_T, PLANK - 0.15), CFrame.new(x, RAFT_TOP - PLANK_T / 2, z), if (i + j) % 2 == 0 then WOOD_A else WOOD_B, Enum.Material.WoodPlanks)
+			local p = part(
+				model,
+				"Plank",
+				Vector3.new(PLANK - 0.15, PLANK_T, PLANK - 0.15),
+				CFrame.new(x, RAFT_TOP - PLANK_T / 2, z),
+				if (i + j) % 2 == 0 then WOOD_A else WOOD_B,
+				Enum.Material.WoodPlanks
+			)
 			p.Anchored = false
 			local w = Instance.new("WeldConstraint")
 			w.Part0 = root
@@ -161,7 +185,15 @@ local function buildRaft(parent: Instance): (BasePart, { Plank }, { Vector3 })
 	-- logs under the raft (for looks; they go down with the outer ring)
 	for k = 0, RAFT_TILES - 1 do
 		local z = -half + (k + 0.5) * PLANK
-		local log = part(model, "Log", Vector3.new(PLANK * RAFT_TILES - 1, 1.6, 1.6), CFrame.new(0, RAFT_TOP - PLANK_T - 0.6, z), Color3.fromRGB(96, 66, 40), Enum.Material.Wood, Enum.PartType.Cylinder)
+		local log = part(
+			model,
+			"Log",
+			Vector3.new(PLANK * RAFT_TILES - 1, 1.6, 1.6),
+			CFrame.new(0, RAFT_TOP - PLANK_T - 0.6, z),
+			Color3.fromRGB(96, 66, 40),
+			Enum.Material.Wood,
+			Enum.PartType.Cylinder
+		)
 		log.Anchored = false
 		log.CanCollide = false
 		log.CanQuery = false
@@ -183,7 +215,14 @@ local function buildShark(parent: Instance, index: number): Model
 	local model = Instance.new("Model")
 	model.Name = "Shark" .. index
 	model.Parent = parent
-	local function sp(name: string, size: Vector3, cf: CFrame, color: Color3, shape: Enum.PartType?, wedge: boolean?): BasePart
+	local function sp(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		shape: Enum.PartType?,
+		wedge: boolean?
+	): BasePart
 		local p: BasePart
 		if wedge then
 			local w = Instance.new("WedgePart")
@@ -206,7 +245,13 @@ local function buildShark(parent: Instance, index: number): Model
 	-- built around the origin, facing -Z, then moved every frame with PivotTo
 	local body = sp("Body", Vector3.new(10, 3.2, 3.2), CFrame.Angles(0, math.rad(90), 0), SHARK, Enum.PartType.Cylinder)
 	model.PrimaryPart = body
-	sp("Belly", Vector3.new(8, 2.4, 2.6), CFrame.new(0, -0.6, 0) * CFrame.Angles(0, math.rad(90), 0), SHARK_BELLY, Enum.PartType.Cylinder)
+	sp(
+		"Belly",
+		Vector3.new(8, 2.4, 2.6),
+		CFrame.new(0, -0.6, 0) * CFrame.Angles(0, math.rad(90), 0),
+		SHARK_BELLY,
+		Enum.PartType.Cylinder
+	)
 	sp("Nose", Vector3.new(3.2, 3.2, 3.2), CFrame.new(0, 0, -5), SHARK, Enum.PartType.Ball)
 	sp("Fin", Vector3.new(0.5, 3.4, 3.4), CFrame.new(0, 3, 0.6), SHARK, nil, true)
 	sp("Tail", Vector3.new(0.4, 4, 2.6), CFrame.new(0, 0.4, 5.8) * CFrame.Angles(0, math.rad(180), 0), SHARK, nil, true)
@@ -257,7 +302,15 @@ function SharkPlatform.Run(ctx: any): { Player }
 	remote.Parent = ReplicatedStorage
 
 	-- the water
-	local water = part(folder, "FloodWater", Vector3.new(0.2, WATER_R * 2, WATER_R * 2), CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(30, 100, 140), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+	local water = part(
+		folder,
+		"FloodWater",
+		Vector3.new(0.2, WATER_R * 2, WATER_R * 2),
+		CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(30, 100, 140),
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Cylinder
+	)
 	water.CanCollide = false
 	water.CanQuery = false
 	water.Reflectance = 0.08
@@ -271,12 +324,29 @@ function SharkPlatform.Run(ctx: any): { Player }
 	end
 
 	-- the swimming floor (invisible, chest deep) and the ring of barrels that marks where it ends
-	local swimFloor = part(folder, "SwimFloor", Vector3.new(1, SWIM_R * 2, SWIM_R * 2), CFrame.new(0, WATER_LEVEL - SWIM_DEPTH - 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.new(0, 0, 0), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+	local swimFloor = part(
+		folder,
+		"SwimFloor",
+		Vector3.new(1, SWIM_R * 2, SWIM_R * 2),
+		CFrame.new(0, WATER_LEVEL - SWIM_DEPTH - 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.new(0, 0, 0),
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Cylinder
+	)
 	swimFloor.Transparency = 1
 	swimFloor.CanQuery = false
 	for k = 1, 28 do
 		local a = k / 28 * 2 * math.pi
-		local barrel = part(folder, "Barrel", Vector3.new(3, 2.4, 2.4), CFrame.new(math.cos(a) * SWIM_R, WATER_LEVEL + 0.3, math.sin(a) * SWIM_R) * CFrame.Angles(0, 0, math.rad(90)), if k % 2 == 0 then Color3.fromRGB(170, 60, 40) else Color3.fromRGB(230, 220, 200), Enum.Material.Wood, Enum.PartType.Cylinder)
+		local barrel = part(
+			folder,
+			"Barrel",
+			Vector3.new(3, 2.4, 2.4),
+			CFrame.new(math.cos(a) * SWIM_R, WATER_LEVEL + 0.3, math.sin(a) * SWIM_R)
+				* CFrame.Angles(0, 0, math.rad(90)),
+			if k % 2 == 0 then Color3.fromRGB(170, 60, 40) else Color3.fromRGB(230, 220, 200),
+			Enum.Material.Wood,
+			Enum.PartType.Cylinder
+		)
 		barrel.CanCollide = false
 		barrel.CanQuery = false
 	end
@@ -497,7 +567,8 @@ function SharkPlatform.Run(ctx: any): { Player }
 				raftRoot.CFrame = raftBase
 			else
 				local a = -TILT * math.sin(k * math.pi) * (1 - k * 0.4)
-				raftRoot.CFrame = CFrame.new(raftBase.Position - Vector3.new(0, 0.6 * math.sin(k * math.pi), 0)) * CFrame.fromAxisAngle(tiltAxis.Unit, a)
+				raftRoot.CFrame = CFrame.new(raftBase.Position - Vector3.new(0, 0.6 * math.sin(k * math.pi), 0))
+					* CFrame.fromAxisAngle(tiltAxis.Unit, a)
 			end
 		end
 		-- sharks
@@ -686,8 +757,9 @@ function SharkPlatform.Run(ctx: any): { Player }
 
 	-- shoves
 	local lastShove: { [Player]: number } = {}
-	remote.OnServerEvent:Connect(function(player: Player, action: any)
-		if action ~= "Shove" or not fighting or not ctx.IsAlive(player) then
+	local gate = Remotes.gate("SharkPlatform")
+	remote.OnServerEvent:Connect(function(player: Player, ...: any)
+		if not gate:check(player, ...) or not fighting or not ctx.IsAlive(player) then
 			return
 		end
 		local now = os.clock()
@@ -711,7 +783,12 @@ function SharkPlatform.Run(ctx: any): { Player }
 				if r then
 					local d = Vector3.new(r.Position.X - root.Position.X, 0, r.Position.Z - root.Position.Z)
 					local dist = d.Magnitude
-					if dist < SHOVE_RANGE and math.abs(r.Position.Y - root.Position.Y) < 5 and (dist < 2 or d.Unit:Dot(look) > 0.2) and dist < bestD then
+					if
+						dist < SHOVE_RANGE
+						and math.abs(r.Position.Y - root.Position.Y) < 5
+						and (dist < 2 or d.Unit:Dot(look) > 0.2)
+						and dist < bestD
+					then
 						best, bestD = other, dist
 					end
 				end
@@ -810,7 +887,14 @@ function SharkPlatform.Run(ctx: any): { Player }
 						for _, s in ipairs(sharks) do
 							if Vector3.new(s.pos.X - p.X, 0, s.pos.Z - p.Z).Magnitude < EAT_R then
 								eatenMsg = player.Name .. " was eaten by a shark!"
-								burst(fx, Vector3.new(p.X, waterLevel + 0.5, p.Z), Color3.fromRGB(170, 20, 20), 40, 2, 20)
+								burst(
+									fx,
+									Vector3.new(p.X, waterLevel + 0.5, p.Z),
+									Color3.fromRGB(170, 20, 20),
+									40,
+									2,
+									20
+								)
 								out = true
 								break
 							end
@@ -831,7 +915,15 @@ function SharkPlatform.Run(ctx: any): { Player }
 			if left < need then
 				break
 			end
-			ctx.SetStatus(eatenMsg or (if os.clock() < flashUntil then flashMsg else nil) or string.format("Shove them off! Watch the sharks | %d left | %ds", left, math.max(0, math.ceil(ROUND_LIMIT - t))))
+			ctx.SetStatus(
+				eatenMsg
+					or (if os.clock() < flashUntil then flashMsg else nil)
+					or string.format(
+						"Shove them off! Watch the sharks | %d left | %ds",
+						left,
+						math.max(0, math.ceil(ROUND_LIMIT - t))
+					)
+			)
 			task.wait(1 / CHECK_RATE)
 		end
 		for _, p in ipairs(ctx.GetAlive()) do
