@@ -63,6 +63,14 @@ Remotes.list = {
 			Fire = { args = {}, gap = 0.2 },
 		},
 	},
+	ShieldWall = {
+		owner = "src/minigames/ShieldWall/init.luau",
+		madeIn = "code",
+		toServer = {
+			Raise = { args = { Guard.oneOf("Front", "Overhead") }, gap = 0.1 },
+		},
+		toClient = { "Locked", "Volley", "Hit" },
+	},
 	SharkPlatform = {
 		owner = "src/minigames/SharkPlatform.luau",
 		madeIn = "code",
