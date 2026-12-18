@@ -698,11 +698,12 @@ function Track.hideProps(): () -> ()
 					local bottom, top = p.Y - d.Size.Y / 2, p.Y + d.Size.Y / 2
 					if r > WALL_R - 14 and r < OUTER_R + 2 and bottom < cutY - 0.5 then
 						local upright = d.CFrame.UpVector.Y > 0.99
-						if top > cutY + 3 and upright and d:IsA("Part") and d.Shape == Enum.PartType.Block then
+						local structure = name == "Walls" or name == "Seats"
+						if structure and top > cutY + 3 and upright and d:IsA("Part") and d.Shape == Enum.PartType.Block then
 							keep(d)
 							d.Size = Vector3.new(d.Size.X, top - cutY, d.Size.Z)
 							d.CFrame = d.CFrame + Vector3.new(0, (cutY - bottom) / 2, 0)
-						elseif top <= cutY + 3 then
+						elseif top <= cutY + 3 or name == "Decor" or name == "WaterInlets" then
 							keep(d)
 							d.Transparency = 1
 							d.CanCollide = false
