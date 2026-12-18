@@ -306,9 +306,25 @@ function Track.build(parent: Instance, floorY: number): Built
 	part(island, "BoardCap", Vector3.new(21.5, 0.8, 21.5), CFrame.new(0, floorY + 26.7, 0), GOLD, Enum.Material.Metal)
 	part(island, "BoardFoot", Vector3.new(21.5, 0.8, 21.5), CFrame.new(0, floorY + 15.9, 0), GOLD, Enum.Material.Metal)
 	local STATUE_FEET = floorY + 27.1
-	for k = 0, 7 do
-		local deg = 22.5 + k * 45
-		local a = math.rad(deg)
+	local function spray(on: BasePart, speed: number, life: number, rate: number, size: number): ParticleEmitter
+		local jet = Instance.new("ParticleEmitter")
+		jet.EmissionDirection = Enum.NormalId.Front
+		jet.Speed = NumberRange.new(speed - 1.5, speed + 1.5)
+		jet.Acceleration = Vector3.new(0, -38, 0)
+		jet.Lifetime = NumberRange.new(life, life + 0.2)
+		jet.Rate = rate
+		jet.SpreadAngle = Vector2.new(2.5, 2.5)
+		jet.Color = ColorSequence.new(Color3.fromRGB(232, 246, 255))
+		jet.LightEmission = 0.35
+		jet.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(1, size * 2.2) })
+		jet.Transparency =
+			NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(0.7, 0.45), NumberSequenceKeypoint.new(1, 1) })
+		jet.Parent = on
+		return jet
+	end
+	-- twelve jets arcing out of the bowl
+	for k = 0, 11 do
+		local a = math.rad(15 + k * 30)
 		local out = Vector3.new(math.cos(a), 0, math.sin(a))
 		local nozzle = part(
 			island,
@@ -318,20 +334,55 @@ function Track.build(parent: Instance, floorY: number): Built
 			GOLD,
 			Enum.Material.Metal
 		)
-		local jet = Instance.new("ParticleEmitter")
-		jet.EmissionDirection = Enum.NormalId.Front
-		jet.Speed = NumberRange.new(26, 30)
-		jet.Acceleration = Vector3.new(0, -38, 0)
-		jet.Lifetime = NumberRange.new(1.5, 1.8)
-		jet.Rate = 45
-		jet.SpreadAngle = Vector2.new(3, 3)
-		jet.Color = ColorSequence.new(Color3.fromRGB(225, 242, 255))
-		jet.LightEmission = 0.3
-		jet.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 1.8) })
-		jet.Transparency =
-			NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 0.9) })
-		jet.Parent = nozzle
+		spray(nozzle, 28, 1.6, 70, 1.1)
 	end
+	-- an outer marble ring in the pool with sixteen jets arcing inward over the water
+	local RING_R = 32
+	for k = 0, 31 do
+		local a0, a1 = k / 32 * 2 * math.pi, (k + 1) / 32 * 2 * math.pi
+		local p0 = Vector3.new(math.cos(a0), 0, math.sin(a0)) * RING_R
+		local p1 = Vector3.new(math.cos(a1), 0, math.sin(a1)) * RING_R
+		part(
+			island,
+			"FountainRing",
+			Vector3.new(2.4, 5, (p1 - p0).Magnitude + 1),
+			CFrame.lookAt((p0 + p1) / 2, p1) + Vector3.new(0, floorY - 1.4, 0),
+			MARBLE,
+			Enum.Material.Marble
+		)
+		if k % 2 == 0 then
+			local out = p0.Unit
+			local nozzle = part(
+				island,
+				"RingJet",
+				Vector3.new(0.9, 0.9, 0.9),
+				CFrame.lookAt(p0 + Vector3.new(0, floorY + 1.5, 0), p0 - out * 10 + Vector3.new(0, floorY + 19, 0)),
+				GOLD,
+				Enum.Material.Metal,
+				Enum.PartType.Ball
+			)
+			spray(nozzle, 30, 1.35, 60, 1.0)
+		end
+	end
+	-- soft mist over the bowl and a cool light on the water
+	local mistAt = part(island, "Mist", Vector3.new(18, 0.4, 18), CFrame.new(0, floorY + 11.5, 0), MARBLE, Enum.Material.Marble)
+	mistAt.Transparency = 1
+	local mist = Instance.new("ParticleEmitter")
+	mist.EmissionDirection = Enum.NormalId.Top
+	mist.Speed = NumberRange.new(1.5, 3)
+	mist.Lifetime = NumberRange.new(2.5, 3.5)
+	mist.Rate = 14
+	mist.SpreadAngle = Vector2.new(40, 40)
+	mist.Color = ColorSequence.new(Color3.fromRGB(235, 245, 255))
+	mist.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 4), NumberSequenceKeypoint.new(1, 11) })
+	mist.Transparency =
+		NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.86), NumberSequenceKeypoint.new(1, 1) })
+	mist.Parent = mistAt
+	local shimmer = Instance.new("PointLight")
+	shimmer.Color = Color3.fromRGB(170, 225, 255)
+	shimmer.Range = 48
+	shimmer.Brightness = 0.9
+	shimmer.Parent = mistAt
 
 	-- The statue: a robed goddess in white marble, facing the Emperor's Box. She holds a gilded torch high in
 	-- one hand and pours water from an urn with the other. Built from rounded parts (drums, balls, rods).
@@ -590,6 +641,50 @@ function Track.pit(parent: Instance, floorY: number): Pit
 		end
 	end
 
+	-- Once the pit is open the flat sheet is swapped for real terrain water (waves, reflections, depth); the
+	-- sheet comes back for the closing. The terrain's water settings are put back afterwards.
+	local terrain = workspace.Terrain
+	local DEPTH = 12
+	local realWater = false
+	local savedWater: { [string]: any }? = nil
+	local function fillWater()
+		if realWater or not water.Parent then
+			return
+		end
+		realWater = true
+		savedWater = {
+			WaterColor = terrain.WaterColor,
+			WaterTransparency = terrain.WaterTransparency,
+			WaterWaveSize = terrain.WaterWaveSize,
+			WaterWaveSpeed = terrain.WaterWaveSpeed,
+			WaterReflectance = terrain.WaterReflectance,
+		}
+		terrain.WaterColor = Color3.fromRGB(38, 118, 150)
+		terrain.WaterTransparency = 0.35
+		terrain.WaterWaveSize = 0.12
+		terrain.WaterWaveSpeed = 9
+		terrain.WaterReflectance = 0.55
+		terrain:FillCylinder(CFrame.new(0, HIGH + 0.2 - DEPTH / 2, 0), DEPTH, PIT_R - 0.4, Enum.Material.Water)
+		surface.Transparency = 1
+		body.CFrame = CFrame.new(0, HIGH - DEPTH - 24.6, 0) * UP
+	end
+	local function drainWater()
+		if not realWater then
+			return
+		end
+		realWater = false
+		terrain:FillCylinder(CFrame.new(0, HIGH + 2 - (DEPTH + 6) / 2, 0), DEPTH + 6, PIT_R + 1.5, Enum.Material.Air)
+		if savedWater then
+			for key, value in pairs(savedWater) do
+				(terrain :: any)[key] = value
+			end
+			savedWater = nil
+		end
+		if water.Parent then
+			surface.Transparency = 0.35
+		end
+	end
+
 	local ISLAND_DROP = 92 -- the statue's torch is about 85 studs above the sand
 	local island: Model? = nil
 	local islandUp: CFrame? = nil
@@ -635,12 +730,14 @@ function Track.pit(parent: Instance, floorY: number): Pit
 		end,
 		open = function(seconds: number)
 			move(1, seconds)
+			fillWater()
 			moveIsland(1, 3.5)
 		end,
 		close = function(seconds: number)
 			if seconds > 0 and islandAt > 0 then
 				moveIsland(0, 2.5)
 			end
+			drainWater()
 			move(0, seconds)
 			for _, h in ipairs(hidden) do
 				if h.inst.Parent then
