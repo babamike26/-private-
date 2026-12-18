@@ -32,7 +32,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 
 local Chariot = require(script.Chariot)
 local Drivers = require(script.Drivers)
@@ -316,10 +315,6 @@ function ChariotRace.Run(ctx: any): { Player }
 		for i = 3, 1, -1 do
 			ctx.SetStatus("Chariot Race | " .. LAPS .. " laps | The gates open in " .. i .. "...")
 			task.wait(1)
-		end
-		for _, g in ipairs(built.gates) do
-			TweenService:Create(g, TweenInfo.new(0.5), { CFrame = g.CFrame - Vector3.new(0, 6, 0), Transparency = 1 })
-				:Play()
 		end
 		racing = true
 		ctx.SetStatus("GO!")

@@ -35,7 +35,6 @@ local STONE = Color3.fromRGB(205, 195, 175)
 local MARBLE = Color3.fromRGB(235, 230, 220)
 local BRONZE = Color3.fromRGB(170, 120, 55)
 local GOLD = Color3.fromRGB(212, 175, 55)
-local WOOD = Color3.fromRGB(110, 70, 40)
 local RED = Color3.fromRGB(170, 30, 30)
 local WATER = Color3.fromRGB(70, 150, 190)
 local DEEP = Color3.fromRGB(22, 70, 105)
@@ -147,7 +146,6 @@ export type Built = {
 	island: Model, -- the fountain and statue; Track.pit raises and lowers it
 	setLap: (lap: number, laps: number, leader: string?) -> (), -- lap boards; lap > laps means the race is won
 	finish: (to: number, seconds: number) -> (), -- rolls the finish line and banner out (1) or back under the stands (0)
-	gates: { Part }, -- starting gate bars, dropped at the start
 }
 
 -- builds the course into `parent` (workspace.Arenas).
@@ -161,8 +159,18 @@ function Track.build(parent: Instance, floorY: number): Built
 		and (workspace:FindFirstChild("Lobby") :: Instance):FindFirstChild("Colosseum")
 		and ((workspace:FindFirstChild("Lobby") :: Instance):FindFirstChild("Colosseum") :: Instance):FindFirstChild("Floor")
 	local realSand = floorFolder and floorFolder:FindFirstChild("ArenaSand")
+	local sandVariant = ""
+	local sandTop = floorY
 	if realSand and realSand:IsA("BasePart") then
-		sandColor, sandMat = realSand.Color, realSand.Material
+		sandColor, sandMat, sandVariant = realSand.Color, realSand.Material, realSand.MaterialVariant
+		local cf = realSand.CFrame
+		sandTop = realSand.Position.Y
+			+ (
+					math.abs(cf.RightVector.Y) * realSand.Size.X
+					+ math.abs(cf.UpVector.Y) * realSand.Size.Y
+					+ math.abs(cf.LookVector.Y) * realSand.Size.Z
+				)
+				/ 2
 	end
 	local under = Instance.new("Model")
 	under.Name = "Undercroft"
@@ -175,7 +183,9 @@ function Track.build(parent: Instance, floorY: number): Built
 		local out = Vector3.new(math.cos(a), 0, math.sin(a))
 		local wide = 2 * math.pi * OUTER_R / SEGS + 1.5
 		local facing = CFrame.lookAt(out * midR, out * (midR + 10)) -- Z runs outward
-		local sand = part(under, "Sand", Vector3.new(wide, 1.4, depth), facing + Vector3.new(0, floorY - 0.7, 0), sandColor, sandMat)
+		-- flush with the real arena sand (a hair lower where the two overlap), so there is no step or line
+		local sand = part(under, "Sand", Vector3.new(wide, 1.4, depth), facing + Vector3.new(0, sandTop - 0.73, 0), sandColor, sandMat)
+		sand.MaterialVariant = sandVariant
 		sand.CanCollide = true
 		part(
 			under,
@@ -207,9 +217,9 @@ function Track.build(parent: Instance, floorY: number): Built
 			fire.Size = 5
 			fire.Parent = bracket
 			local light = Instance.new("PointLight")
-			light.Color = Color3.fromRGB(255, 180, 100)
-			light.Range = 46
-			light.Brightness = 1.3
+			light.Color = Color3.fromRGB(255, 214, 170)
+			light.Range = 30
+			light.Brightness = 0.55
 			light.Parent = bracket
 		end
 	end
@@ -492,37 +502,8 @@ function Track.build(parent: Instance, floorY: number): Built
 		label.Text = "CHARIOT RACE"
 	end
 
-	-- starting gates (carceres): a bar across the track just behind the line; it drops at the start
-	local gates: { Part } = {}
-	local ga, gb = Track.point(-8, -W), Track.point(-8, W)
-	table.insert(
-		gates,
-		part(
-			model,
-			"StartGate",
-			Vector3.new(0.6, 1, (gb - ga).Magnitude),
-			CFrame.lookAt((ga + gb) / 2, gb) + Vector3.new(0, floorY + 4, 0),
-			RED,
-			Enum.Material.Fabric
-		)
-	)
-	for i = 0, 10 do
-		local p = Track.point(-8, -W + i * W / 5)
-		table.insert(
-			gates,
-			part(
-				model,
-				"GatePost",
-				Vector3.new(1, 5, 1),
-				CFrame.new(p + Vector3.new(0, floorY + 2.5, 0)),
-				WOOD,
-				Enum.Material.Wood
-			)
-		)
-	end
-
 	model.Parent = parent
-	return { model = model, island = island, setLap = setLap, finish = finish, gates = gates }
+	return { model = model, island = island, setLap = setLap, finish = finish }
 end
 
 -- ===== the pit: doors and water =====
@@ -695,6 +676,18 @@ function Track.stands(): Stands
 	if props then
 		for _, d in ipairs(props:GetDescendants()) do
 			if d:IsA("BasePart") then
+				keep(d)
+				d.Transparency = 1
+				d.CanCollide = false
+			end
+		end
+	end
+
+	-- the sand lumps (SandDrift) round the foot of the wall are hidden too
+	local patterns = decor and decor:FindFirstChild("SandPatterns")
+	if patterns then
+		for _, d in ipairs(patterns:GetDescendants()) do
+			if d:IsA("BasePart") and (d.Name == "SandDrift" or (d.Parent :: Instance).Name == "SandDrift") then
 				keep(d)
 				d.Transparency = 1
 				d.CanCollide = false
