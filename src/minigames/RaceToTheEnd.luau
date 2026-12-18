@@ -716,15 +716,24 @@ function Race.Run(ctx: any): { Player }
 		workspace:BulkMoveTo(gateParts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 	setGate(GATE_DROP)
-	local barrier = Instance.new("Part")
+	-- until GO an unseen wall rings the whole pit, as tall as the tower
+	local barrier = Instance.new("Model")
 	barrier.Name = "StartBarrier"
-	barrier.Anchored = true
-	barrier.Size = Vector3.new(1, 14, 26)
-	barrier.CFrame = frame(START_DEG, PIT_R + 2, floorY + 7)
-	barrier.Color = Color3.fromRGB(255, 255, 255)
-	barrier.Material = Enum.Material.ForceField
-	barrier.Transparency = 0.5
 	barrier.Parent = arena
+	local WALL_SEGS = 48
+	local wallR = PIT_R + 1.5
+	local wallH = TEMPLE_UP + 50
+	for n = 0, WALL_SEGS - 1 do
+		local wall = Instance.new("Part")
+		wall.Name = "Wall"
+		wall.Anchored = true
+		wall.Transparency = 1
+		wall.CanQuery = false
+		wall.CastShadow = false
+		wall.Size = Vector3.new(2, wallH, 2 * math.pi * wallR / WALL_SEGS + 1)
+		wall.CFrame = frame((n + 0.5) / WALL_SEGS * 360, wallR, floorY - 4 + wallH / 2)
+		wall.Parent = barrier
+	end
 
 	-- the whole course starts down in the pit
 	local function setRise(down: number)
