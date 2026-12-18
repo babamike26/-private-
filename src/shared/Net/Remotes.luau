@@ -84,6 +84,11 @@ Remotes.list = {
 		madeIn = "code",
 		toClient = { "Shove", "Injury", "Hit", "Parry" },
 	},
+	MedusaGaze = {
+		owner = "src/minigames/MedusaGaze.luau",
+		madeIn = "code",
+		toClient = { "Petrify" },
+	},
 	Gauntlet = {
 		owner = "src/minigames/GladiatorGauntlet.luau",
 		madeIn = "code",
