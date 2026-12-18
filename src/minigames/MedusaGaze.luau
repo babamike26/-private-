@@ -498,12 +498,12 @@ local function petrify(char: Model, parent: Instance): CFrame?
 
 	local where = root.CFrame
 	task.spawn(function()
-		task.wait(1.4)
-		for i = 1, 9 do
+		task.wait(1.2)
+		for i = 1, 14 do
 			if not copy.Parent then
 				return
 			end
-			local k = i / 9
+			local k = i / 14
 			pose(1 - (1 - k) ^ 3)
 			task.wait(0.035)
 		end
@@ -865,6 +865,7 @@ function MedusaGaze.Run(ctx: any): { Player }
 	end
 
 	local winner: Player? = nil
+	local petrifying: { [Player]: boolean } = {}
 	local t0 = 0
 	local lastStatus = ""
 
@@ -893,7 +894,7 @@ function MedusaGaze.Run(ctx: any): { Player }
 			local caught: { Player } = {}
 			for _, player in ipairs(ctx.GetAlive()) do
 				local root = ctx.GetRoot(player)
-				if root then
+				if root and not petrifying[player] then
 					local p = root.Position
 					if watching then
 						local b = baseline[player]
@@ -924,16 +925,32 @@ function MedusaGaze.Run(ctx: any): { Player }
 			end
 			for _, player in ipairs(caught) do
 				local char = player.Character
-				if char then
-					local where = petrify(char, cover)
-					if where and typeof(player) == "Instance" and player:IsA("Player") then
-						remote:FireClient(player, "Petrify", where, PETRIFY_TIME)
-					elseif not where then
+				ctx.SetStatus(player.Name .. " was turned to stone!")
+				petrifying[player] = true
+				task.spawn(function()
+					local where = char and petrify(char, cover)
+					local root = ctx.GetRoot(player)
+					if where and root then
+						-- the player stays here, out of sight under the sand, while their copy turns to stone
+						root.Anchored = true
+						root.AssemblyLinearVelocity = Vector3.zero
+						ctx.Teleport(player, where - Vector3.new(0, 14, 0))
+						if typeof(player) == "Instance" and player:IsA("Player") then
+							remote:FireClient(player, "Petrify", where, PETRIFY_TIME + 1.1)
+						end
+						task.wait(PETRIFY_TIME + 0.8)
+						if root.Parent then
+							root.Anchored = false
+							if root.Position.Y < floorY then
+								ctx.Teleport(player, where + Vector3.new(0, 2, 0))
+							end
+						end
+					elseif char and not where then
 						makeStatue(char, cover)
 					end
-				end
-				ctx.SetStatus(player.Name .. " was turned to stone!")
-				ctx.Eliminate(player)
+					petrifying[player] = nil
+					ctx.Eliminate(player)
+				end)
 			end
 			if #ctx.GetAlive() == 0 then
 				return true
@@ -1015,7 +1032,7 @@ function MedusaGaze.Run(ctx: any): { Player }
 			local best, bestD = nil, math.huge
 			for _, player in ipairs(ctx.GetAlive()) do
 				local root = ctx.GetRoot(player)
-				if root and distToMedusa(root.Position) < bestD then
+				if root and not petrifying[player] and distToMedusa(root.Position) < bestD then
 					best, bestD = player, distToMedusa(root.Position)
 				end
 			end
