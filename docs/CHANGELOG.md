@@ -12,6 +12,42 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 17, 2026 (21:45 PT) - ohBabamiki + Claude
+
+### Chariot Race: ring track round a water-filled pit, on under the stands (repo change, branch babamiki/chariot-ring, #60)
+
+Mike's rework in the test copy. Files: src/minigames/ChariotRace/Track.luau (rewritten), init.luau.
+
+- Track: the stadium shape and the spina are gone. One ring round the open pit: Track.RADIUS 70 -> 182.5,
+  HALF_WIDTH 22 -> 71.5 (racing surface r 111 to 254), LENGTH about 780 -> 1147. Track.STRAIGHT is removed;
+  Track.inTurn always returns false (one even bend), so bots no longer brake for turns. Grid lanes 4 -> 10.
+- Pit: Track.pit opens PitDoorA/B like Lava Rising (drop 3.2, slide SlideDist) and fills the pit with water level
+  with the sand. A flat sheet rises with the doors; once open it is swapped for Terrain water
+  (FillCylinder, r 108.6, 12 deep) and Terrain.WaterColor/Transparency/WaveSize/WaveSpeed/Reflectance are set for
+  the round and put back. Closing clears the terrain water with Air in the same cylinder.
+- Fountain: an island in the pool with a part-built marble goddess (torch, urn), two rings of particle jets, mist,
+  and a four-sided lap board. It rises after the doors open and sinks before they close (Pit.attach).
+  Model request M-004 asks the factory for a real statue.
+- Lap counter: the bronze eggs are removed. Built.setLap(lap, laps, leader) writes the fountain board and a board
+  on the finish banner (LAP II OF III, FINAL LAP, VICTORY). Built.eggs and Built.gates no longer exist; the start
+  tape is gone.
+- Under the stands: Track.stands (replaces Track.hideProps) opens the arena wall for the round up to
+  Track.CLEAR = 26 studs: Walls, Seats, Decor and WaterInlets parts between r 205 and 258 keep their top and lose
+  their bottom (the bottom sinks as a separate piece), or sink whole if they are all below the headroom.
+  ViewerBox Support and TopBoards BoardSupport pillars are shortened to end on the new ceiling. restore() puts every
+  Size, CFrame, Transparency and CanCollide back. Track.build adds sand, ceiling, back wall and 24 torches there.
+- Finish line: line, banner, board and inner post are stowed under the stands and roll out to the water after the
+  wall is down (Built.finish), and back before it rises.
+- FloorDecor.SandPatterns SandDrift parts are hidden for the round.
+
+Studio change in Mike's test copy only: the 20 SandDrift parts were moved from
+Lobby.Colosseum.FloorDecor.SandPatterns to ServerStorage.RemovedDecor (Mike does not want them in any mode).
+The live place still has them: move them there at install.
+
+Tested: run in Studio in the local test copy after every change, solo with five bots, no script errors; opening,
+wall, finish roll-out, pillars and boards viewed from the server camera. Not seen: a round ending (wall, pillars,
+water and doors going back), and no multi-player test. stylua, selene and rojo build were not run locally.
+
 ## Dec 17, 2026 (21:30 PT) - JROSE + Claude
 
 ### New mode: Shield Wall (repo change, branch jon/shield-wall)
