@@ -12,7 +12,7 @@
 --
 -- Layout: the pool is r 0 .. PIT_R (109). The track is the whole arena floor and on under the stands:
 -- r 111 .. 254. The arena wall (r 220) and the bottom of the first seat rows are cut away for the round up to
--- CLEAR studs above the sand (Track.hideProps), and Track.build adds the floor, back wall and torches there.
+-- CLEAR studs above the sand (Track.stands), and Track.build adds the floor, back wall and torches there.
 
 local Track = {}
 
@@ -662,12 +662,17 @@ function Track.pit(parent: Instance, floorY: number): Pit
 	}
 end
 
+export type Stands = {
+	open: (seconds: number) -> (), -- the wall under the seats sinks straight down into the sand
+	restore: (seconds: number) -> (), -- it rises again and everything is put back exactly (0 = at once)
+}
+
 -- Gladiator props on the arena floor would sit on the track: hidden for the round (same pattern as
 -- ChariotDodge). The track also runs on under the stands, so for the round the arena wall, the gates and the
--- first seat rows are cut away up to CLEAR studs above the sand: a part that reaches higher keeps its top and
--- loses its bottom; a part that is all below the headroom is hidden. Returns a function that puts everything
--- back exactly as it was.
-function Track.hideProps(): () -> ()
+-- first seat rows are opened up to CLEAR studs above the sand. A part that reaches higher keeps its top; its
+-- bottom becomes a separate piece that sinks into the ground. A part that is all below the headroom sinks
+-- whole. Seat rows behind the wall cannot be seen from the arena, so they are simply cut.
+function Track.stands(): Stands
 	local lobby = workspace:FindFirstChild("Lobby")
 	local col = lobby and lobby:FindFirstChild("Colosseum")
 	local decor = col and col:FindFirstChild("FloorDecor")
@@ -686,44 +691,139 @@ function Track.hideProps(): () -> ()
 			end
 		end
 	end
+
 	local floorY = 1 -- the sand top; close enough for the cut height
 	local cutY = floorY + CLEAR
-	for _, name in ipairs({ "Walls", "Seats", "Decor", "WaterInlets" }) do
-		local folder = col and col:FindFirstChild(name)
-		if folder then
-			for _, d in ipairs(folder:GetDescendants()) do
-				if d:IsA("BasePart") then
-					local p = d.Position
-					local r = math.sqrt(p.X * p.X + p.Z * p.Z)
-					local bottom, top = p.Y - d.Size.Y / 2, p.Y + d.Size.Y / 2
-					if r > WALL_R - 14 and r < OUTER_R + 2 and bottom < cutY - 0.5 then
-						local upright = d.CFrame.UpVector.Y > 0.99
-						local structure = name == "Walls" or name == "Seats"
-						if structure and top > cutY + 3 and upright and d:IsA("Part") and d.Shape == Enum.PartType.Block then
-							keep(d)
-							d.Size = Vector3.new(d.Size.X, top - cutY, d.Size.Z)
-							d.CFrame = d.CFrame + Vector3.new(0, (cutY - bottom) / 2, 0)
-						elseif top <= cutY + 3 or name == "Decor" or name == "WaterInlets" then
-							keep(d)
-							d.Transparency = 1
-							d.CanCollide = false
+	local SINK = CLEAR + 3
+	type Mover = { inst: BasePart, cf: CFrame, plug: boolean, transparency: number }
+	local movers: { Mover } = {}
+	local plugs = Instance.new("Folder")
+	plugs.Name = "ChariotRaceWallPlugs"
+	local opened = false
+	local closed = false
+
+	local function place(amount: number)
+		local parts: { BasePart } = table.create(#movers)
+		local cfs: { CFrame } = table.create(#movers)
+		local down = Vector3.new(0, -SINK * amount, 0)
+		for _, m in ipairs(movers) do
+			if m.inst.Parent then
+				table.insert(parts, m.inst)
+				table.insert(cfs, m.cf + down)
+			end
+		end
+		workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+	local function animate(from: number, to: number, seconds: number)
+		local steps = math.max(1, math.floor(seconds * 24))
+		for i = 1, steps do
+			if closed and to == 1 then
+				return
+			end
+			local t = i / steps
+			place(from + (to - from) * t * t * (3 - 2 * t))
+			if i < steps then
+				task.wait(1 / 24)
+			end
+		end
+	end
+
+	local function cut()
+		for _, name in ipairs({ "Walls", "Seats", "Decor", "WaterInlets" }) do
+			local folder = col and col:FindFirstChild(name)
+			if folder then
+				for _, d in ipairs(folder:GetDescendants()) do
+					if d:IsA("BasePart") then
+						local p = d.Position
+						local r = math.sqrt(p.X * p.X + p.Z * p.Z)
+						local bottom, top = p.Y - d.Size.Y / 2, p.Y + d.Size.Y / 2
+						if r > WALL_R - 14 and r < OUTER_R + 2 and bottom < cutY - 0.5 then
+							local upright = d.CFrame.UpVector.Y > 0.99
+							local structure = name == "Walls" or name == "Seats"
+							local seen = r < WALL_R + 12 -- the wall itself and the front row
+							if structure and top > cutY + 3 and upright and d:IsA("Part") and d.Shape == Enum.PartType.Block then
+								keep(d)
+								local cf = d.CFrame
+								if seen and d.Transparency < 1 then
+									local plug = Instance.new("Part")
+									plug.Name = "WallPlug"
+									plug.Anchored = true
+									plug.CanCollide = false
+									plug.CanTouch = false
+									plug.CanQuery = false
+									plug.Color = d.Color
+									plug.Material = d.Material
+									plug.Transparency = d.Transparency
+									plug.TopSurface = Enum.SurfaceType.Smooth
+									plug.BottomSurface = Enum.SurfaceType.Smooth
+									plug.Size = Vector3.new(d.Size.X, cutY - bottom, d.Size.Z)
+									plug.CFrame = cf + Vector3.new(0, (bottom + cutY) / 2 - p.Y, 0)
+									plug.Parent = plugs
+									table.insert(movers, { inst = plug, cf = plug.CFrame, plug = true, transparency = plug.Transparency })
+								end
+								d.Size = Vector3.new(d.Size.X, top - cutY, d.Size.Z)
+								d.CFrame = cf + Vector3.new(0, (cutY - bottom) / 2, 0)
+							elseif top <= cutY + 3 or not structure then
+								keep(d)
+								d.CanCollide = false
+								if seen and d.Transparency < 1 then
+									table.insert(movers, { inst = d, cf = d.CFrame, plug = false, transparency = d.Transparency })
+								else
+									d.Transparency = 1
+								end
+							end
 						end
 					end
 				end
 			end
 		end
+		plugs.Parent = workspace:FindFirstChild("Arenas") or workspace
 	end
-	return function()
-		for _, s0 in ipairs(saved) do
-			if s0.inst.Parent then
-				s0.inst.Size = s0.size
-				s0.inst.CFrame = s0.cf
-				s0.inst.Transparency = s0.transparency
-				s0.inst.CanCollide = s0.collide
+
+	return {
+		open = function(seconds: number)
+			if opened or closed then
+				return
 			end
-		end
-		table.clear(saved)
-	end
+			opened = true
+			cut()
+			animate(0, 1, seconds)
+			if not closed then
+				for _, m in ipairs(movers) do
+					if not m.plug then
+						m.inst.Transparency = 1
+					end
+				end
+			end
+		end,
+		restore = function(seconds: number)
+			closed = true
+			if opened and seconds > 0 then
+				for _, m in ipairs(movers) do
+					if not m.plug and m.inst.Parent then
+						m.inst.Transparency = m.transparency
+					end
+				end
+				local steps = math.max(1, math.floor(seconds * 24))
+				for i = 1, steps do
+					local t = i / steps
+					place(1 - t * t * (3 - 2 * t))
+					task.wait(1 / 24)
+				end
+			end
+			plugs:Destroy()
+			table.clear(movers)
+			for _, s0 in ipairs(saved) do
+				if s0.inst.Parent then
+					s0.inst.Size = s0.size
+					s0.inst.CFrame = s0.cf
+					s0.inst.Transparency = s0.transparency
+					s0.inst.CanCollide = s0.collide
+				end
+			end
+			table.clear(saved)
+		end,
+	}
 end
 
 return Track

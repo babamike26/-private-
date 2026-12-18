@@ -116,7 +116,7 @@ function ChariotRace.Run(ctx: any): { Player }
 	chariotFolder.Name = "Chariots"
 	chariotFolder.Parent = arena
 
-	local restoreProps = Track.hideProps()
+	local stands = Track.stands()
 	local pit = Track.pit(arena, floorY)
 	local remote = getRemote()
 	local whipGate = Remotes.gate("ChariotRaceWhip")
@@ -136,6 +136,7 @@ function ChariotRace.Run(ctx: any): { Player }
 		local built = Track.build(arena, floorY)
 		pit.attach(built.island)
 		task.spawn(pit.open, 4)
+		task.spawn(stands.open, 4)
 
 		-- grid: players in random order, then bots
 		local players = table.clone(ctx.Players) :: { Player }
@@ -448,9 +449,17 @@ function ChariotRace.Run(ctx: any): { Player }
 	for _, c in ipairs(chariots) do
 		Chariot.destroy(c)
 	end
+	-- the fountain sinks and the pit closes while the wall under the seats rises again
+	local wallsBack = false
+	task.spawn(function()
+		pcall(stands.restore, if ok then 4 else 0)
+		wallsBack = true
+	end)
 	pit.close(if ok then 2 else 0)
+	while not wallsBack do
+		task.wait()
+	end
 	arena:Destroy()
-	restoreProps()
 	return if ok then winners else {}
 end
 
