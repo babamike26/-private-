@@ -117,6 +117,7 @@ function ChariotRace.Run(ctx: any): { Player }
 	chariotFolder.Parent = arena
 
 	local stands = Track.stands()
+	local rollFinish: ((to: number, seconds: number) -> ())? = nil
 	local pit = Track.pit(arena, floorY)
 	local remote = getRemote()
 	local whipGate = Remotes.gate("ChariotRaceWhip")
@@ -137,6 +138,8 @@ function ChariotRace.Run(ctx: any): { Player }
 		pit.attach(built.island)
 		task.spawn(pit.open, 4)
 		task.spawn(stands.open, 4)
+		rollFinish = built.finish
+		task.delay(2.5, built.finish, 1, 3)
 
 		-- grid: players in random order, then bots
 		local players = table.clone(ctx.Players) :: { Player }
@@ -452,6 +455,9 @@ function ChariotRace.Run(ctx: any): { Player }
 	-- the fountain sinks and the pit closes while the wall under the seats rises again
 	local wallsBack = false
 	task.spawn(function()
+		if ok and rollFinish then
+			pcall(rollFinish, 0, 2) -- the finish line rolls back under the stands before the wall comes up
+		end
 		pcall(stands.restore, if ok then 4 else 0)
 		wallsBack = true
 	end)

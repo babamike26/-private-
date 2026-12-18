@@ -146,6 +146,7 @@ export type Built = {
 	model: Model,
 	island: Model, -- the fountain and statue; Track.pit raises and lowers it
 	setLap: (lap: number, laps: number, leader: string?) -> (), -- lap boards; lap > laps means the race is won
+	finish: (to: number, seconds: number) -> (), -- rolls the finish line and banner out (1) or back under the stands (0)
 	gates: { Part }, -- starting gate bars, dropped at the start
 }
 
@@ -414,46 +415,55 @@ function Track.build(parent: Instance, floorY: number): Built
 	pour.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(1, 1.6) })
 	pour.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 0.9) })
 	pour.Parent = spout
-	-- start / finish line from the water's edge to the arena wall, with a post each end and a banner over it
-	local line, tangent = Track.frame(0)
+	-- start / finish line with a post each end, a banner over it and a big lap board. The whole thing is
+	-- stowed under the stands and rolls out to the water's edge once the wall has gone down (setFinish 0 .. 1):
+	-- the outer post stays under the seats, the inner post travels with the tip, and the chalk line and the
+	-- banner unroll behind it.
+	local D_OUT, D_IN = W + 1, -W - 0.5
+	local chalk = part(model, "FinishLine", Vector3.new(1.5, 0.2, 1), CFrame.new(), MARBLE, Enum.Material.SmoothPlastic)
+	local banner = part(model, "FinishBanner", Vector3.new(0.3, 5, 1), CFrame.new(), RED, Enum.Material.Fabric)
+	local tipPost = part(model, "FinishPost", Vector3.new(2, 24, 2), CFrame.new(), MARBLE, Enum.Material.Marble)
 	part(
 		model,
-		"FinishLine",
-		Vector3.new(1.5, 0.2, 2 * W),
-		CFrame.lookAt(line, line + tangent) * CFrame.Angles(0, math.pi / 2, 0) + Vector3.new(0, floorY + 0.05, 0),
+		"FinishPost",
+		Vector3.new(2, 24, 2),
+		CFrame.new(Track.point(0, D_OUT) + Vector3.new(0, floorY + 12, 0)),
 		MARBLE,
-		Enum.Material.SmoothPlastic
+		Enum.Material.Marble
 	)
-	for _, d in ipairs({ -W - 0.5, W + 1 }) do
-		local p = Track.point(0, d)
-		part(
-			model,
-			"FinishPost",
-			Vector3.new(2, 24, 2),
-			CFrame.new(p + Vector3.new(0, floorY + 12, 0)),
-			MARBLE,
-			Enum.Material.Marble
-		)
+	local sign = part(model, "FinishBoard", Vector3.new(0.8, 11, 46), CFrame.new(), GOLD, Enum.Material.Metal)
+	local finishAt = 0
+	local function setFinish(amount: number)
+		finishAt = amount
+		local dTip = D_OUT + (D_IN - D_OUT) * amount
+		local len = math.max(D_OUT - dTip, 0.2)
+		local mid, out = Track.point(0, (dTip + D_OUT) / 2), Track.point(0, D_OUT + 10)
+		local shown = if amount > 0.01 then 0 else 1
+		chalk.Size = Vector3.new(1.5, 0.2, len)
+		chalk.CFrame = CFrame.lookAt(mid, out) + Vector3.new(0, floorY + 0.05, 0)
+		chalk.Transparency = shown
+		banner.Size = Vector3.new(0.3, 5, len)
+		banner.CFrame = CFrame.lookAt(mid, out) + Vector3.new(0, floorY + 21, 0)
+		banner.Transparency = shown
+		tipPost.CFrame = CFrame.new(Track.point(0, dTip) + Vector3.new(0, floorY + 12, 0))
+		local dSign = math.min(dTip + (D_OUT - D_IN) / 2, D_OUT - 24)
+		sign.CFrame = CFrame.lookAt(Track.point(0, dSign), out) + Vector3.new(0, floorY + 22, 0)
 	end
-	local a, b = Track.point(0, -W - 0.5), Track.point(0, W + 1)
-	part(
-		model,
-		"FinishBanner",
-		Vector3.new(0.3, 5, (b - a).Magnitude),
-		CFrame.lookAt((a + b) / 2, b) + Vector3.new(0, floorY + 21, 0),
-		RED,
-		Enum.Material.Fabric
-	)
-
-	-- a big lap board in the middle of the banner, readable from both sides
-	local sign = part(
-		model,
-		"FinishBoard",
-		Vector3.new(0.8, 11, 46),
-		CFrame.lookAt((a + b) / 2, b) + Vector3.new(0, floorY + 22, 0),
-		GOLD,
-		Enum.Material.Metal
-	)
+	setFinish(0)
+	local function finish(to: number, seconds: number)
+		local from = finishAt
+		local steps = math.max(1, math.floor(seconds * 30))
+		for n = 1, steps do
+			if not model.Parent then
+				return
+			end
+			local t = n / steps
+			setFinish(from + (to - from) * t * t * (3 - 2 * t))
+			if n < steps then
+				task.wait(1 / 30)
+			end
+		end
+	end
 	face(sign, Enum.NormalId.Left)
 	face(sign, Enum.NormalId.Right)
 
@@ -512,7 +522,7 @@ function Track.build(parent: Instance, floorY: number): Built
 	end
 
 	model.Parent = parent
-	return { model = model, island = island, setLap = setLap, gates = gates }
+	return { model = model, island = island, setLap = setLap, finish = finish, gates = gates }
 end
 
 -- ===== the pit: doors and water =====
@@ -695,7 +705,7 @@ function Track.stands(): Stands
 	local floorY = 1 -- the sand top; close enough for the cut height
 	local cutY = floorY + CLEAR
 	local SINK = CLEAR + 3
-	type Mover = { inst: BasePart, cf: CFrame, plug: boolean, transparency: number }
+	type Mover = { inst: BasePart, cf: CFrame, plug: boolean, transparency: number, drop: number }
 	local movers: { Mover } = {}
 	local plugs = Instance.new("Folder")
 	plugs.Name = "ChariotRaceWallPlugs"
@@ -705,11 +715,10 @@ function Track.stands(): Stands
 	local function place(amount: number)
 		local parts: { BasePart } = table.create(#movers)
 		local cfs: { CFrame } = table.create(#movers)
-		local down = Vector3.new(0, -SINK * amount, 0)
 		for _, m in ipairs(movers) do
 			if m.inst.Parent then
 				table.insert(parts, m.inst)
-				table.insert(cfs, m.cf + down)
+				table.insert(cfs, m.cf + Vector3.new(0, -m.drop * amount, 0))
 			end
 		end
 		workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
@@ -729,15 +738,23 @@ function Track.stands(): Stands
 	end
 
 	local function cut()
-		for _, name in ipairs({ "Walls", "Seats", "Decor", "WaterInlets" }) do
+		-- ViewerBox: only the pillars (Support) that stand under the seats, on the new part of the track
+		for _, name in ipairs({ "Walls", "Seats", "Decor", "WaterInlets", "ViewerBox" }) do
 			local folder = col and col:FindFirstChild(name)
 			if folder then
 				for _, d in ipairs(folder:GetDescendants()) do
-					if d:IsA("BasePart") then
+					if d:IsA("BasePart") and (name ~= "ViewerBox" or d.Name == "Support") then
 						local p = d.Position
 						local r = math.sqrt(p.X * p.X + p.Z * p.Z)
-						local bottom, top = p.Y - d.Size.Y / 2, p.Y + d.Size.Y / 2
-						if r > WALL_R - 14 and r < OUTER_R + 2 and bottom < cutY - 0.5 then
+						local cf0 = d.CFrame
+						local half = (
+							math.abs(cf0.RightVector.Y) * d.Size.X
+							+ math.abs(cf0.UpVector.Y) * d.Size.Y
+							+ math.abs(cf0.LookVector.Y) * d.Size.Z
+						) / 2
+						local bottom, top = p.Y - half, p.Y + half
+						local inner = if name == "ViewerBox" then WALL_R - 1 else WALL_R - 14
+						if r > inner and r < OUTER_R + 2 and bottom < cutY - 0.5 then
 							local upright = d.CFrame.UpVector.Y > 0.99
 							local structure = name == "Walls" or name == "Seats"
 							local seen = r < WALL_R + 12 -- the wall itself and the front row
@@ -759,7 +776,7 @@ function Track.stands(): Stands
 									plug.Size = Vector3.new(d.Size.X, cutY - bottom, d.Size.Z)
 									plug.CFrame = cf + Vector3.new(0, (bottom + cutY) / 2 - p.Y, 0)
 									plug.Parent = plugs
-									table.insert(movers, { inst = plug, cf = plug.CFrame, plug = true, transparency = plug.Transparency })
+									table.insert(movers, { inst = plug, cf = plug.CFrame, plug = true, transparency = plug.Transparency, drop = SINK })
 								end
 								d.Size = Vector3.new(d.Size.X, top - cutY, d.Size.Z)
 								d.CFrame = cf + Vector3.new(0, (cutY - bottom) / 2, 0)
@@ -767,7 +784,7 @@ function Track.stands(): Stands
 								keep(d)
 								d.CanCollide = false
 								if seen and d.Transparency < 1 then
-									table.insert(movers, { inst = d, cf = d.CFrame, plug = false, transparency = d.Transparency })
+									table.insert(movers, { inst = d, cf = d.CFrame, plug = false, transparency = d.Transparency, drop = math.max(SINK, top - floorY + 2) })
 								else
 									d.Transparency = 1
 								end
