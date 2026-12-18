@@ -705,7 +705,7 @@ function Track.stands(): Stands
 	local floorY = 1 -- the sand top; close enough for the cut height
 	local cutY = floorY + CLEAR
 	local SINK = CLEAR + 3
-	local WALL_TOP = 36
+	local BASE_TOP = cutY + 0.8 -- top of the dark ceiling slab Track.build puts under the stands
 	type Mover = { inst: BasePart, cf: CFrame, plug: boolean, transparency: number, drop: number }
 	local movers: { Mover } = {}
 	local plugs = Instance.new("Folder")
@@ -738,40 +738,8 @@ function Track.stands(): Stands
 		end
 	end
 
-	-- the floor a pillar of the spectator box should stand on: the lowest surface (seats, wall or gallery floor)
-	-- between the headroom and the pillar's top, found by casting down through the stands.
-	local seatParams = RaycastParams.new()
-	seatParams.FilterType = Enum.RaycastFilterType.Include
-	local seatFolders: { Instance } = {}
-	for _, folderName in ipairs({ "Seats", "Walls", "ViewerBox" }) do
-		local f = col and col:FindFirstChild(folderName)
-		if f then
-			table.insert(seatFolders, f)
-		end
-	end
-	seatParams.FilterDescendantsInstances = seatFolders
-	local function seatFloor(pillar: BasePart, top: number): number?
-		local x, z = pillar.Position.X, pillar.Position.Z
-		local y = top - 0.5
-		local lowest: number? = nil
-		for _ = 1, 24 do
-			if y <= cutY + 1 then
-				break
-			end
-			local hit = workspace:Raycast(Vector3.new(x, y, z), Vector3.new(0, cutY + 1 - y, 0), seatParams)
-			if not hit then
-				break
-			end
-			if hit.Instance.Name ~= "Support" and hit.Instance.Transparency < 1 then
-				lowest = hit.Position.Y
-			end
-			y = hit.Position.Y - 0.05
-		end
-		return lowest or (if top > WALL_TOP + 2 then WALL_TOP else nil) -- nothing under it: end at the top of the arena wall
-	end
-
 	local function cut()
-		-- ViewerBox: only its pillars (Support). They are shortened to stand on the seats or the gallery floor.
+		-- ViewerBox: only its pillars (Support). They are shortened to end on the ceiling of the new track.
 		for _, name in ipairs({ "Walls", "Seats", "Decor", "WaterInlets", "ViewerBox" }) do
 			local folder = col and col:FindFirstChild(name)
 			if folder then
@@ -788,10 +756,12 @@ function Track.stands(): Stands
 						local bottom, top = p.Y - half, p.Y + half
 						local inner = if name == "ViewerBox" then PIT_R else WALL_R - 14
 						local onSeats = if name == "ViewerBox" and r > inner and r < OUTER_R + 2 and bottom < cutY - 0.5
-							then seatFloor(d, top)
+								and top > BASE_TOP + 2
+							then BASE_TOP
 							else nil
 						if onSeats then
-							-- a pillar of the spectator box: it now stands on the seats. Its lower part becomes a
+							-- a pillar of the spectator box: it now stands on the dark base under the stands (the
+							-- ceiling of the new track). Its lower part becomes a
 							-- separate piece that sinks into the ground with the wall.
 							keep(d)
 							d.CanCollide = false
