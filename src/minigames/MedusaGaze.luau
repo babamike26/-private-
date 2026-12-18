@@ -436,6 +436,12 @@ function MedusaGaze.Run(ctx: any): { Player }
 	-- her gaze: a green shaft from her eyes to the start line, a glow on the sand and green light on the field
 	local gazeParts: { BasePart } = {}
 	local gazeLights: { PointLight } = {}
+	local gazeShadows: { BasePart } = {}
+	local brazierFires: { Fire } = {}
+	local brazierLights: { PointLight } = {}
+	local FIRE_WARM, FIRE_WARM2 = Color3.fromRGB(236, 139, 70), Color3.fromRGB(139, 80, 55)
+	local FIRE_GREEN, FIRE_GREEN2 = Color3.fromRGB(90, 255, 110), Color3.fromRGB(20, 120, 40)
+	local LIGHT_WARM, LIGHT_GREEN = Color3.fromRGB(255, 170, 90), Color3.fromRGB(120, 255, 140)
 	local gazeBeam: Beam
 	do
 		local eyeY = floorY + PEDESTAL_H + MESH_EYE_OFFSET.Y * SCALE
@@ -496,6 +502,17 @@ function MedusaGaze.Run(ctx: any): { Player }
 		for _, l in ipairs(gazeLights) do
 			l.Enabled = on
 		end
+		for _, sh in ipairs(gazeShadows) do
+			sh.Transparency = if on then 0.45 else 1
+		end
+		for _, f in ipairs(brazierFires) do
+			f.Color = if on then FIRE_GREEN else FIRE_WARM
+			f.SecondaryColor = if on then FIRE_GREEN2 else FIRE_WARM2
+		end
+		for _, l in ipairs(brazierLights) do
+			l.Color = if on then LIGHT_GREEN else LIGHT_WARM
+			l.Brightness = if on then 1.6 else 0.7
+		end
 	end
 
 	-- ruins: a broken colonnade behind her, low walls for cover, braziers with green fire, mist round her base
@@ -534,21 +551,23 @@ function MedusaGaze.Run(ctx: any): { Player }
 				local bowl = part(folder, "Brazier", Vector3.new(1.5, 5, 5), CFrame.new(x, floorY + 7.6, z) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(70, 60, 40), Enum.Material.Metal, Enum.PartType.Cylinder)
 				bowl.CanQuery = false
 				local fire = Instance.new("Fire")
-				fire.Color = Color3.fromRGB(90, 255, 110)
-				fire.SecondaryColor = Color3.fromRGB(20, 120, 40)
+				fire.Color = FIRE_WARM
+				fire.SecondaryColor = FIRE_WARM2
+				table.insert(brazierFires, fire)
 				fire.Size = 8
 				fire.Heat = 14
 				fire.Parent = bowl
 				local light = Instance.new("PointLight")
-				light.Color = Color3.fromRGB(120, 255, 140)
-				light.Range = 28
-				light.Brightness = 1.2
+				light.Color = LIGHT_WARM
+				light.Range = 24
+				light.Brightness = 0.7
 				light.Parent = bowl
+				table.insert(brazierLights, light)
 			end
 		end
 		local mist = Instance.new("ParticleEmitter")
 		mist.Texture = "rbxasset://textures/particles/smoke_main.dds"
-		mist.Color = ColorSequence.new(Color3.fromRGB(110, 200, 120))
+		mist.Color = ColorSequence.new(Color3.fromRGB(150, 160, 150))
 		mist.Size = NumberSequence.new(14, 26)
 		mist.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.75), NumberSequenceKeypoint.new(1, 1) })
 		mist.Lifetime = NumberRange.new(5, 8)
@@ -585,6 +604,38 @@ function MedusaGaze.Run(ctx: any): { Player }
 		if m then
 			m.CanCollide = true
 			m.CanQuery = true
+		end
+	end
+
+	-- in her light every column, wall and statue throws a long shadow away from her
+	do
+		local eyeH = PEDESTAL_H + MESH_EYE_OFFSET.Y * SCALE
+		local eyeZ = MEDUSA_Z - MESH_EYE_OFFSET.Z * SCALE
+		for _, c in ipairs(cover:GetChildren()) do
+			if c:IsA("BasePart") and c.CanQuery then
+				local cf = c.CFrame
+				local size = c.Size
+				local function extent(axis: Vector3): number
+					return (math.abs(cf.XVector:Dot(axis)) * size.X + math.abs(cf.YVector:Dot(axis)) * size.Y + math.abs(cf.ZVector:Dot(axis)) * size.Z) / 2
+				end
+				local flat = Vector3.new(c.Position.X, 0, c.Position.Z - eyeZ)
+				local d = flat.Magnitude
+				local top = c.Position.Y + extent(Vector3.yAxis) - floorY
+				if d > 20 and top > 1.5 and top < eyeH - 4 then
+					local dir = flat.Unit
+					local perp = Vector3.new(-dir.Z, 0, dir.X)
+					local length = math.min(140, top * d / (eyeH - top))
+					local width = 2 * extent(perp) * (1 + length / d / 2)
+					local from = Vector3.new(c.Position.X, floorY + 0.16, c.Position.Z)
+					local mid = from + dir * (length / 2)
+					local shadow = part(folder, "GazeShadow", Vector3.new(width, 0.06, length), CFrame.lookAt(mid, mid + dir), Color3.new(0, 0, 0), Enum.Material.SmoothPlastic)
+					shadow.CanCollide = false
+					shadow.CanQuery = false
+					shadow.CastShadow = false
+					shadow.Transparency = 1
+					table.insert(gazeShadows, shadow)
+				end
+			end
 		end
 	end
 
