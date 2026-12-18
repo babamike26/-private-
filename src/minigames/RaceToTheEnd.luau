@@ -1,31 +1,88 @@
+--!strict
 -- RaceToTheEnd (ModuleScript in ServerStorage > MiniGames)
--- A short obby. First to touch the golden pad wins. Falling or touching red sends you back to the start.
+-- An obby round the open lava pit. The pit doors slide apart (like Lava Rising) and a ring of Roman pillars
+-- rises out of the lava. Run the ring counter-clockwise from the pier in front of the Emperor's Box: plain
+-- pillars, a stair up, pillars that pump up and down, a stair down, broken lintels and column stumps, big
+-- pistons, then the grand stair to the round temple in the middle of the pit. First to the golden pad wins;
+-- at the time limit the player furthest along wins.
+-- Falling off, or stepping on the arena sand outside the start, sends you back to your last landing
+-- (the wide platforms with braziers are checkpoints).
+-- Everything is built for 20 players: pillar tops are 16 studs across, stairs and landings 18 to 20 wide.
+-- Server-only; no client script. Test it with ForceGame = "RaceToTheEnd".
 
-local TestBots = require(game:GetService("ReplicatedStorage"):WaitForChild("TestBots")) -- Studio-only fake test players
+local RunService = game:GetService("RunService")
 
 local Race = {}
 Race.Name = "Race to the End"
-Race.Description = "First to the golden pad wins! Touch the sand or the red and you go back to the start."
+Race.Description =
+	"Pillars rise from the lava pit! Run the ring, ride the moving pillars and climb to the temple. Fall and you go back to your last landing."
 
-local TIME_LIMIT = 90
-local ORIGIN = Vector3.new(0, 10, 115) -- low course across the arena floor; touching the sand sends you back
-local PLATFORMS = 16
+local TIME_LIMIT = 180
+local PIT_R = 109 -- the pit under the pit doors
+local PIT_BOTTOM = -46 -- the pillars stand in the lava (surface at -40)
+local RING_R = 80 -- centre line of the course
+local STEP_DEG = 15 -- one station every 15 degrees (21 studs)
+local START_DEG = 90 -- the pier: the +Z side, in front of the Emperor's Box
+local CAP = 16 -- pillar top, studs across
+local PERIOD = 5 -- seconds for a moving pillar to go up and down once
+local RISE = 78 -- the course waits this far down in the pit and rises once the doors are open
+local TEMPLE_R = 24
+local TEMPLE_UP = 16 -- temple floor above the sand
+local PAD_R = 7
 
-local function makePart(parent, name, size, position, color, material)
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Anchored = true
-	part.Size = size
-	part.Position = position
-	part.Color = color
-	part.Material = material or Enum.Material.SmoothPlastic
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
-	part.Parent = parent
-	return part
+local MARBLE = Color3.fromRGB(236, 231, 221)
+local STONE = Color3.fromRGB(205, 195, 175)
+local GOLD = Color3.fromRGB(212, 175, 55)
+local RED = Color3.fromRGB(150, 24, 28)
+local BRONZE = Color3.fromRGB(150, 105, 50)
+local UP = CFrame.Angles(0, 0, math.rad(90)) -- stands a cylinder upright
+
+-- station k (1..19) sits at START_DEG + k * STEP_DEG. height = top above the sand.
+type Station = { kind: "pillar" | "stairs" | "landing" | "moving" | "beams" | "stumps", height: number, to: number?, amp: number?, phase: number? }
+local STATIONS: { Station } = {
+	{ kind = "pillar", height = 0 },
+	{ kind = "pillar", height = 1.5 },
+	{ kind = "pillar", height = 3 },
+	{ kind = "stairs", height = 3, to = 9 },
+	{ kind = "landing", height = 9 },
+	{ kind = "moving", height = 7, amp = 3, phase = 0 },
+	{ kind = "moving", height = 7, amp = 3, phase = math.pi },
+	{ kind = "moving", height = 7, amp = 4, phase = 0 },
+	{ kind = "moving", height = 7, amp = 4, phase = math.pi },
+	{ kind = "landing", height = 7 },
+	{ kind = "stairs", height = 7, to = 1 },
+	{ kind = "beams", height = 1 },
+	{ kind = "stumps", height = 1 },
+	{ kind = "landing", height = 1 },
+	{ kind = "moving", height = 4, amp = 6, phase = 0 },
+	{ kind = "moving", height = 4, amp = 6, phase = math.pi },
+	{ kind = "moving", height = 4, amp = 6, phase = 0 },
+	{ kind = "moving", height = 4, amp = 6, phase = math.pi },
+	{ kind = "landing", height = 4 },
+}
+local LAST = #STATIONS -- the grand stair leaves from here
+local STAIR_INDEX, TEMPLE_INDEX = LAST + 1, LAST + 2
+
+local function polar(deg: number, r: number, y: number): Vector3
+	local a = math.rad(deg)
+	return Vector3.new(math.cos(a) * r, y, math.sin(a) * r)
 end
 
-function Race.Run(ctx)
+-- at (deg, r, y): X runs outward, Z runs along the course (counter-clockwise)
+local function frame(deg: number, r: number, y: number): CFrame
+	local a = math.rad(deg)
+	local pos = Vector3.new(math.cos(a) * r, y, math.sin(a) * r)
+	return CFrame.lookAt(pos, pos - Vector3.new(-math.sin(a), 0, math.cos(a)))
+end
+
+local function getFloor(): Instance?
+	local lobby = workspace:FindFirstChild("Lobby")
+	local col = lobby and lobby:FindFirstChild("Colosseum")
+	return col and col:FindFirstChild("Floor")
+end
+
+function Race.Run(ctx: any): { Player }
+	local floorY: number = ctx.FloorY or 1.4
 	local arenas = workspace:FindFirstChild("Arenas") or workspace
 	local old = arenas:FindFirstChild("RaceArena")
 	if old then
@@ -35,92 +92,472 @@ function Race.Run(ctx)
 	arena.Name = "RaceArena"
 	arena.Parent = arenas
 
-	local start = makePart(arena, "Start", Vector3.new(24, 2, 24), ORIGIN, Color3.fromRGB(80, 170, 255))
-	local barrier = makePart(arena, "StartBarrier", Vector3.new(24, 12, 1), ORIGIN + Vector3.new(0, 7, -12), Color3.fromRGB(255, 255, 255), Enum.Material.ForceField)
-	barrier.Transparency = 0.5
-
-	local function sendToStart(player)
-		local spot = start.Position + Vector3.new(math.random(-8, 8), 5, math.random(-4, 8))
-		ctx.Teleport(player, CFrame.new(spot))
-	end
-
-	-- The course runs toward -Z so players start out facing it
-	-- Build the course: platforms going forward with small gaps, side shifts and height changes
-	local rng = Random.new()
-	local z = 12
-	local y = 0
-	local cooldown = {}
-	for i = 1, PLATFORMS do
-		local gap = rng:NextNumber(3, 6)
-		local size = rng:NextInteger(6, 9)
-		z += gap + size / 2
-		y = math.clamp(y + rng:NextInteger(-1, 1), -4, 8)
-		local x = rng:NextInteger(-4, 4)
-		local platform = makePart(arena, "Step" .. i, Vector3.new(size, 1, size), ORIGIN + Vector3.new(x, y, -z), Color3.fromHSV(i / PLATFORMS, 0.55, 1))
-		z += size / 2
-
-		-- Every 4th platform gets a red strip you have to jump over
-		if i % 4 == 0 then
-			local kill = makePart(arena, "KillBrick", Vector3.new(size, 0.4, 1.5), platform.Position + Vector3.new(0, 0.7, 0), Color3.fromRGB(255, 40, 40), Enum.Material.Neon)
-			kill.CanCollide = false
-			kill.Touched:Connect(function(hit)
-				local player = TestBots.playerFromCharacter(hit.Parent)
-				if player and ctx.IsAlive(player) and not cooldown[player] then
-					cooldown[player] = true
-					sendToStart(player)
-					task.delay(1, function()
-						cooldown[player] = nil
-					end)
-				end
-			end)
-		end
-	end
-
-	local finish = makePart(arena, "Finish", Vector3.new(20, 2, 20), ORIGIN + Vector3.new(0, y, -(z + 15)), Color3.fromRGB(60, 60, 70))
-	local pad = makePart(arena, "FinishPad", Vector3.new(10, 0.4, 10), finish.Position + Vector3.new(0, 1.2, 0), Color3.fromRGB(255, 215, 0), Enum.Material.Neon)
-	pad.CanCollide = false
-
-	local winner = nil
-	pad.Touched:Connect(function(hit)
-		if winner then
-			return
-		end
-		local player = TestBots.playerFromCharacter(hit.Parent)
-		if player and ctx.IsAlive(player) then
-			winner = player
-		end
-	end)
-
-	for _, player in ipairs(ctx.Players) do
-		sendToStart(player)
-	end
-	for i = 3, 1, -1 do
-		ctx.SetStatus("Race starts in " .. i .. "...")
-		task.wait(1)
-	end
-	barrier:Destroy()
-	ctx.SetStatus("GO!")
-
-	local timeLeft = TIME_LIMIT
-	while timeLeft > 0 and not winner and #ctx.GetAlive() > 0 do
-		for _, player in ipairs(ctx.GetAlive()) do
-			local root = ctx.GetRoot(player)
-			if root and root.Position.Y < ORIGIN.Y - 5 then -- touched the sand
-				sendToStart(player)
+	-- ===== the pit doors (same opening as Lava Rising) =====
+	local floor = getFloor()
+	local doors: { Model } = {}
+	if floor then
+		for _, name in ipairs({ "PitDoorA", "PitDoorB" }) do
+			local door = floor:FindFirstChild(name)
+			if door and door:IsA("Model") and door:GetAttribute("ClosedPivot") then
+				table.insert(doors, door)
 			end
 		end
-		if timeLeft < TIME_LIMIT - 1 then
-			ctx.SetStatus("Race to the End | " .. math.ceil(timeLeft) .. "s")
+	end
+	local function placeDoors(amount: number)
+		for _, door in ipairs(doors) do
+			local closed = door:GetAttribute("ClosedPivot") :: CFrame
+			local dir = (door:GetAttribute("SlideX") :: number?) or 1
+			local dist = (door:GetAttribute("SlideDist") :: number?) or 113
+			local drop = math.min(1, amount * 3) * 3.2
+			local slide = math.max(0, (amount - 1 / 3) * 1.5) * dist
+			door:PivotTo(closed + Vector3.new(dir * slide, -drop, 0))
 		end
-		task.wait(0.1)
-		timeLeft -= 0.1
+	end
+	local function moveDoors(from: number, to: number, seconds: number)
+		local steps = math.max(1, math.floor(seconds * 30))
+		for i = 1, steps do
+			local t = i / steps
+			placeDoors(from + (to - from) * t * t * (3 - 2 * t))
+			task.wait(1 / 30)
+		end
+	end
+	local function setPitOpen(on: boolean)
+		local pit = floor and floor:FindFirstChild("LavaPit")
+		if pit then
+			pit:SetAttribute("Open", on)
+			for _, l in ipairs(pit:GetDescendants()) do
+				if l:IsA("PointLight") then
+					l.Enabled = on
+				end
+			end
+		end
+	end
+	-- sand patterns lying over the pit would hang in the air: hidden for the round
+	local hidden: { { inst: BasePart, transparency: number } } = {}
+	local decor = floor and floor.Parent and (floor.Parent :: Instance):FindFirstChild("FloorDecor")
+	local patterns = decor and decor:FindFirstChild("SandPatterns")
+	if patterns then
+		for _, d in ipairs(patterns:GetDescendants()) do
+			if d:IsA("BasePart") and Vector3.new(d.Position.X, 0, d.Position.Z).Magnitude < PIT_R + 2 then
+				table.insert(hidden, { inst = d, transparency = d.Transparency })
+				d.Transparency = 1
+			end
+		end
 	end
 
-	arena:Destroy()
-	if winner then
-		return { winner }
+	-- ===== building =====
+	local course = Instance.new("Model")
+	course.Name = "Course"
+	course.Parent = arena
+	local allParts: { BasePart } = {}
+	local allBase: { CFrame } = {}
+	type Mover = { parts: { BasePart }, base: { CFrame }, amp: number, phase: number }
+	local movers: { Mover } = {}
+	local collect: { BasePart }? = nil -- while set, new parts are also added to this list
+
+	local function part(name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.Size = size
+		p.CFrame = cf
+		p.Color = color
+		p.Material = mat
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		if shape then
+			p.Shape = shape
+		end
+		p.Parent = course
+		table.insert(allParts, p)
+		table.insert(allBase, cf)
+		if collect then
+			table.insert(collect, p)
+		end
+		return p
 	end
-	return {}
+	local function drum(name: string, at: Vector3, radius: number, y0: number, y1: number, color: Color3, mat: Enum.Material): Part
+		return part(
+			name,
+			Vector3.new(y1 - y0, radius * 2, radius * 2),
+			CFrame.new(at.X, (y0 + y1) / 2, at.Z) * UP,
+			color,
+			mat,
+			Enum.PartType.Cylinder
+		)
+	end
+	-- a Roman pillar standing in the lava: shaft, a round cushion, and a square top to stand on
+	local function pillar(deg: number, r: number, top: number, cap: number, trim: Color3?)
+		local at = polar(deg, r, 0)
+		drum("Shaft", at, cap * 0.31, PIT_BOTTOM, top - 2.6, MARBLE, Enum.Material.Marble)
+		drum("Cushion", at, cap * 0.42, top - 2.6, top - 1.4, trim or STONE, if trim then Enum.Material.Metal else Enum.Material.Limestone)
+		part("Top", Vector3.new(cap, 1.4, cap), frame(deg, r, top - 0.7), MARBLE, Enum.Material.Marble)
+	end
+	local function brazier(at: Vector3)
+		drum("BrazierStand", at, 0.6, at.Y, at.Y + 3.2, BRONZE, Enum.Material.Metal)
+		local bowl = drum("BrazierBowl", at, 1.6, at.Y + 3.2, at.Y + 4.2, BRONZE, Enum.Material.Metal)
+		local fire = Instance.new("Fire")
+		fire.Heat = 9
+		fire.Size = 6
+		fire.Parent = bowl
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 190, 110)
+		light.Range = 28
+		light.Parent = bowl
+	end
+	-- a wide checkpoint platform on four pillars, with gold trim and two braziers
+	local function landing(deg: number, top: number)
+		for _, dr in ipairs({ -5.5, 5.5 }) do
+			for _, dd in ipairs({ -3.6, 3.6 }) do
+				local at = polar(deg + dd, RING_R + dr, 0)
+				drum("Shaft", at, 2.6, PIT_BOTTOM, top - 2.2, MARBLE, Enum.Material.Marble)
+			end
+		end
+		part("LandingTrim", Vector3.new(19.6, 1, 21.6), frame(deg, RING_R, top - 1.7), GOLD, Enum.Material.Metal)
+		part("Landing", Vector3.new(18, 1.4, 20), frame(deg, RING_R, top - 0.7), MARBLE, Enum.Material.Marble)
+		for _, dr in ipairs({ -7.4, 7.4 }) do
+			brazier(polar(deg, RING_R + dr, top))
+		end
+	end
+	-- a flight of steps from one height to another, across one station (along the course) or along a
+	-- straight line (the grand stair). Each step is a solid block down to a pier.
+	local function flight(from: Vector3, to: Vector3, width: number, steps: number)
+		local flat = Vector3.new(to.X - from.X, 0, to.Z - from.Z)
+		local dir = flat.Unit
+		local tread = flat.Magnitude / steps
+		local rise = (to.Y - from.Y) / steps
+		for i = 1, steps do
+			local mid = from + dir * (tread * (i - 0.5))
+			local top = from.Y + rise * (if rise > 0 then i else i - 1)
+			local cf = CFrame.lookAt(Vector3.new(mid.X, top - 2, mid.Z), Vector3.new(mid.X, top - 2, mid.Z) + dir)
+			part("Step", Vector3.new(width, 4, tread + 0.05), cf, MARBLE, Enum.Material.Marble)
+		end
+		-- piers under the two ends and the middle
+		for _, f in ipairs({ 0.12, 0.5, 0.88 }) do
+			local at = from + flat * f
+			local top = from.Y + (to.Y - from.Y) * f - 3
+			part(
+				"Pier",
+				Vector3.new(width - 3, top - PIT_BOTTOM, 4),
+				CFrame.lookAt(Vector3.new(at.X, (top + PIT_BOTTOM) / 2, at.Z), Vector3.new(at.X, (top + PIT_BOTTOM) / 2, at.Z) + dir),
+				STONE,
+				Enum.Material.Limestone
+			)
+		end
+	end
+
+	-- the pier from the rim to the ring, flush with the sand
+	local pierLen = PIT_R + 1 - (RING_R - 9)
+	part("Pier", Vector3.new(pierLen, 1.4, 18), frame(START_DEG, (PIT_R + 1 + RING_R - 9) / 2, floorY - 0.7), MARBLE, Enum.Material.Marble)
+	part("PierTrim", Vector3.new(pierLen, 0.8, 19.4), frame(START_DEG, (PIT_R + 1 + RING_R - 9) / 2, floorY - 1.6), GOLD, Enum.Material.Metal)
+	for _, r in ipairs({ RING_R - 4, RING_R + 14 }) do
+		for _, dd in ipairs({ -4, 4 }) do
+			drum("Shaft", polar(START_DEG + dd * 80 / r, r, 0), 2.4, PIT_BOTTOM, floorY - 2, MARBLE, Enum.Material.Marble)
+		end
+	end
+
+	for k, st in ipairs(STATIONS) do
+		local deg = START_DEG + k * STEP_DEG
+		local top = floorY + st.height
+		if st.kind == "pillar" then
+			pillar(deg, RING_R, top, CAP)
+		elseif st.kind == "moving" then
+			local parts: { BasePart } = {}
+			collect = parts
+			pillar(deg, RING_R, top, CAP, GOLD)
+			collect = nil
+			local base: { CFrame } = {}
+			for _, p in ipairs(parts) do
+				table.insert(base, p.CFrame)
+			end
+			table.insert(movers, { parts = parts, base = base, amp = st.amp or 3, phase = st.phase or 0 })
+		elseif st.kind == "landing" then
+			landing(deg, top)
+		elseif st.kind == "stairs" then
+			local half = STEP_DEG / 2 - 1.2
+			local a, b = polar(deg - half, RING_R, top), polar(deg + half, RING_R, floorY + (st.to or st.height))
+			flight(a, b, 18, 8)
+		elseif st.kind == "beams" then
+			-- two broken lintels side by side, each on two short pillars
+			for _, dr in ipairs({ -5, 5 }) do
+				part("Lintel", Vector3.new(5.5, 1.6, 23), frame(deg, RING_R + dr, top - 0.8), STONE, Enum.Material.Limestone)
+				for _, dd in ipairs({ -5, 5 }) do
+					drum("Shaft", polar(deg + dd, RING_R + dr, 0), 2, PIT_BOTTOM, top - 1.6, MARBLE, Enum.Material.Marble)
+				end
+			end
+		elseif st.kind == "stumps" then
+			-- column stumps in two rows, zigzag
+			for i, dd in ipairs({ -5.2, 0, 5.2 }) do
+				for row, dr in ipairs({ -5.5, 5.5 }) do
+					local shift = if (i + row) % 2 == 0 then 1.6 else -1.6
+					pillar(deg + dd, RING_R + dr + shift, top + (if i == 2 then 1.2 else 0), 8.5)
+				end
+			end
+		end
+	end
+
+	-- the grand stair from the last landing in to the temple
+	local lastDeg = START_DEG + LAST * STEP_DEG
+	local stairFrom = polar(lastDeg, RING_R - 8.8, floorY + STATIONS[LAST].height)
+	local stairTo = polar(lastDeg, TEMPLE_R - 1, floorY + TEMPLE_UP)
+	flight(stairFrom, stairTo, 18, 16)
+
+	-- the temple: a round podium on a great drum, a ring of columns, a gilded roof and the golden pad
+	local centre = Vector3.new(0, 0, 0)
+	local templeTop = floorY + TEMPLE_UP
+	drum("TempleCore", centre, TEMPLE_R - 5, PIT_BOTTOM, templeTop - 2.4, STONE, Enum.Material.Limestone)
+	drum("TempleTrim", centre, TEMPLE_R + 0.8, templeTop - 2.4, templeTop - 1.4, GOLD, Enum.Material.Metal)
+	drum("TempleFloor", centre, TEMPLE_R, templeTop - 1.4, templeTop, MARBLE, Enum.Material.Marble)
+	local openDeg = lastDeg -- no columns where the stair arrives
+	for i = 0, 11 do
+		local deg = i * 30 + 15
+		local away = math.abs((deg - openDeg + 180) % 360 - 180)
+		if away > 20 then
+			local at = polar(deg, TEMPLE_R - 3, 0)
+			drum("ColumnBase", at, 1.9, templeTop, templeTop + 0.8, MARBLE, Enum.Material.Marble)
+			drum("Column", at, 1.4, templeTop + 0.8, templeTop + 15, MARBLE, Enum.Material.Marble)
+			drum("ColumnCap", at, 1.9, templeTop + 15, templeTop + 16, GOLD, Enum.Material.Metal)
+		end
+	end
+	drum("Entablature", centre, TEMPLE_R - 0.6, templeTop + 16, templeTop + 18.2, MARBLE, Enum.Material.Marble)
+	drum("Cornice", centre, TEMPLE_R + 0.4, templeTop + 18.2, templeTop + 19, GOLD, Enum.Material.Metal)
+	drum("Roof1", centre, TEMPLE_R - 4, templeTop + 19, templeTop + 21, RED, Enum.Material.Slate)
+	drum("Roof2", centre, TEMPLE_R - 11, templeTop + 21, templeTop + 23, RED, Enum.Material.Slate)
+	local finial = part("Finial", Vector3.new(4, 4, 4), CFrame.new(0, templeTop + 25, 0), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+	finial.CanCollide = false
+	local pad = drum("FinishPad", centre, PAD_R, templeTop, templeTop + 0.3, Color3.fromRGB(255, 215, 0), Enum.Material.Neon)
+	pad.CanCollide = false
+	local glow = Instance.new("PointLight")
+	glow.Color = Color3.fromRGB(255, 220, 120)
+	glow.Range = 40
+	glow.Brightness = 2
+	glow.Parent = pad
+	for _, deg in ipairs({ 45, 135, 225, 315 }) do
+		brazier(polar(deg, 12, templeTop))
+	end
+
+	-- the start: two columns and a banner on the sand at the head of the pier, and a barrier until GO
+	local gate = Instance.new("Model")
+	gate.Name = "StartGate"
+	gate.Parent = arena
+	local function gatePart(name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.Size = size
+		p.CFrame = cf
+		p.Color = color
+		p.Material = mat
+		if shape then
+			p.Shape = shape
+		end
+		p.Parent = gate
+		return p
+	end
+	for _, side in ipairs({ -1, 1 }) do
+		local at = polar(START_DEG + side * 6, PIT_R + 5, 0)
+		gatePart("GateColumn", Vector3.new(20, 3, 3), CFrame.new(at.X, floorY + 10, at.Z) * UP, MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
+		gatePart("GateCap", Vector3.new(4, 1.2, 4), CFrame.new(at.X, floorY + 20.6, at.Z), GOLD, Enum.Material.Metal)
+	end
+	local banner = gatePart("GateBanner", Vector3.new(0.4, 5, 24), frame(START_DEG, PIT_R + 5, floorY + 17), RED, Enum.Material.Fabric)
+	banner.CanCollide = false
+	for _, side in ipairs({ Enum.NormalId.Left, Enum.NormalId.Right }) do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = side
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 20
+		gui.LightInfluence = 0
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.Bodoni
+		label.TextScaled = true
+		label.TextColor3 = Color3.fromRGB(255, 214, 110)
+		label.Text = "RACE TO THE END"
+		label.Parent = gui
+		gui.Parent = banner
+	end
+	local barrier = gatePart("StartBarrier", Vector3.new(1, 14, 26), frame(START_DEG, PIT_R + 2, floorY + 7), Color3.fromRGB(255, 255, 255), Enum.Material.ForceField)
+	barrier.Transparency = 0.5
+
+	-- the whole course starts down in the pit
+	local function setRise(down: number)
+		local cfs = table.create(#allBase) :: { CFrame }
+		for i, cf in ipairs(allBase) do
+			cfs[i] = cf + Vector3.new(0, -down, 0)
+		end
+		workspace:BulkMoveTo(allParts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+	setRise(RISE)
+
+	-- ===== players =====
+	local CHECKPOINTS: { number } = { 0 }
+	for k, st in ipairs(STATIONS) do
+		if st.kind == "landing" then
+			table.insert(CHECKPOINTS, k)
+		end
+	end
+	local best: { [Player]: number } = {}
+	local function checkpointOf(player: Player): number
+		local reached = best[player] or 0
+		local cp = 0
+		for _, k in ipairs(CHECKPOINTS) do
+			if k <= reached then
+				cp = k
+			end
+		end
+		return cp
+	end
+	local function sendBack(player: Player)
+		local cp = checkpointOf(player)
+		local spot: Vector3
+		if cp == 0 then
+			spot = polar(START_DEG + math.random(-70, 70) / 10, PIT_R + 10 + math.random(0, 16), floorY + 4)
+		else
+			local deg = START_DEG + cp * STEP_DEG
+			spot = polar(deg + math.random(-30, 30) / 10, RING_R + math.random(-5, 5), floorY + STATIONS[cp].height + 4)
+		end
+		ctx.Teleport(player, CFrame.lookAt(spot, Vector3.new(0, spot.Y, 0)))
+	end
+	-- how far along the course a position is: 0 = start, 1..19 = station, then the grand stair and the temple
+	local function progressAt(pos: Vector3): number?
+		local r = math.sqrt(pos.X * pos.X + pos.Z * pos.Z)
+		if pos.Y < floorY - 9 then
+			return nil
+		end
+		if r < TEMPLE_R + 1 and pos.Y > floorY + TEMPLE_UP - 2 then
+			return TEMPLE_INDEX
+		end
+		local rel = (math.deg(math.atan2(pos.Z, pos.X)) - START_DEG) % 360
+		if r < RING_R - 10 then
+			-- on the grand stair: within its width of the line from the last landing to the temple
+			local off = math.rad((rel - LAST * STEP_DEG + 180) % 360 - 180) * r
+			return if math.abs(off) < 11 then STAIR_INDEX else nil
+		end
+		if r > RING_R + 12 then
+			return nil
+		end
+		local k = math.floor(rel / STEP_DEG + 0.5)
+		return if k >= 0 and k <= LAST then k else nil
+	end
+
+	local connection: RBXScriptConnection? = nil
+	local winner: Player? = nil
+	local ok, err = pcall(function()
+		for _, player in ipairs(ctx.Players) do
+			best[player] = 0
+			sendBack(player)
+		end
+		ctx.SetStatus("The pit opens...")
+		setPitOpen(true)
+		moveDoors(0, 1, 3)
+		ctx.SetStatus("Pillars rise from the lava!")
+		local steps = 4 * 30
+		for i = 1, steps do
+			local t = i / steps
+			setRise(RISE * (1 - t * t * (3 - 2 * t)))
+			task.wait(1 / 30)
+		end
+
+		-- the moving pillars
+		local t0 = os.clock()
+		connection = RunService.Heartbeat:Connect(function()
+			local t = os.clock() - t0
+			for _, m in ipairs(movers) do
+				local y = m.amp * math.sin(t * 2 * math.pi / PERIOD + m.phase)
+				local cfs = table.create(#m.base) :: { CFrame }
+				for i, cf in ipairs(m.base) do
+					cfs[i] = cf + Vector3.new(0, y, 0)
+				end
+				workspace:BulkMoveTo(m.parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+			end
+		end)
+
+		for i = 3, 1, -1 do
+			ctx.SetStatus("Race starts in " .. i .. "...")
+			task.wait(1)
+		end
+		barrier:Destroy()
+		ctx.SetStatus("GO!")
+
+		local timeLeft = TIME_LIMIT
+		local lastSent: { [Player]: number } = {}
+		while timeLeft > 0 and not winner and #ctx.GetAlive() > 0 do
+			local leader: Player? = nil
+			for _, player in ipairs(ctx.GetAlive()) do
+				local root = ctx.GetRoot(player)
+				if root then
+					local pos = root.Position
+					local r = math.sqrt(pos.X * pos.X + pos.Z * pos.Z)
+					local here = progressAt(pos)
+					if here and here > (best[player] or 0) and here <= (best[player] or 0) + 3 then
+						best[player] = here
+					end
+					local rel = (math.deg(math.atan2(pos.Z, pos.X)) - START_DEG + 180) % 360 - 180
+					local inStart = math.abs(rel) < 16 and r < PIT_R + 45
+					local fell = pos.Y < floorY - 16
+					local onSand = r > PIT_R + 1.5 and not inStart and pos.Y < floorY + 8
+					local now = os.clock()
+					if (fell or onSand) and now - (lastSent[player] or 0) > 1 then
+						lastSent[player] = now
+						sendBack(player)
+					elseif r < PAD_R and pos.Y > floorY + TEMPLE_UP - 1 and (best[player] or 0) >= STAIR_INDEX then
+						winner = player
+					end
+				end
+				if not leader or (best[player] or 0) > (best[leader] or 0) then
+					leader = player
+				end
+			end
+			if timeLeft < TIME_LIMIT - 1 then
+				local text = "Race to the End | " .. math.ceil(timeLeft) .. "s"
+				if leader and (best[leader] or 0) > 0 then
+					text ..= " | Leader: " .. leader.DisplayName
+				end
+				ctx.SetStatus(text)
+			end
+			task.wait(0.1)
+			timeLeft -= 0.1
+		end
+		if not winner then
+			-- time is up: the player furthest along wins, if anyone left the start
+			local top: Player? = nil
+			for _, player in ipairs(ctx.GetAlive()) do
+				if (best[player] or 0) > 0 and (not top or (best[player] or 0) > (best[top] or 0)) then
+					top = player
+				end
+			end
+			winner = top
+		end
+	end)
+	if not ok then
+		warn("Race to the End error: " .. tostring(err))
+	end
+
+	-- cleanup: the course sinks, the doors close, everything is put back
+	if connection then
+		connection:Disconnect()
+	end
+	if ok then
+		local steps = 2 * 30
+		for i = 1, steps do
+			local t = i / steps
+			setRise(RISE * t * t * (3 - 2 * t))
+			task.wait(1 / 30)
+		end
+	end
+	arena:Destroy()
+	if ok then
+		moveDoors(1, 0, 2)
+	end
+	placeDoors(0)
+	setPitOpen(false)
+	for _, h in ipairs(hidden) do
+		if h.inst.Parent then
+			h.inst.Transparency = h.transparency
+		end
+	end
+	return if winner then { winner } else {}
 end
 
 return Race
