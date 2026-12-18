@@ -75,12 +75,12 @@ local STATIONS: { Station } = {
 	{ kind = "grid", height = 20 },
 	{ kind = "gridside", height = 20 },
 	{ kind = "landing", height = 20 },
-	-- level 3: the third stair ends in the air: jump down onto the pistons
+	-- level 3: the third stair, then the pistons carry on upward
 	{ kind = "stairs", height = 20, to = 27 },
-	{ kind = "moving", height = 24, amp = 6, phase = 0 },
-	{ kind = "moving", height = 24, amp = 6, phase = math.pi },
-	{ kind = "moving", height = 24, amp = 6, phase = 0 },
-	{ kind = "landing", height = 24 },
+	{ kind = "moving", height = 28, amp = 5, phase = 0 },
+	{ kind = "moving", height = 29, amp = 5, phase = math.pi },
+	{ kind = "moving", height = 30, amp = 5, phase = 0 },
+	{ kind = "landing", height = 30 },
 }
 local LAST = #STATIONS -- the grand stair leaves from here
 local STAIR_INDEX, TERRACE_INDEX, TEMPLE_INDEX = LAST + 1, LAST + 2, LAST + 3
@@ -390,7 +390,7 @@ function Race.Run(ctx: any): { Player }
 	local templeTop = floorY + TEMPLE_UP
 	local stairFrom = polar(lastDeg, RING_R - 9.15, floorY + STATIONS[LAST].height)
 	local stairTo = polar(lastDeg, TERRACE_R + 0.15, terraceTop)
-	flight(stairFrom, stairTo, 18, 16)
+	flight(stairFrom, stairTo, 18, 11)
 	drum("TowerBase", centre, TERRACE_R - 4, PIT_BOTTOM, terraceTop - 2.4, STONE, Enum.Material.Limestone)
 	drum("TerraceTrim", centre, TERRACE_R + 0.8, terraceTop - 2.4, terraceTop - 1.4, GOLD, Enum.Material.Metal)
 	drum("Terrace", centre, TERRACE_R, terraceTop - 1.4, terraceTop, MARBLE, Enum.Material.Marble)
@@ -414,14 +414,38 @@ function Race.Run(ctx: any): { Player }
 		)
 	end
 
+	-- the head of the winding stair: a broad threshold that carries the last step into the temple floor (a hair
+	-- lower than the floor, so the two never share a face), with a gilded post each side of the way in
+	part(
+		"Threshold",
+		Vector3.new(spiralOut - TEMPLE_R + 1.2, 2.4, 11),
+		frame(spiralEnd + 9.5, (spiralOut + TEMPLE_R - 1.2) / 2, templeTop - 0.04 - 1.2),
+		MARBLE,
+		Enum.Material.Marble
+	)
+	part(
+		"ThresholdTrim",
+		Vector3.new(spiralOut - TEMPLE_R + 2, 1, 12),
+		frame(spiralEnd + 9.5, (spiralOut + TEMPLE_R - 1.2) / 2 + 0.4, templeTop - 2.9),
+		GOLD,
+		Enum.Material.Metal
+	)
+	drum("ThresholdPier", polar(spiralEnd + 9.5, (spiralOut + TEMPLE_R) / 2 + 2, 0), 3.2, terraceTop, templeTop - 3.4, STONE, Enum.Material.Limestone)
+	for _, dd in ipairs({ -2, 18 }) do
+		local at = polar(spiralEnd + dd, TEMPLE_R + 1.6, 0)
+		drum("EntryPost", at, 1, templeTop, templeTop + 6, MARBLE, Enum.Material.Marble)
+		local orb = part("EntryOrb", Vector3.new(2.6, 2.6, 2.6), CFrame.new(at.X, templeTop + 7.2, at.Z), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+		orb.CanCollide = false
+	end
+
 	-- the temple: a round podium on the tower, a ring of columns, a gilded roof and the golden pad
 	drum("TempleTrim", centre, TEMPLE_R + 0.8, templeTop - 2.4, templeTop - 1.4, GOLD, Enum.Material.Metal)
 	drum("TempleFloor", centre, TEMPLE_R, templeTop - 1.4, templeTop, MARBLE, Enum.Material.Marble)
-	local openDeg = spiralEnd -- no columns where the stair arrives
+	local openDeg = spiralEnd + 9.5 -- no columns where the stair arrives
 	for i = 0, 11 do
 		local deg = i * 30 + 15
 		local away = math.abs((deg - openDeg + 180) % 360 - 180)
-		if away > 12 then
+		if away > 24 then
 			local at = polar(deg, TEMPLE_R - 3, 0)
 			drum("ColumnBase", at, 1.9, templeTop, templeTop + 0.8, MARBLE, Enum.Material.Marble)
 			drum("Column", at, 1.4, templeTop + 0.8, templeTop + 15, MARBLE, Enum.Material.Marble)
