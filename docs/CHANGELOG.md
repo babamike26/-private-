@@ -12,6 +12,28 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 17, 2026 (21:30 PT) - JROSE + Claude
+
+### New mode: Shield Wall (repo change, branch jon/shield-wall)
+
+Design settled with J-Rose on Dec 18 (grill-me, 12 picks). Two legions race to their gates under arrow volleys.
+
+- New src/minigames/ShieldWall/ (init.luau, Rules.luau), src/client/ShieldWallClient.client.luau, remote entry
+  `ShieldWall` in src/shared/Net/Remotes.luau (action `Raise` Front/Overhead, gap 0.1), tests/ShieldWall/,
+  docs/qa/shield-wall.md, playtest mode `shieldwall`.
+- Two lanes on the arena floor at Z -40 and -100, X -150 to 150, gate and archer deck at the +X end. Pit doors stay
+  closed. Placeholder parts only (no meshes yet).
+- Formation: one slot per player per team (2 to 9). Step on a gold slot to lock in; the server anchors the
+  character and moves it with the formation. BotKit legionaries fill empty slots (mode attribute prefix
+  `ShieldWall`: `ShieldWallBots`, `ShieldWallBotSkill`). Studio test players lock in at the start.
+- March: full speed 4 studs/s with every slot ready; speed falls with empty or stunned slots. Form-up 6 s.
+- Volleys every 11-14 s (first after 6 s): Front or Overhead, warning 2.5 s down to 1.2 s with the leader's
+  progress. Wrong or no shield = stunned 3 s and the formation stops 1.5 s. A raise counts only after the warning.
+- Win: first through its gate. At 120 s the formation further along wins; within 1% both teams win.
+- More than 18 players: the extras sit out the round with a message. A bot whose slot a player took locks into
+  another empty slot; a failed bot load retries up to 3 times.
+- tests/Net/Remotes.spec.luau: "Front" added to the good samples so one-of checks with other words are tested.
+
 ## Dec 17, 2026 (20:45 PT) - JROSE + Claude
 
 ### Remote input checks: one list of remotes, a gate on every server handler (repo change, branch jon/remote-validation)

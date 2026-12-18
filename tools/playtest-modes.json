@@ -23,6 +23,13 @@
 			"forceGame": "FallingTiles",
 			"qa": "docs/qa/arena-crowd.md",
 			"attributes": {}
+		},
+		"shieldwall": {
+			"worktree": "%USERPROFILE%\\Documents\\roblox-game-shieldwall",
+			"testCopy": "test-shieldwall.rbxl",
+			"forceGame": "ShieldWall",
+			"qa": "docs/qa/shield-wall.md",
+			"attributes": {}
 		}
 	}
 }

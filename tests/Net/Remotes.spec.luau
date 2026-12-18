@@ -10,7 +10,7 @@ return function(t)
 	local Remotes = t.sandbox().require("src/shared/Net/Remotes.luau")
 	local nan = 0 / 0
 
-	local GOOD = { true, "Large", Vector3.new(3, 4, 0), 1 }
+	local GOOD = { true, "Large", "Front", Vector3.new(3, 4, 0), 1 }
 	local BAD = {
 		nil,
 		false,
