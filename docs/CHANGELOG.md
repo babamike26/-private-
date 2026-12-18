@@ -12,6 +12,88 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 18, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Medusa's Gaze: bigger Medusa, ruins, gaze light, turn-to-stone sequence, start trench (repo change, branch babamiki/medusa-fix, #68)
+
+Mike's rework in the test copy. Files: src/minigames/MedusaGaze.luau, new src/client/MedusaClient.client.luau,
+src/shared/Net/Remotes.luau (new entry MedusaGaze, toClient "Petrify").
+
+- Model fix: each medusa_v01 mesh is now placed turned half a turn about its own centre. The pieces faced the
+  opposite way to their manifest offsets, so the torso floated off the tail and looked backwards. The statues in
+  the field are turned the same way (not checked up close).
+- Medusa is shown at 4 times size (Model:ScaleTo) on a wider, lower pedestal: PEDESTAL_R 7 -> 25, PEDESTAL_H
+  5 -> 10, step radius 32, TOUCH_R 10 -> 36 (reaching the pedestal wins). Her eyes are about 52 studs up, so
+  cover only hides a player who is close behind it.
+- Arena: 8 more broken columns (16), 10 statues instead of 2, 2 more column drums, 11 low ruined walls (cover),
+  a broken colonnade of nine tall columns and two lintels behind her, braziers down both sides, mist at her base.
+  The raised stone circle in the middle of the floor sinks flush with the sand for the round and is put back.
+- Her gaze: while she looks, a green Beam runs from her eyes to the start, the sand glows green, 15 PointLights
+  light the field, the braziers burn green, and every piece of cover throws a long shadow away from her (flat
+  dark parts; length from her eye height and the distance). With her back turned none of it shows.
+- Timing: her back stays turned for 0.7-2 s (25%), 2.5-5 s (55%) or 5.5-8.5 s (20%), a little shorter late in the
+  round. About 38% of turns are fakes (snakes flare only, or one or two part turns of 35-80 degrees). A look
+  lasts 1.6-4.5 s; 18% of the time she turns away and looks again within a second. TURN_TIME 0.3 -> 0.45 with an
+  ease in and out. The status line no longer shows the time left or "Medusa stirs...".
+- Caught: a copy of the player's character stays where they were caught, throws its arms up and tips its head
+  back, then turns to stone from the feet up over 1.3 s with dust, and stays as a statue (cover) for the round.
+  The real character is held under the sand for PETRIFY_TIME 4 + 0.8 s and then eliminated, so the round waits
+  for it. MedusaClient plays the camera shot for the caught player: back out of the head, round to the front,
+  hold on the statue.
+- Start: a trench dug 3 studs into the floor (TRENCH_DEPTH), 190 long, with sand-coloured banks, plank walls,
+  duckboards, six plank ramps out, shields, spears, helmets, crates, shovels and dirt piles. A broken stone wall
+  of seven segments stands 22 studs ahead of it. Players spawn in the trench behind the wall segments, three to a
+  segment. For the round ArenaSand is hidden and the SandCollision blocks between 50 and 130 degrees are switched
+  off; five sand-coloured slabs (four at floor level, one as the trench floor) stand in. All of it is put back in
+  cleanup, and also if building the arena fails (Run wraps the round in a pcall).
+- Model requests filed in the Model Factory Queue: M-007 (backdrop and turn-to-stone effects) and M-008 (turn and
+  idle animation). The code here is the stand-in until they arrive.
+
+Tested: run in Studio in the local test copy after each change, solo, no script errors seen. Seen: Medusa joined
+up and at 4 times size, the gaze light and shadows over one full cycle, the centre circle sunk, a catch with the
+camera shot and the statue, the wall and the trench from behind. Not seen: a win at the pedestal, the round ending
+with the real sand coming back, the new timing over a full round, the statues up close, more than one player.
+stylua, selene, rojo build and the Luau tests were not run on this machine (CI runs them).
+
+## Dec 18, 2026 (00:50 PT) - ohBabamiki + Claude
+
+### Gladiator Gauntlet: rebuilt as a full-arena course round the open pit (repo change, branch babamiki/gauntlet-arena, #65)
+
+Mike's rebuild in the test copy. Files: src/minigames/GladiatorGauntlet.luau (rewritten),
+src/client/GauntletClient.client.luau, src/shared/Net/Remotes.luau (Gauntlet toClient gains "Look").
+The old walled ring on the closed floor (r 60-108, three laps) is gone.
+
+- Opening: players wait in the Emperor's Box (Lobby ViewerSpot) while the pit doors open (LavaPit Open = true)
+  and the whole course rises 64 studs out of the ground over 4 s. They are then placed on a grid behind the start
+  line (deg 3-8), the client turns the camera to face the course (remote message "Look"), and the countdown runs.
+- One lap, counter-clockwise, from the start arch at deg 11 to the finish line at deg 352. Every trap runs from
+  the pit edge (r 109.5) to the arena wall (r 219), so none can be walked round:
+  1. Spike field, deg 16-46: 8 x 10 pads, amber warning 0.6 s, spikes up 0.6 s, cycle 2.4 s, in waves.
+  2. Pillar jumps over the pit, deg 52-100.5: walls at deg 56.5 and 95 close the sand; three routes of pillars
+     (r 101 fixed at two heights, r 89 bobbing +-3, r 77 collapsing 1.1 s after a touch and back after 5.5 s).
+  3. Blades, deg 110-135: six beams, four pendulum blades each (24), period 2.0 s.
+  4. Boulder ramp, deg 146-186, rising 20 studs, r 125-217.5, nine lanes, then a level deck to deg 200. The strip
+     between the ramp and the pit is a lava moat.
+  5. Sweeper decks 20 studs over the pit (deg 198, 219, 240) joined by plank bridges, with spinning bars to jump;
+     a tower and a ramp back down to the sand at about deg 266.
+  6. Fire lines, deg 274-309: eight lines of eight jets; each line has a two-jet gap that moves every 1.6 s.
+  7. Crushers, deg 319-343: 5 rows of 8 stone blocks, cycle 2.8 s, floor mark turns red 0.5 s before the drop.
+- Finish: a temple front across the whole track at deg 354-358 (steps, ten columns, pediment, VICTORY sign,
+  glowing door); its back wall closes the track behind the start grid. Confetti when someone wins.
+- Rules: LAPS 3 -> one lap; LIVES 3 -> 5; ROUND_LIMIT 240 (unchanged). A trap hit costs a life and knocks the
+  player back. Falling into the pit or the moat costs a life (not within 4 s of a trap hit) and sends the player
+  to the last of seven checkpoints. First past deg 352 wins; at the time limit the player furthest round wins.
+  The status line shows the leader's progress in percent.
+- End: everyone to the Emperor's Box, the course sinks over 2 s, the doors close, LavaPit Open = false.
+- GauntletClient: lives label no longer says "of 3"; handles "Look" (camera behind the character, facing the
+  given direction).
+- About 1,300 anchored parts; static ones move together with BulkMoveTo at 20 Hz for the rise and the sink.
+
+Tested: run in Studio in the local test copy after each change, solo, no script errors seen; the start view, the
+layout from the server camera and the temple were checked. Not seen: a player going through any trap, a win at the
+temple, the round ending, and anything with more than one player. stylua, selene, rojo build and the Luau tests
+were not run on this machine (CI runs them).
+
 ## Dec 17, 2026 (21:50 PT) - ohBabamiki + Claude
 
 ### Race to the End: rebuilt as a pillar course round the lava pit (repo change, branch babamiki/race-pillars, #62)
