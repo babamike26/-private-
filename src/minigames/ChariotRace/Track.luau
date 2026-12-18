@@ -10,14 +10,14 @@
 --   d  sideways offset from the centre line. d < 0 is toward the pool, d > 0 toward the arena wall.
 --      The racing surface is -HALF_WIDTH .. +HALF_WIDTH.
 --
--- Layout: the pool is r 0 .. PIT_R (109). The track is r 112 .. 170 (the sand ends at the moat wall, r 175).
+-- Layout: the pool is r 0 .. PIT_R (109). The track is the whole arena floor, r 111 .. 218 (the arena wall is at r 220).
 
 local Track = {}
 
 Track.PIT_R = 109 -- the pit under the pit doors
-Track.RADIUS = 141 -- centre-line radius of the ring
-Track.HALF_WIDTH = 29 -- half the width of the racing surface
-Track.LENGTH = 2 * math.pi * Track.RADIUS -- about 886 studs
+Track.RADIUS = 164.5 -- centre-line radius of the ring
+Track.HALF_WIDTH = 53.5 -- half the width of the racing surface
+Track.LENGTH = 2 * math.pi * Track.RADIUS -- about 1034 studs
 
 local PIT_R = Track.PIT_R
 local R = Track.RADIUS
@@ -146,10 +146,8 @@ function Track.build(parent: Instance, floorY: number, laps: number): Built
 	local model = Instance.new("Model")
 	model.Name = "Circus"
 
-	-- no fences: a low marble rim at the water's edge and chalk lines at the edges of the racing surface
+	-- no fences: a low marble rim at the water's edge; the arena wall is the outer edge
 	edgeWall(model, "PoolRim", PIT_R + 1 - R, floorY, 1.2, 2, MARBLE, Enum.Material.Marble, 9)
-	edgeWall(model, "EdgeLine", -W + 0.5, floorY, 0.1, 0.6, MARBLE, Enum.Material.SmoothPlastic, 10)
-	edgeWall(model, "EdgeLine", W - 0.5, floorY, 0.1, 0.6, MARBLE, Enum.Material.SmoothPlastic, 12)
 
 	-- an island in the middle of the pool with the obelisk and the lap counter
 	local island = Instance.new("Model")
@@ -234,7 +232,7 @@ function Track.build(parent: Instance, floorY: number, laps: number): Built
 		)
 	end
 
-	-- start / finish line across the track, with a post each side and a banner over it
+	-- start / finish line from the water's edge to the arena wall, with a post each end and a banner over it
 	local line, tangent = Track.frame(0)
 	part(
 		model,
@@ -244,23 +242,23 @@ function Track.build(parent: Instance, floorY: number, laps: number): Built
 		MARBLE,
 		Enum.Material.SmoothPlastic
 	)
-	for _, d in ipairs({ -W - 1, W + 1 }) do
+	for _, d in ipairs({ -W - 0.5, W + 1 }) do
 		local p = Track.point(0, d)
 		part(
 			model,
 			"FinishPost",
-			Vector3.new(1.4, 18, 1.4),
-			CFrame.new(p + Vector3.new(0, floorY + 9, 0)),
+			Vector3.new(2, 24, 2),
+			CFrame.new(p + Vector3.new(0, floorY + 12, 0)),
 			MARBLE,
 			Enum.Material.Marble
 		)
 	end
-	local a, b = Track.point(0, -W - 1), Track.point(0, W + 1)
+	local a, b = Track.point(0, -W - 0.5), Track.point(0, W + 1)
 	part(
 		model,
 		"FinishBanner",
-		Vector3.new(0.3, 3, (b - a).Magnitude),
-		CFrame.lookAt((a + b) / 2, b) + Vector3.new(0, floorY + 16.5, 0),
+		Vector3.new(0.3, 5, (b - a).Magnitude),
+		CFrame.lookAt((a + b) / 2, b) + Vector3.new(0, floorY + 21, 0),
 		RED,
 		Enum.Material.Fabric
 	)
@@ -279,8 +277,8 @@ function Track.build(parent: Instance, floorY: number, laps: number): Built
 			Enum.Material.Fabric
 		)
 	)
-	for i = 0, 6 do
-		local p = Track.point(-8, -W + i * W / 3)
+	for i = 0, 10 do
+		local p = Track.point(-8, -W + i * W / 5)
 		table.insert(
 			gates,
 			part(
