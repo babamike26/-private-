@@ -923,6 +923,12 @@ function Race.Run(ctx: any): { Player }
 		end
 		return falling
 	end
+	-- the race is over (someone reached the pad, or time ran out): everyone goes to the box at once
+	for _, player in ipairs(ctx.Players) do
+		if player.Parent and ctx.GetRoot(player) then
+			toBox(player)
+		end
+	end
 	if ok then
 		local steps = 2 * 20
 		for i = 1, steps do
