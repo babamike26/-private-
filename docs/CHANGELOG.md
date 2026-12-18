@@ -12,6 +12,22 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 17, 2026 (20:10 PT) - JROSE + Claude
+
+### Log check script tools/check_log.py (repo change, branch jon/log-check)
+
+Playbook item 2 (sections 5.4 and 6, lesson L12): a runner or Studio can report success after a script error.
+
+- tools/check_log.py reads Lune test output, a Studio log file (tools\playtest.ps1 -Action Logs) or Studio MCP
+  get_console_output text. It fails (exit 1) on script errors (path:line: message, attempt to index nil, not a
+  valid member, module load errors, timeouts, FLog::CreatorError lines). For Lune output it also fails when the
+  summary line is missing or 0 tests ran. Known Studio engine noise (asset fetch, cloud, StyleRule) is skipped
+  and counted. Warnings (Infinite yield, warn()) are listed; --fail-on-warn makes them fail.
+- CI: the luau-tests job saves the test output and runs check_log.py on it, plus its unit tests
+  (tools/test_check_log.py).
+- CLAUDE.md "Before saying a change is done" has a step 5 for the log check. docs/playtest.md uses it for logs.
+- No game change. Nothing to playtest.
+
 ## Dec 17, 2026 (20:30 PT) - JROSE + Claude
 
 ### Shared docs move into the repo; mailbox, locks and work in progress move to GitHub Issues (repo change, branch jon/docs-to-repo)
