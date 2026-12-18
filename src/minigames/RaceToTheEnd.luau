@@ -230,7 +230,7 @@ function Race.Run(ctx: any): { Player }
 			local mid = from + dir * (tread * (i - 0.5))
 			local top = from.Y + rise * (if rise > 0 then i else i - 1)
 			local cf = CFrame.lookAt(Vector3.new(mid.X, top - 2, mid.Z), Vector3.new(mid.X, top - 2, mid.Z) + dir)
-			part("Step", Vector3.new(width, 4, tread + 0.05), cf, MARBLE, Enum.Material.Marble)
+			part("Step", Vector3.new(width, 4, tread), cf, MARBLE, Enum.Material.Marble)
 		end
 		-- piers under the two ends and the middle
 		for _, f in ipairs({ 0.12, 0.5, 0.88 }) do
@@ -247,9 +247,10 @@ function Race.Run(ctx: any): { Player }
 	end
 
 	-- the pier from the rim to the ring, flush with the sand
-	local pierLen = PIT_R + 1 - (RING_R - 9)
-	part("Pier", Vector3.new(pierLen, 1.4, 18), frame(START_DEG, (PIT_R + 1 + RING_R - 9) / 2, floorY - 0.7), MARBLE, Enum.Material.Marble)
-	part("PierTrim", Vector3.new(pierLen, 0.8, 19.4), frame(START_DEG, (PIT_R + 1 + RING_R - 9) / 2, floorY - 1.6), GOLD, Enum.Material.Metal)
+	local pierOut = PIT_R - 0.4 -- stops just short of the sand, and sits a hair above it, so the two never share a face
+	local pierLen = pierOut - (RING_R - 9)
+	part("Pier", Vector3.new(pierLen, 1.4, 18), frame(START_DEG, (pierOut + RING_R - 9) / 2, floorY - 0.62), MARBLE, Enum.Material.Marble)
+	part("PierTrim", Vector3.new(pierLen - 0.6, 0.8, 19.4), frame(START_DEG, (pierOut + RING_R - 9) / 2, floorY - 1.7), GOLD, Enum.Material.Metal)
 	for _, r in ipairs({ RING_R - 4, RING_R + 14 }) do
 		for _, dd in ipairs({ -4, 4 }) do
 			drum("Shaft", polar(START_DEG + dd * 80 / r, r, 0), 2.4, PIT_BOTTOM, floorY - 2, MARBLE, Enum.Material.Marble)
@@ -280,17 +281,17 @@ function Race.Run(ctx: any): { Player }
 		elseif st.kind == "beams" then
 			-- two broken lintels side by side, each on two short pillars
 			for _, dr in ipairs({ -5, 5 }) do
-				part("Lintel", Vector3.new(5.5, 1.6, 23), frame(deg, RING_R + dr, top - 0.8), STONE, Enum.Material.Limestone)
+				part("Lintel", Vector3.new(5.5, 1.6, 20), frame(deg, RING_R + dr, top - 0.8), STONE, Enum.Material.Limestone)
 				for _, dd in ipairs({ -5, 5 }) do
 					drum("Shaft", polar(deg + dd, RING_R + dr, 0), 2, PIT_BOTTOM, top - 1.6, MARBLE, Enum.Material.Marble)
 				end
 			end
 		elseif st.kind == "stumps" then
 			-- column stumps in two rows, zigzag
-			for i, dd in ipairs({ -5.2, 0, 5.2 }) do
+			for i, dd in ipairs({ -4.7, 0, 4.7 }) do
 				for row, dr in ipairs({ -5.5, 5.5 }) do
 					local shift = if (i + row) % 2 == 0 then 1.6 else -1.6
-					pillar(deg + dd, RING_R + dr + shift, top + (if i == 2 then 1.2 else 0), 8.5)
+					pillar(deg + dd, RING_R + dr + shift, top + (if i == 2 then 1.2 else 0), 6)
 				end
 			end
 		end
@@ -298,8 +299,8 @@ function Race.Run(ctx: any): { Player }
 
 	-- the grand stair from the last landing in to the temple
 	local lastDeg = START_DEG + LAST * STEP_DEG
-	local stairFrom = polar(lastDeg, RING_R - 8.8, floorY + STATIONS[LAST].height)
-	local stairTo = polar(lastDeg, TEMPLE_R - 1, floorY + TEMPLE_UP)
+	local stairFrom = polar(lastDeg, RING_R - 9.15, floorY + STATIONS[LAST].height)
+	local stairTo = polar(lastDeg, TEMPLE_R + 0.15, floorY + TEMPLE_UP)
 	flight(stairFrom, stairTo, 18, 16)
 
 	-- the temple: a round podium on a great drum, a ring of columns, a gilded roof and the golden pad
