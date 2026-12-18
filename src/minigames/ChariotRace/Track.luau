@@ -137,19 +137,20 @@ end
 
 export type Built = {
 	model: Model,
-	eggs: { Part }, -- lap counter, one per lap; lowered as the leader completes laps
+	island: Model, -- the fountain and statue; Track.pit raises and lowers it
+	setLap: (lap: number, laps: number, leader: string?) -> (), -- lap boards; lap > laps means the race is won
 	gates: { Part }, -- starting gate bars, dropped at the start
 }
 
--- builds the course into `parent` (workspace.Arenas). laps: number of lap-counter eggs.
-function Track.build(parent: Instance, floorY: number, laps: number): Built
+-- builds the course into `parent` (workspace.Arenas).
+function Track.build(parent: Instance, floorY: number): Built
 	local model = Instance.new("Model")
 	model.Name = "Circus"
 
 	-- no fences: a low marble rim at the water's edge; the arena wall is the outer edge
 	edgeWall(model, "PoolRim", PIT_R + 1 - R, floorY, 1.2, 2, MARBLE, Enum.Material.Marble, 9)
 
-	-- an island in the middle of the pool with the fountain, the statue and the lap counter
+	-- an island in the middle of the pool with the fountain, the lap board and the statue
 	local island = Instance.new("Model")
 	island.Name = "Island"
 	island.Parent = model
@@ -190,9 +191,46 @@ function Track.build(parent: Instance, floorY: number, laps: number): Built
 	bowlWater.Transparency = 0.3
 	drum("FountainColumn", 4, 10.8, 16.3, MARBLE, Enum.Material.Marble)
 	drum("GoldBand", 4.3, 15.5, 16.3, GOLD, Enum.Material.Metal)
-	part(island, "Plinth", Vector3.new(14, 2, 14), CFrame.new(0, floorY + 17.3, 0), MARBLE, Enum.Material.Marble)
-	local STATUE_FEET = floorY + 18.3
-	for _, deg in ipairs({ 22.5, 157.5, 202.5, 247.5, 292.5, 337.5 }) do -- none toward the lap counter
+	-- the lap board: a block under the statue with the leader's lap on all four sides
+	local boards: { TextLabel } = {}
+	local function face(on: BasePart, side: Enum.NormalId)
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = side
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 20
+		gui.LightInfluence = 0
+		gui.Brightness = 1.4
+		local back = Instance.new("Frame")
+		back.Size = UDim2.fromScale(1, 1)
+		back.BackgroundColor3 = Color3.fromRGB(95, 16, 20)
+		back.BorderSizePixel = 0
+		back.Parent = gui
+		local edge = Instance.new("UIStroke")
+		edge.Color = GOLD
+		edge.Thickness = 8
+		edge.Parent = back
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(0.92, 0.84)
+		label.Position = UDim2.fromScale(0.04, 0.08)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.Bodoni
+		label.TextScaled = true
+		label.TextColor3 = Color3.fromRGB(255, 214, 110)
+		label.Text = ""
+		label.Parent = back
+		gui.Parent = on
+		table.insert(boards, label)
+	end
+	local block =
+		part(island, "LapBoard", Vector3.new(20, 10, 20), CFrame.new(0, floorY + 21.3, 0), MARBLE, Enum.Material.Marble)
+	for _, side in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right }) do
+		face(block, side)
+	end
+	part(island, "BoardCap", Vector3.new(21.5, 0.8, 21.5), CFrame.new(0, floorY + 26.7, 0), GOLD, Enum.Material.Metal)
+	part(island, "BoardFoot", Vector3.new(21.5, 0.8, 21.5), CFrame.new(0, floorY + 15.9, 0), GOLD, Enum.Material.Metal)
+	local STATUE_FEET = floorY + 27.1
+	for k = 0, 7 do
+		local deg = 22.5 + k * 45
 		local a = math.rad(deg)
 		local out = Vector3.new(math.cos(a), 0, math.sin(a))
 		local nozzle = part(
@@ -310,44 +348,6 @@ function Track.build(parent: Instance, floorY: number, laps: number): Built
 	pour.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(1, 1.6) })
 	pour.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 0.9) })
 	pour.Parent = spout
-	-- lap counter: a rack of big bronze eggs facing the Emperor's Box; one drops each time the leader
-	-- completes a lap
-	local eggs: { Part } = {}
-	local rackZ = 12.3
-	part(
-		island,
-		"EggRack",
-		Vector3.new(6 + laps * 5, 0.8, 2.5),
-		CFrame.new(0, floorY + 12, rackZ),
-		WOOD,
-		Enum.Material.Wood
-	)
-	for _, ox in ipairs({ -(3 + laps * 2.5), 3 + laps * 2.5 }) do
-		part(
-			island,
-			"EggPost",
-			Vector3.new(1, 10, 1),
-			CFrame.new(ox, floorY + 7.3, rackZ),
-			WOOD,
-			Enum.Material.Wood
-		)
-	end
-	for i = 1, laps do
-		local x = -(laps - 1) * 2.5 + (i - 1) * 5
-		table.insert(
-			eggs,
-			part(
-				island,
-				"LapEgg",
-				Vector3.new(3.4, 4.4, 3.4),
-				CFrame.new(x, floorY + 14.6, rackZ),
-				BRONZE,
-				Enum.Material.Metal,
-				Enum.PartType.Ball
-			)
-		)
-	end
-
 	-- start / finish line from the water's edge to the arena wall, with a post each end and a banner over it
 	local line, tangent = Track.frame(0)
 	part(
@@ -379,6 +379,43 @@ function Track.build(parent: Instance, floorY: number, laps: number): Built
 		Enum.Material.Fabric
 	)
 
+	-- a big lap board in the middle of the banner, readable from both sides
+	local sign = part(
+		model,
+		"FinishBoard",
+		Vector3.new(0.8, 11, 46),
+		CFrame.lookAt((a + b) / 2, b) + Vector3.new(0, floorY + 22, 0),
+		GOLD,
+		Enum.Material.Metal
+	)
+	face(sign, Enum.NormalId.Left)
+	face(sign, Enum.NormalId.Right)
+
+	local ROMAN = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X" }
+	local function setLap(lap: number, laps: number, leader: string?)
+		local text: string
+		local color = Color3.fromRGB(255, 214, 110)
+		if lap > laps then
+			text = "VICTORY"
+			color = Color3.fromRGB(255, 255, 255)
+		elseif lap == laps and laps > 1 then
+			text = "FINAL LAP"
+			color = Color3.fromRGB(255, 120, 90)
+		else
+			text = "LAP " .. (ROMAN[lap] or tostring(lap)) .. " OF " .. (ROMAN[laps] or tostring(laps))
+		end
+		if leader and leader ~= "" then
+			text ..= "\n" .. leader
+		end
+		for _, label in ipairs(boards) do
+			label.Text = text
+			label.TextColor3 = color
+		end
+	end
+	for _, label in ipairs(boards) do
+		label.Text = "CHARIOT RACE"
+	end
+
 	-- starting gates (carceres): a bar across the track just behind the line; it drops at the start
 	local gates: { Part } = {}
 	local ga, gb = Track.point(-8, -W), Track.point(-8, W)
@@ -409,7 +446,7 @@ function Track.build(parent: Instance, floorY: number, laps: number): Built
 	end
 
 	model.Parent = parent
-	return { model = model, eggs = eggs, gates = gates }
+	return { model = model, island = island, setLap = setLap, gates = gates }
 end
 
 -- ===== the pit: doors and water =====
@@ -421,8 +458,9 @@ local function getFloor(): Instance?
 end
 
 export type Pit = {
-	open: (seconds: number) -> (), -- doors drop and slide apart; the water comes up to the sand
-	close: (seconds: number) -> (), -- the reverse; ends with the doors exactly closed (0 = at once)
+	attach: (island: Model) -> (), -- the fountain: starts lowered in the pit, out of sight
+	open: (seconds: number) -> (), -- doors drop and slide apart, the water comes up, then the fountain rises
+	close: (seconds: number) -> (), -- the fountain sinks first, then the doors close (0 = at once)
 }
 
 -- The same opening as Lava Rising: each door drops a little, then slides sideways under the sand
@@ -495,6 +533,28 @@ function Track.pit(parent: Instance, floorY: number): Pit
 		end
 	end
 
+	local ISLAND_DROP = 92 -- the statue's torch is about 85 studs above the sand
+	local island: Model? = nil
+	local islandUp: CFrame? = nil
+	local islandAt = 0 -- 0 = down in the pit, 1 = up
+	local function placeIsland(amount: number)
+		islandAt = amount
+		if island and islandUp and island.Parent then
+			island:PivotTo(islandUp + Vector3.new(0, -ISLAND_DROP * (1 - amount), 0))
+		end
+	end
+	local function moveIsland(to: number, seconds: number)
+		local from = islandAt
+		local steps = math.max(1, math.floor(seconds * 30))
+		for i = 1, steps do
+			local t = i / steps
+			placeIsland(from + (to - from) * t * t * (3 - 2 * t))
+			if i < steps then
+				task.wait(1 / 30)
+			end
+		end
+	end
+
 	local current = 0
 	local function move(to: number, seconds: number)
 		local from = current
@@ -511,10 +571,19 @@ function Track.pit(parent: Instance, floorY: number): Pit
 	end
 
 	return {
+		attach = function(model: Model)
+			island = model
+			islandUp = model:GetPivot()
+			placeIsland(0)
+		end,
 		open = function(seconds: number)
 			move(1, seconds)
+			moveIsland(1, 3.5)
 		end,
 		close = function(seconds: number)
+			if seconds > 0 and islandAt > 0 then
+				moveIsland(0, 2.5)
+			end
 			move(0, seconds)
 			for _, h in ipairs(hidden) do
 				if h.inst.Parent then

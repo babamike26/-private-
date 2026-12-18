@@ -133,7 +133,8 @@ function ChariotRace.Run(ctx: any): { Player }
 	end
 
 	local ok, err = pcall(function()
-		local built = Track.build(arena, floorY, LAPS)
+		local built = Track.build(arena, floorY)
+		pit.attach(built.island)
 		task.spawn(pit.open, 4)
 
 		-- grid: players in random order, then bots
@@ -238,6 +239,8 @@ function ChariotRace.Run(ctx: any): { Player }
 
 		-- the simulation: every chariot, every frame
 		local leaderLaps = 0
+		local boardName: string? = nil
+		local boardSet = false
 		local finishOrder: { Chariot.Chariot } = {}
 		local firstFinish: number? = nil
 		local function ranked(): { Chariot.Chariot }
@@ -282,19 +285,21 @@ function ChariotRace.Run(ctx: any): { Player }
 						end
 					end
 				end
-				-- lap counter on the island follows the leader
+				-- the lap boards (fountain and finish banner) follow the leader
 				local laps = 0
+				local front: Chariot.Chariot? = nil
 				for _, c in ipairs(chariots) do
 					laps = math.max(laps, math.clamp(math.floor(c.dist / Track.LENGTH), 0, LAPS))
-				end
-				while leaderLaps < laps do
-					leaderLaps += 1
-					local egg = built.eggs[leaderLaps]
-					if egg then
-						egg.Color = Color3.fromRGB(70, 60, 50)
-						TweenService:Create(egg, TweenInfo.new(0.6), { CFrame = egg.CFrame - Vector3.new(0, 2.5, 0) })
-							:Play()
+					if not front or c.dist > front.dist then
+						front = c
 					end
+				end
+				local name = if front then front.name else nil
+				if racing and (laps ~= leaderLaps or name ~= boardName or not boardSet) then
+					leaderLaps = laps
+					boardName = name
+					boardSet = true
+					built.setLap(laps + 1, LAPS, name)
 				end
 			end)
 		)
