@@ -26,9 +26,12 @@ local STEP_DEG = 15 -- one station every 15 degrees (21 studs)
 local START_DEG = 90 -- the pier: the +Z side, in front of the Emperor's Box
 local CAP = 16 -- pillar top, studs across
 local PERIOD = 5 -- seconds for a moving pillar to go up and down once
-local RISE = 78 -- the course waits this far down in the pit and rises once the doors are open
+local RISE = 96 -- the course waits this far down in the pit and rises once the doors are open
 local TEMPLE_R = 24
-local TEMPLE_UP = 24 -- temple floor above the sand
+local TEMPLE_UP = 52 -- temple floor above the sand
+local TERRACE_R = 40 -- the tower's lower level: a round terrace the grand stair lands on
+local TERRACE_UP = 38
+local SPIRAL_FROM, SPIRAL_SWEEP = 25, 150 -- the second stair winds round the tower from the terrace to the temple (degrees past the grand stair)
 local PAD_R = 7
 local GRID_ROWS = 5
 local GRID_ROW_DEG = 8.24 -- 11.5 studs between rows
@@ -52,32 +55,35 @@ type Station = {
 	phase: number?,
 }
 local STATIONS: { Station } = {
+	-- level 1: off the pier and up the first stair
 	{ kind = "pillar", height = 0 },
-	{ kind = "pillar", height = 1.5 },
-	{ kind = "pillar", height = 3 },
-	{ kind = "stairs", height = 3, to = 9 },
-	{ kind = "landing", height = 9 },
-	{ kind = "moving", height = 7, amp = 3, phase = 0 },
-	{ kind = "moving", height = 7, amp = 3, phase = math.pi },
-	{ kind = "moving", height = 7, amp = 4, phase = 0 },
-	{ kind = "moving", height = 7, amp = 4, phase = math.pi },
-	{ kind = "landing", height = 7 },
-	{ kind = "stairs", height = 7, to = 1 },
-	{ kind = "beams", height = 1 },
-	{ kind = "stumps", height = 1 },
-	{ kind = "landing", height = 1 },
+	{ kind = "pillar", height = 2 },
+	{ kind = "pillar", height = 4 },
+	{ kind = "stairs", height = 4, to = 11 },
+	{ kind = "landing", height = 11 },
+	{ kind = "moving", height = 11, amp = 3, phase = 0 },
+	{ kind = "moving", height = 11, amp = 4, phase = math.pi },
+	{ kind = "moving", height = 11, amp = 4, phase = 0 },
+	{ kind = "landing", height = 12 },
+	-- level 2: the second stair, the broken lintels and stumps, then the maze
+	{ kind = "stairs", height = 12, to = 19 },
+	{ kind = "beams", height = 19 },
+	{ kind = "stumps", height = 19 },
+	{ kind = "landing", height = 19 },
 	-- the maze: three stations wide. Only one pillar in each row holds; the others collapse under you.
-	{ kind = "gridside", height = 2 },
-	{ kind = "grid", height = 2 },
-	{ kind = "gridside", height = 2 },
-	{ kind = "landing", height = 2 },
-	{ kind = "moving", height = 5, amp = 6, phase = 0 },
-	{ kind = "moving", height = 5, amp = 6, phase = math.pi },
-	{ kind = "moving", height = 5, amp = 6, phase = 0 },
-	{ kind = "landing", height = 5 },
+	{ kind = "gridside", height = 20 },
+	{ kind = "grid", height = 20 },
+	{ kind = "gridside", height = 20 },
+	{ kind = "landing", height = 20 },
+	-- level 3: the third stair ends in the air: jump down onto the pistons
+	{ kind = "stairs", height = 20, to = 27 },
+	{ kind = "moving", height = 24, amp = 6, phase = 0 },
+	{ kind = "moving", height = 24, amp = 6, phase = math.pi },
+	{ kind = "moving", height = 24, amp = 6, phase = 0 },
+	{ kind = "landing", height = 24 },
 }
 local LAST = #STATIONS -- the grand stair leaves from here
-local STAIR_INDEX, TEMPLE_INDEX = LAST + 1, LAST + 2
+local STAIR_INDEX, TERRACE_INDEX, TEMPLE_INDEX = LAST + 1, LAST + 2, LAST + 3
 
 local function polar(deg: number, r: number, y: number): Vector3
 	local a = math.rad(deg)
@@ -376,23 +382,46 @@ function Race.Run(ctx: any): { Player }
 		end
 	end
 
-	-- the grand stair from the last landing in to the temple
+	-- the tower has two levels. The grand stair climbs from the last landing to a round terrace; a second
+	-- stair winds round the tower from the terrace up to the temple.
 	local lastDeg = START_DEG + LAST * STEP_DEG
-	local stairFrom = polar(lastDeg, RING_R - 9.15, floorY + STATIONS[LAST].height)
-	local stairTo = polar(lastDeg, TEMPLE_R + 0.15, floorY + TEMPLE_UP)
-	flight(stairFrom, stairTo, 18, 24)
-
-	-- the temple: a round podium on a great drum, a ring of columns, a gilded roof and the golden pad
 	local centre = Vector3.new(0, 0, 0)
+	local terraceTop = floorY + TERRACE_UP
 	local templeTop = floorY + TEMPLE_UP
-	drum("TempleCore", centre, TEMPLE_R - 5, PIT_BOTTOM, templeTop - 2.4, STONE, Enum.Material.Limestone)
+	local stairFrom = polar(lastDeg, RING_R - 9.15, floorY + STATIONS[LAST].height)
+	local stairTo = polar(lastDeg, TERRACE_R + 0.15, terraceTop)
+	flight(stairFrom, stairTo, 18, 16)
+	drum("TowerBase", centre, TERRACE_R - 4, PIT_BOTTOM, terraceTop - 2.4, STONE, Enum.Material.Limestone)
+	drum("TerraceTrim", centre, TERRACE_R + 0.8, terraceTop - 2.4, terraceTop - 1.4, GOLD, Enum.Material.Metal)
+	drum("Terrace", centre, TERRACE_R, terraceTop - 1.4, terraceTop, MARBLE, Enum.Material.Marble)
+	drum("TowerDrum", centre, TEMPLE_R + 0.4, terraceTop, templeTop - 2.4, STONE, Enum.Material.Limestone)
+	for _, dd in ipairs({ -16, 16 }) do
+		brazier(polar(lastDeg + dd, TERRACE_R - 3, terraceTop))
+	end
+	local SPIRAL_STEPS = 20
+	local spiralIn, spiralOut = TEMPLE_R + 0.6, TERRACE_R - 2.5
+	local spiralEnd = lastDeg + SPIRAL_FROM + SPIRAL_SWEEP
+	for n = 1, SPIRAL_STEPS do
+		local deg = lastDeg + SPIRAL_FROM + (n - 0.5) / SPIRAL_STEPS * SPIRAL_SWEEP
+		local top = terraceTop + (templeTop - terraceTop) * n / SPIRAL_STEPS
+		local tread = math.rad(SPIRAL_SWEEP / SPIRAL_STEPS) * spiralOut + 0.3
+		part(
+			"SpiralStep",
+			Vector3.new(spiralOut - spiralIn, top - terraceTop, tread),
+			frame(deg, (spiralIn + spiralOut) / 2, (top + terraceTop) / 2),
+			MARBLE,
+			Enum.Material.Marble
+		)
+	end
+
+	-- the temple: a round podium on the tower, a ring of columns, a gilded roof and the golden pad
 	drum("TempleTrim", centre, TEMPLE_R + 0.8, templeTop - 2.4, templeTop - 1.4, GOLD, Enum.Material.Metal)
 	drum("TempleFloor", centre, TEMPLE_R, templeTop - 1.4, templeTop, MARBLE, Enum.Material.Marble)
-	local openDeg = lastDeg -- no columns where the stair arrives
+	local openDeg = spiralEnd -- no columns where the stair arrives
 	for i = 0, 11 do
 		local deg = i * 30 + 15
 		local away = math.abs((deg - openDeg + 180) % 360 - 180)
-		if away > 20 then
+		if away > 12 then
 			local at = polar(deg, TEMPLE_R - 3, 0)
 			drum("ColumnBase", at, 1.9, templeTop, templeTop + 0.8, MARBLE, Enum.Material.Marble)
 			drum("Column", at, 1.4, templeTop + 0.8, templeTop + 15, MARBLE, Enum.Material.Marble)
@@ -543,6 +572,7 @@ function Race.Run(ctx: any): { Player }
 			table.insert(CHECKPOINTS, k)
 		end
 	end
+	table.insert(CHECKPOINTS, TERRACE_INDEX)
 	local best: { [Player]: number } = {}
 	local function checkpointOf(player: Player): number
 		local reached = best[player] or 0
@@ -559,13 +589,16 @@ function Race.Run(ctx: any): { Player }
 		local spot: Vector3
 		if cp == 0 then
 			spot = polar(START_DEG + math.random(-70, 70) / 10, PIT_R + 15 + math.random(0, 16), floorY + 4)
+		elseif cp == TERRACE_INDEX then
+			spot = polar(START_DEG + LAST * STEP_DEG + math.random(-80, 80) / 10, TERRACE_R - 5, floorY + TERRACE_UP + 4)
 		else
 			local deg = START_DEG + cp * STEP_DEG
 			spot = polar(deg + math.random(-30, 30) / 10, RING_R + math.random(-5, 5), floorY + STATIONS[cp].height + 4)
 		end
 		ctx.Teleport(player, CFrame.lookAt(spot, Vector3.new(0, spot.Y, 0)))
 	end
-	-- how far along the course a position is: 0 = start, 1..19 = station, then the grand stair and the temple
+	-- how far along the course a position is: 0 = start, 1..LAST = station, then the grand stair, the terrace
+	-- and the temple
 	local function progressAt(pos: Vector3): number?
 		local r = math.sqrt(pos.X * pos.X + pos.Z * pos.Z)
 		if pos.Y < floorY - 9 then
@@ -573,6 +606,9 @@ function Race.Run(ctx: any): { Player }
 		end
 		if r < TEMPLE_R + 1 and pos.Y > floorY + TEMPLE_UP - 2 then
 			return TEMPLE_INDEX
+		end
+		if r < TERRACE_R + 1 and pos.Y > floorY + TERRACE_UP - 2 then
+			return TERRACE_INDEX
 		end
 		local rel = (math.deg(math.atan2(pos.Z, pos.X)) - START_DEG) % 360
 		if r < RING_R - 16 then
@@ -650,7 +686,7 @@ function Race.Run(ctx: any): { Player }
 					if (fell or onSand) and now - (lastSent[player] or 0) > 1 then
 						lastSent[player] = now
 						sendBack(player)
-					elseif r < PAD_R and pos.Y > floorY + TEMPLE_UP - 1 and (best[player] or 0) >= STAIR_INDEX then
+					elseif r < PAD_R and pos.Y > floorY + TEMPLE_UP - 1 and (best[player] or 0) >= TERRACE_INDEX then
 						winner = player
 					end
 				end
