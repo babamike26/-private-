@@ -47,6 +47,7 @@ only the part you need: [overview](docs/guide/overview.md), [world and arena](do
 1. `stylua src`
 2. `selene src` (fix new warnings you introduced)
 3. `rojo build default.project.json -o builds/check.rbxl`
+4. `lune run tools/lune/run-tests.luau` (Luau tests without Studio; add a `tests/**/*.spec.luau` for new pure logic)
 
 Then say what to test in Studio (Play, Play Here, or a multi-client test if networking changed).
 
