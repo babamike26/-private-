@@ -381,6 +381,194 @@ local function makeStatue(char: Model, parent: Instance)
 	copy.Parent = parent
 end
 
+local PETRIFY_TIME = 4
+
+-- a copy of the caught player throws its arms up, then turns to stone from the feet up and stays as a statue
+local function petrify(char: Model, parent: Instance): CFrame?
+	local was = char.Archivable
+	char.Archivable = true
+	local ok, copy = pcall(function()
+		return char:Clone()
+	end)
+	char.Archivable = was
+	if not ok or not copy then
+		return nil
+	end
+	for _, d in ipairs(copy:GetDescendants()) do
+		if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("ParticleEmitter") or d:IsA("ForceField") then
+			d:Destroy()
+		end
+	end
+	local hum = copy:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	end
+	local parts: { BasePart } = {}
+	for _, d in ipairs(copy:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = d.Name ~= "HumanoidRootPart"
+			d.CanQuery = true
+			d.AssemblyLinearVelocity = Vector3.zero
+			if d.Name == "HumanoidRootPart" then
+				d.Transparency = 1
+			else
+				table.insert(parts, d)
+			end
+		end
+	end
+	local root = copy:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local torso = (copy:FindFirstChild("UpperTorso") or copy:FindFirstChild("Torso")) :: BasePart?
+	local head = copy:FindFirstChild("Head") :: BasePart?
+	if not root or not torso then
+		copy:Destroy()
+		return nil
+	end
+	copy.Name = "Statue"
+	copy.Parent = parent
+
+	-- the pieces that swing: each arm about its shoulder, the head (and what it wears) about the neck
+	type Swing = { parts: { BasePart }, base: { CFrame }, pivot: Vector3, side: number, isHead: boolean }
+	local swings: { Swing } = {}
+	local function rides(handle: BasePart, on: BasePart): boolean
+		for _, w in ipairs(handle:GetChildren()) do
+			if (w:IsA("Weld") or w:IsA("WeldConstraint") or w:IsA("Motor6D")) and ((w :: any).Part0 == on or (w :: any).Part1 == on) then
+				return true
+			end
+		end
+		return false
+	end
+	local function addSwing(names: { string }, jointName: string, side: number, isHead: boolean)
+		local list: { BasePart } = {}
+		for _, n in ipairs(names) do
+			local p = copy:FindFirstChild(n)
+			if p and p:IsA("BasePart") then
+				table.insert(list, p)
+			end
+		end
+		if #list == 0 then
+			return
+		end
+		local first = list[1]
+		local joint = first:FindFirstChild(jointName) or (torso :: BasePart):FindFirstChild(jointName)
+		local pivot = first.Position + (torso :: BasePart).CFrame.UpVector * (first.Size.Y / 2 - 0.2)
+		if isHead then
+			pivot = first.Position - (torso :: BasePart).CFrame.UpVector * (first.Size.Y / 2)
+		elseif joint and joint:IsA("Motor6D") and joint.Part0 then
+			pivot = (joint.Part0.CFrame * joint.C0).Position
+		end
+		for _, acc in ipairs(copy:GetChildren()) do
+			local handle = acc:IsA("Accessory") and acc:FindFirstChild("Handle")
+			if handle and handle:IsA("BasePart") then
+				for _, p in ipairs(table.clone(list)) do
+					if rides(handle, p) then
+						table.insert(list, handle)
+						break
+					end
+				end
+			end
+		end
+		local base: { CFrame } = {}
+		for i, p in ipairs(list) do
+			base[i] = p.CFrame
+		end
+		table.insert(swings, { parts = list, base = base, pivot = pivot, side = side, isHead = isHead })
+	end
+	addSwing({ "RightUpperArm", "RightLowerArm", "RightHand" }, "RightShoulder", 1, false)
+	addSwing({ "LeftUpperArm", "LeftLowerArm", "LeftHand" }, "LeftShoulder", -1, false)
+	addSwing({ "Right Arm" }, "Right Shoulder", 1, false)
+	addSwing({ "Left Arm" }, "Left Shoulder", -1, false)
+	if head then
+		addSwing({ "Head" }, "Neck", 0, true)
+	end
+	local rightAxis = torso.CFrame.RightVector
+	local lookAxis = torso.CFrame.LookVector
+	local function pose(k: number)
+		for _, sw in ipairs(swings) do
+			local turn = if sw.isHead
+				then CFrame.fromAxisAngle(rightAxis, math.rad(16) * k)
+				else CFrame.fromAxisAngle(lookAxis, sw.side * math.rad(20) * k) * CFrame.fromAxisAngle(rightAxis, math.rad(155) * k)
+			local move = CFrame.new(sw.pivot) * turn * CFrame.new(-sw.pivot)
+			for i, p in ipairs(sw.parts) do
+				p.CFrame = move * sw.base[i]
+			end
+		end
+	end
+
+	local where = root.CFrame
+	task.spawn(function()
+		task.wait(1.4)
+		for i = 1, 9 do
+			if not copy.Parent then
+				return
+			end
+			local k = i / 9
+			pose(1 - (1 - k) ^ 3)
+			task.wait(0.035)
+		end
+		task.wait(0.3)
+		if not copy.Parent then
+			return
+		end
+		table.sort(parts, function(a, b)
+			return a.Position.Y < b.Position.Y
+		end)
+		local dust = Instance.new("ParticleEmitter")
+		dust.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		dust.Color = ColorSequence.new(STONE)
+		dust.Size = NumberSequence.new(1.5, 4)
+		dust.Transparency = NumberSequence.new(0.4, 1)
+		dust.Lifetime = NumberRange.new(0.6, 1.2)
+		dust.Speed = NumberRange.new(2, 6)
+		dust.SpreadAngle = Vector2.new(180, 180)
+		dust.Rate = 0
+		dust.Parent = root
+		local n = #parts
+		for i, p in ipairs(parts) do
+			if not copy.Parent then
+				return
+			end
+			if i == math.ceil(n * 0.3) then
+				for _, c in ipairs(copy:GetChildren()) do
+					if c:IsA("Pants") then
+						c:Destroy()
+					end
+				end
+			elseif i == math.ceil(n * 0.6) then
+				for _, c in ipairs(copy:GetChildren()) do
+					if c:IsA("Shirt") or c:IsA("ShirtGraphic") then
+						c:Destroy()
+					end
+				end
+			end
+			p.Color = STONE
+			p.Material = Enum.Material.Slate
+			if p:IsA("MeshPart") then
+				p.TextureID = ""
+			end
+			for _, d in ipairs(p:GetDescendants()) do
+				if d:IsA("SpecialMesh") then
+					d.TextureId = ""
+				elseif d:IsA("Decal") or d:IsA("SurfaceAppearance") then
+					d:Destroy()
+				end
+			end
+			if i % 3 == 0 then
+				dust:Emit(6)
+			end
+			task.wait(1.3 / n)
+		end
+		for _, d in ipairs(copy:GetDescendants()) do
+			if d:IsA("Humanoid") or d:IsA("Clothing") or d:IsA("ShirtGraphic") or d:IsA("BodyColors") then
+				d:Destroy()
+			end
+		end
+		dust:Emit(20)
+	end)
+	return where
+end
+
 function MedusaGaze.Run(ctx: any): { Player }
 	local floorY: number = ctx.FloorY or 1.4
 	local arenas = workspace:FindFirstChild("Arenas") or workspace
@@ -391,6 +579,13 @@ function MedusaGaze.Run(ctx: any): { Player }
 	local folder = Instance.new("Folder")
 	folder.Name = "MedusaGaze"
 	folder.Parent = arenas
+	local oldRemote = ReplicatedStorage:FindFirstChild("MedusaGaze")
+	if oldRemote then
+		oldRemote:Destroy()
+	end
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = "MedusaGaze"
+	remote.Parent = ReplicatedStorage
 	local cover = Instance.new("Folder") -- things that block her view: columns and statues
 	cover.Name = "Cover"
 	cover.Parent = folder
@@ -730,7 +925,12 @@ function MedusaGaze.Run(ctx: any): { Player }
 			for _, player in ipairs(caught) do
 				local char = player.Character
 				if char then
-					makeStatue(char, cover)
+					local where = petrify(char, cover)
+					if where and typeof(player) == "Instance" and player:IsA("Player") then
+						remote:FireClient(player, "Petrify", where, PETRIFY_TIME)
+					elseif not where then
+						makeStatue(char, cover)
+					end
 				end
 				ctx.SetStatus(player.Name .. " was turned to stone!")
 				ctx.Eliminate(player)
@@ -840,6 +1040,7 @@ function MedusaGaze.Run(ctx: any): { Player }
 				k.inst.CFrame = k.cf
 			end
 		end
+		remote:Destroy()
 		folder:Destroy()
 	end)
 	return winners
