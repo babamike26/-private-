@@ -311,9 +311,9 @@ function ChariotRace.Run(ctx: any): { Player }
 			round.start()
 		end
 
-		-- countdown on the grid, then the gate drops
+		-- countdown on the grid
 		for i = 3, 1, -1 do
-			ctx.SetStatus("Chariot Race | " .. LAPS .. " laps | The gates open in " .. i .. "...")
+			ctx.SetStatus("Chariot Race | " .. LAPS .. " laps | Starts in " .. i .. "...")
 			task.wait(1)
 		end
 		racing = true
