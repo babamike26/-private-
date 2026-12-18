@@ -1,6 +1,6 @@
 --!strict
 -- ChariotRace (ModuleScript in ServerStorage > MiniGames)
--- A chariot race round the spina, like the Circus Maximus. Every player drives a two-horse chariot
+-- A chariot race round the open, water-filled pit in the middle of the arena. Every player drives a two-horse chariot
 -- (W/S throttle, A/D steer, Space / ButtonX / the on-screen button cracks the whip). LAPS laps,
 -- counter-clockwise from the start line in front of the Emperor's Box. Hit a wall or get rammed in the
 -- side too hard and your chariot is wrecked for a few seconds (naufragium). BotKit bots fill the field
@@ -32,7 +32,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 
 local Chariot = require(script.Chariot)
 local Drivers = require(script.Drivers)
@@ -41,14 +40,14 @@ local Track = require(script.Track)
 local ChariotRace = {}
 ChariotRace.Name = "Chariot Race"
 ChariotRace.Description =
-	"Race your chariot 3 laps round the spina! W/S to drive, A/D to steer, Space to crack the whip."
+	"Race your chariot 3 laps round the pool! W/S to drive, A/D to steer, Space to crack the whip."
 
 local LAPS = 3
 local MIN_FIELD = 6 -- bots fill the grid up to this many chariots
 local MAX_BOTS = 8
 local TIME_LIMIT = 150 -- seconds of racing
 local FINISH_GRACE = 15 -- seconds the others get to finish after the first player crosses the line
-local GRID_LANES = { -15, -5, 5, 15 }
+local GRID_LANES = { -45, -35, -25, -15, -5, 5, 15, 25, 35, 45 }
 local GRID_FRONT = -20 -- s of the front row's pivot (the gate is at -8)
 local GRID_ROW = 24 -- studs between rows
 local RESEAT_EVERY = 0.5
@@ -116,7 +115,9 @@ function ChariotRace.Run(ctx: any): { Player }
 	chariotFolder.Name = "Chariots"
 	chariotFolder.Parent = arena
 
-	local restoreProps = Track.hideProps()
+	local stands = Track.stands()
+	local rollFinish: ((to: number, seconds: number) -> ())? = nil
+	local pit = Track.pit(arena, floorY)
 	local remote = getRemote()
 	local whipGate = Remotes.gate("ChariotRaceWhip")
 	local chariots: { Chariot.Chariot } = {}
@@ -132,7 +133,12 @@ function ChariotRace.Run(ctx: any): { Player }
 	end
 
 	local ok, err = pcall(function()
-		local built = Track.build(arena, floorY, LAPS)
+		local built = Track.build(arena, floorY)
+		pit.attach(built.island)
+		task.spawn(pit.open, 4)
+		task.spawn(stands.open, 4)
+		rollFinish = built.finish
+		task.delay(2.5, built.finish, 1, 3)
 
 		-- grid: players in random order, then bots
 		local players = table.clone(ctx.Players) :: { Player }
@@ -236,6 +242,8 @@ function ChariotRace.Run(ctx: any): { Player }
 
 		-- the simulation: every chariot, every frame
 		local leaderLaps = 0
+		local boardName: string? = nil
+		local boardSet = false
 		local finishOrder: { Chariot.Chariot } = {}
 		local firstFinish: number? = nil
 		local function ranked(): { Chariot.Chariot }
@@ -280,19 +288,21 @@ function ChariotRace.Run(ctx: any): { Player }
 						end
 					end
 				end
-				-- lap counter on the spina follows the leader
+				-- the lap boards (fountain and finish banner) follow the leader
 				local laps = 0
+				local front: Chariot.Chariot? = nil
 				for _, c in ipairs(chariots) do
 					laps = math.max(laps, math.clamp(math.floor(c.dist / Track.LENGTH), 0, LAPS))
-				end
-				while leaderLaps < laps do
-					leaderLaps += 1
-					local egg = built.eggs[leaderLaps]
-					if egg then
-						egg.Color = Color3.fromRGB(70, 60, 50)
-						TweenService:Create(egg, TweenInfo.new(0.6), { CFrame = egg.CFrame - Vector3.new(0, 2.5, 0) })
-							:Play()
+					if not front or c.dist > front.dist then
+						front = c
 					end
+				end
+				local name = if front then front.name else nil
+				if racing and (laps ~= leaderLaps or name ~= boardName or not boardSet) then
+					leaderLaps = laps
+					boardName = name
+					boardSet = true
+					built.setLap(laps + 1, LAPS, name)
 				end
 			end)
 		)
@@ -301,14 +311,10 @@ function ChariotRace.Run(ctx: any): { Player }
 			round.start()
 		end
 
-		-- countdown on the grid, then the gate drops
+		-- countdown on the grid
 		for i = 3, 1, -1 do
-			ctx.SetStatus("Chariot Race | " .. LAPS .. " laps | The gates open in " .. i .. "...")
+			ctx.SetStatus("Chariot Race | " .. LAPS .. " laps | Starts in " .. i .. "...")
 			task.wait(1)
-		end
-		for _, g in ipairs(built.gates) do
-			TweenService:Create(g, TweenInfo.new(0.5), { CFrame = g.CFrame - Vector3.new(0, 6, 0), Transparency = 1 })
-				:Play()
 		end
 		racing = true
 		ctx.SetStatus("GO!")
@@ -441,8 +447,20 @@ function ChariotRace.Run(ctx: any): { Player }
 	for _, c in ipairs(chariots) do
 		Chariot.destroy(c)
 	end
+	-- the fountain sinks and the pit closes while the wall under the seats rises again
+	local wallsBack = false
+	task.spawn(function()
+		if ok and rollFinish then
+			pcall(rollFinish, 0, 2) -- the finish line rolls back under the stands before the wall comes up
+		end
+		pcall(stands.restore, if ok then 4 else 0)
+		wallsBack = true
+	end)
+	pit.close(if ok then 2 else 0)
+	while not wallsBack do
+		task.wait()
+	end
 	arena:Destroy()
-	restoreProps()
 	return if ok then winners else {}
 end
 
