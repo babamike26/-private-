@@ -2,8 +2,8 @@
 -- RaceToTheEnd (ModuleScript in ServerStorage > MiniGames)
 -- An obby round the open lava pit. The pit doors slide apart (like Lava Rising) and a ring of Roman pillars
 -- rises out of the lava. Run the ring counter-clockwise from the pier in front of the Emperor's Box: plain
--- pillars, a stair up, pillars that pump up and down, a stair down, broken lintels and column stumps, big
--- pistons, then the grand stair to the round temple in the middle of the pit. First to the golden pad wins;
+-- pillars, a stair up, pillars that pump up and down, a stair down, broken lintels and column stumps, the
+-- maze (a block of pillars where only a random path holds and the rest collapse), big pistons, then the grand stair to the round temple in the middle of the pit. First to the golden pad wins;
 -- at the time limit the player furthest along wins.
 -- Falling off, or stepping on the arena sand outside the start, sends you back to your last landing
 -- (the wide platforms with braziers are checkpoints).
@@ -28,8 +28,13 @@ local CAP = 16 -- pillar top, studs across
 local PERIOD = 5 -- seconds for a moving pillar to go up and down once
 local RISE = 78 -- the course waits this far down in the pit and rises once the doors are open
 local TEMPLE_R = 24
-local TEMPLE_UP = 16 -- temple floor above the sand
+local TEMPLE_UP = 24 -- temple floor above the sand
 local PAD_R = 7
+local GRID_ROWS = 5
+local GRID_ROW_DEG = 8.24 -- 11.5 studs between rows
+local GRID_COL = 10.5 -- studs between the three columns
+local GRID_CAP = 8.5
+local COLLAPSE_DROP = 70
 
 local MARBLE = Color3.fromRGB(236, 231, 221)
 local STONE = Color3.fromRGB(205, 195, 175)
@@ -39,7 +44,13 @@ local BRONZE = Color3.fromRGB(150, 105, 50)
 local UP = CFrame.Angles(0, 0, math.rad(90)) -- stands a cylinder upright
 
 -- station k (1..19) sits at START_DEG + k * STEP_DEG. height = top above the sand.
-type Station = { kind: "pillar" | "stairs" | "landing" | "moving" | "beams" | "stumps", height: number, to: number?, amp: number?, phase: number? }
+type Station = {
+	kind: "pillar" | "stairs" | "landing" | "moving" | "beams" | "stumps" | "grid" | "gridside",
+	height: number,
+	to: number?,
+	amp: number?,
+	phase: number?,
+}
 local STATIONS: { Station } = {
 	{ kind = "pillar", height = 0 },
 	{ kind = "pillar", height = 1.5 },
@@ -55,11 +66,15 @@ local STATIONS: { Station } = {
 	{ kind = "beams", height = 1 },
 	{ kind = "stumps", height = 1 },
 	{ kind = "landing", height = 1 },
-	{ kind = "moving", height = 4, amp = 6, phase = 0 },
-	{ kind = "moving", height = 4, amp = 6, phase = math.pi },
-	{ kind = "moving", height = 4, amp = 6, phase = 0 },
-	{ kind = "moving", height = 4, amp = 6, phase = math.pi },
-	{ kind = "landing", height = 4 },
+	-- the maze: three stations wide. Only one pillar in each row holds; the others collapse under you.
+	{ kind = "gridside", height = 2 },
+	{ kind = "grid", height = 2 },
+	{ kind = "gridside", height = 2 },
+	{ kind = "landing", height = 2 },
+	{ kind = "moving", height = 5, amp = 6, phase = 0 },
+	{ kind = "moving", height = 5, amp = 6, phase = math.pi },
+	{ kind = "moving", height = 5, amp = 6, phase = 0 },
+	{ kind = "landing", height = 5 },
 }
 local LAST = #STATIONS -- the grand stair leaves from here
 local STAIR_INDEX, TEMPLE_INDEX = LAST + 1, LAST + 2
@@ -187,6 +202,43 @@ function Race.Run(ctx: any): { Player }
 			Enum.PartType.Cylinder
 		)
 	end
+	-- a trap pillar of the maze drops into the lava the moment someone lands on it, and stays down
+	type Trap = { parts: { BasePart }, fallen: boolean }
+	local racing = false
+	local function collapse(trap: Trap)
+		if trap.fallen then
+			return
+		end
+		trap.fallen = true
+		local from: { CFrame } = {}
+		local to: { CFrame } = {}
+		for i, p in ipairs(trap.parts) do
+			p.CanCollide = false
+			from[i] = p.CFrame
+			to[i] = p.CFrame + Vector3.new(0, -COLLAPSE_DROP, 0)
+			local index = table.find(allParts, p)
+			if index then
+				allBase[index] = to[i] -- so the end-of-round sink does not bring it back up
+			end
+		end
+		task.spawn(function()
+			local steps = 24
+			for n = 1, steps do
+				if not course.Parent then
+					return
+				end
+				local t = n / steps
+				local cfs = table.create(#from) :: { CFrame }
+				for i, cf in ipairs(from) do
+					cfs[i] = cf:Lerp(to[i], t * t) * CFrame.Angles(math.rad(6 * t), 0, math.rad(4 * t))
+				end
+				workspace:BulkMoveTo(trap.parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+				task.wait(1 / 30)
+			end
+			workspace:BulkMoveTo(trap.parts, to, Enum.BulkMoveMode.FireCFrameChanged)
+		end)
+	end
+
 	-- a Roman pillar standing in the lava: shaft, a round cushion, and a square top to stand on
 	local function pillar(deg: number, r: number, top: number, cap: number, trim: Color3?)
 		local at = polar(deg, r, 0)
@@ -287,6 +339,32 @@ function Race.Run(ctx: any): { Player }
 					drum("Shaft", polar(deg + dd, RING_R + dr, 0), 2, PIT_BOTTOM, top - 1.6, MARBLE, Enum.Material.Marble)
 				end
 			end
+		elseif st.kind == "grid" then
+			-- five rows of three pillars. One pillar per row holds; the safe one moves at most one column
+			-- from row to row, and the path is drawn afresh every round.
+			local safe = math.random(1, 3)
+			for row = 1, GRID_ROWS do
+				for col = 1, 3 do
+					local parts: { BasePart } = {}
+					collect = parts
+					pillar(deg + (row - (GRID_ROWS + 1) / 2) * GRID_ROW_DEG, RING_R + (col - 2) * GRID_COL, top, GRID_CAP)
+					collect = nil
+					if col ~= safe then
+						local trap: Trap = { parts = parts, fallen = false }
+						for _, p in ipairs(parts) do
+							if p.Name == "Top" then
+								p.Touched:Connect(function(hit)
+									local model = hit.Parent
+									if racing and model and model:FindFirstChildOfClass("Humanoid") then
+										collapse(trap)
+									end
+								end)
+							end
+						end
+					end
+				end
+				safe = math.clamp(safe + math.random(-1, 1), 1, 3)
+			end
 		elseif st.kind == "stumps" then
 			-- column stumps in two rows, zigzag
 			for i, dd in ipairs({ -4.7, 0, 4.7 }) do
@@ -302,7 +380,7 @@ function Race.Run(ctx: any): { Player }
 	local lastDeg = START_DEG + LAST * STEP_DEG
 	local stairFrom = polar(lastDeg, RING_R - 9.15, floorY + STATIONS[LAST].height)
 	local stairTo = polar(lastDeg, TEMPLE_R + 0.15, floorY + TEMPLE_UP)
-	flight(stairFrom, stairTo, 18, 16)
+	flight(stairFrom, stairTo, 18, 24)
 
 	-- the temple: a round podium on a great drum, a ring of columns, a gilded roof and the golden pad
 	local centre = Vector3.new(0, 0, 0)
@@ -497,12 +575,12 @@ function Race.Run(ctx: any): { Player }
 			return TEMPLE_INDEX
 		end
 		local rel = (math.deg(math.atan2(pos.Z, pos.X)) - START_DEG) % 360
-		if r < RING_R - 10 then
+		if r < RING_R - 16 then
 			-- on the grand stair: within its width of the line from the last landing to the temple
 			local off = math.rad((rel - LAST * STEP_DEG + 180) % 360 - 180) * r
 			return if math.abs(off) < 11 then STAIR_INDEX else nil
 		end
-		if r > RING_R + 12 then
+		if r > RING_R + 16 then
 			return nil
 		end
 		local k = math.floor(rel / STEP_DEG + 0.5)
@@ -548,6 +626,7 @@ function Race.Run(ctx: any): { Player }
 			task.wait(1)
 		end
 		barrier:Destroy()
+		racing = true
 		ctx.SetStatus("GO!")
 
 		local timeLeft = TIME_LIMIT
@@ -605,6 +684,7 @@ function Race.Run(ctx: any): { Player }
 	end
 
 	-- cleanup: the course sinks, the doors close, everything is put back
+	racing = false
 	if connection then
 		connection:Disconnect()
 	end
