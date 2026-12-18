@@ -325,19 +325,51 @@ local function buildTiledFloor(parent: Instance): Floor
 	f.Name = "TiledFloor"
 	f.Parent = parent
 	-- tiled copy of the sand: the ring that falls, then the rest
-	local innerBand =
-		tileRing(f, "InnerBandTile", INNER_INNER, INNER_OUTER, SAND_BOTTOM, SAND_TOP, sand, sandColor, Enum.Material.Sand, true)
+	local innerBand = tileRing(
+		f,
+		"InnerBandTile",
+		INNER_INNER,
+		INNER_OUTER,
+		SAND_BOTTOM,
+		SAND_TOP,
+		sand,
+		sandColor,
+		Enum.Material.Sand,
+		true
+	)
 	tileRing(f, "SandTile", INNER_OUTER, SAND_OUTER, SAND_BOTTOM, SAND_TOP, sand, sandColor, Enum.Material.Sand, true)
 	local lineColor = Color3.fromRGB(170, 140, 95)
 	for _, r in ipairs(LOOPS) do
-		local lines = tileRing(f, "LoopLine", r - 0.7, r + 0.7, SAND_TOP, SAND_TOP + 0.06, nil, lineColor, Enum.Material.Sand, false)
+		local lines = tileRing(
+			f,
+			"LoopLine",
+			r - 0.7,
+			r + 0.7,
+			SAND_TOP,
+			SAND_TOP + 0.06,
+			nil,
+			lineColor,
+			Enum.Material.Sand,
+			false
+		)
 		for _, t in ipairs(lines) do
 			t.CastShadow = false
 		end
 	end
 	local innerCracks = {}
 	for _, r in ipairs({ INNER_OUTER - 0.6, (INNER_INNER + INNER_OUTER) / 2 }) do
-		local ring = tileRing(f, "InnerCrack", r - 0.4, r + 0.4, SAND_TOP, SAND_TOP + 0.08, nil, crackColor, Enum.Material.Neon, false)
+		local ring = tileRing(
+			f,
+			"InnerCrack",
+			r - 0.4,
+			r + 0.4,
+			SAND_TOP,
+			SAND_TOP + 0.08,
+			nil,
+			crackColor,
+			Enum.Material.Neon,
+			false
+		)
 		for _, t in ipairs(ring) do
 			t.Transparency = 1
 			t.CastShadow = false
@@ -360,14 +392,47 @@ local function buildTiledFloor(parent: Instance): Floor
 	local innerLights = {}
 	local lavaColor = Color3.fromRGB(255, 90, 15)
 	local glowColor = Color3.fromRGB(255, 120, 30)
-	tileRing(f, "InnerLava", INNER_INNER - 0.3, INNER_OUTER + 0.5, -48, -40, nil, lavaColor, Enum.Material.CrackedLava, false)
-	local glow = tileRing(f, "InnerGlow", INNER_INNER - 0.3, INNER_OUTER + 0.5, -39.9, -39.7, nil, glowColor, Enum.Material.Neon, false)
+	tileRing(
+		f,
+		"InnerLava",
+		INNER_INNER - 0.3,
+		INNER_OUTER + 0.5,
+		-48,
+		-40,
+		nil,
+		lavaColor,
+		Enum.Material.CrackedLava,
+		false
+	)
+	local glow = tileRing(
+		f,
+		"InnerGlow",
+		INNER_INNER - 0.3,
+		INNER_OUTER + 0.5,
+		-39.9,
+		-39.7,
+		nil,
+		glowColor,
+		Enum.Material.Neon,
+		false
+	)
 	for _, t in ipairs(glow) do
 		t.Transparency = 0.45
 		t.CastShadow = false
 	end
 	local wallColor = Color3.fromRGB(60, 45, 40)
-	local walls = tileRing(f, "InnerWall", INNER_OUTER, INNER_OUTER + 1.5, -50, -0.45, wallRef, wallColor, Enum.Material.Basalt, true)
+	local walls = tileRing(
+		f,
+		"InnerWall",
+		INNER_OUTER,
+		INNER_OUTER + 1.5,
+		-50,
+		-0.45,
+		wallRef,
+		wallColor,
+		Enum.Material.Basalt,
+		true
+	)
 	for i, t in ipairs(walls) do
 		if i % 8 == 0 then
 			local l = Instance.new("PointLight")
@@ -638,7 +703,8 @@ local function makeTorch(parent: Instance, at: Vector3): Torch
 	local model = Instance.new("Model")
 	model.Name = "Torch"
 	local stickCf = CFrame.new(at) * CFrame.Angles(0, 0, math.pi / 2)
-	local stick = part(model, "Stick", Vector3.new(2.6, 0.35, 0.35), stickCf, WOOD, Enum.Material.Wood, Enum.PartType.Cylinder)
+	local stick =
+		part(model, "Stick", Vector3.new(2.6, 0.35, 0.35), stickCf, WOOD, Enum.Material.Wood, Enum.PartType.Cylinder)
 	stick.Massless = true
 	local headCf = CFrame.new(at + Vector3.new(0, 1.4, 0))
 	local head = part(model, "Head", Vector3.new(0.8, 0.8, 0.8), headCf, FLAME, Enum.Material.Neon, Enum.PartType.Ball)
@@ -737,7 +803,8 @@ local function boom(position: Vector3, parent: Instance)
 	explosion.DestroyJointRadiusPercent = 0
 	explosion.ExplosionType = Enum.ExplosionType.NoCraters
 	explosion.Parent = parent
-	local holder = part(parent, "BoomSound", Vector3.one, CFrame.new(position), Color3.new(), Enum.Material.SmoothPlastic)
+	local holder =
+		part(parent, "BoomSound", Vector3.one, CFrame.new(position), Color3.new(), Enum.Material.SmoothPlastic)
 	holder.Transparency = 1
 	local sound = Instance.new("Sound")
 	sound.SoundId = BOOM_SOUND
@@ -1228,7 +1295,9 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 						local speed = math.min(CHASE_SPEED_MAX, CHASE_SPEED + (t - torch.chaseStart) * CHASE_SPEEDUP)
 						local d = goal - pos
 						local newPos = if d.Magnitude <= speed * dt then goal else pos + d.Unit * speed * dt
-						torch.model:PivotTo(CFrame.new(newPos) * CFrame.Angles(0, t * 8, 0) * CFrame.Angles(0, 0, math.pi / 2))
+						torch.model:PivotTo(
+							CFrame.new(newPos) * CFrame.Angles(0, t * 8, 0) * CFrame.Angles(0, 0, math.pi / 2)
+						)
 						if (goal - newPos).Magnitude < CHASE_GRAB then
 							giveTo(torch, target, t) -- the fuse keeps running
 							continue
@@ -1294,7 +1363,9 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 					local newPos = pos + (goal - pos) * math.min(1, dt * 15)
 					local bob = math.sin(t * 5) * 0.25
 					torch.model:PivotTo(
-						CFrame.new(newPos + Vector3.new(0, bob, 0)) * CFrame.Angles(0, t * 2, 0) * CFrame.Angles(0, 0, math.pi / 2)
+						CFrame.new(newPos + Vector3.new(0, bob, 0))
+							* CFrame.Angles(0, t * 2, 0)
+							* CFrame.Angles(0, 0, math.pi / 2)
 					)
 				end
 

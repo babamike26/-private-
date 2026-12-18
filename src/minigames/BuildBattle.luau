@@ -191,7 +191,8 @@ local function buildNet(parent: Instance): Model
 	model.Name = "Net"
 	local midY = SAND_TOP + NET_H / 2
 	-- the invisible wall that actually stops players (and spears) during the build
-	local root = part(model, "NetWall", Vector3.new(2, NET_H, NET_HALF * 2), CFrame.new(0, midY, 0), ROPE, Enum.Material.Fabric)
+	local root =
+		part(model, "NetWall", Vector3.new(2, NET_H, NET_HALF * 2), CFrame.new(0, midY, 0), ROPE, Enum.Material.Fabric)
 	root.Transparency = 1
 	root.CanCollide = true
 	root.CanQuery = true
@@ -202,7 +203,14 @@ local function buildNet(parent: Instance): Model
 	for y = SAND_TOP + 4, SAND_TOP + NET_H, 8 do
 		part(model, "Rope", Vector3.new(0.35, 0.35, NET_HALF * 2), CFrame.new(0, y, 0), ROPE, Enum.Material.Fabric)
 	end
-	part(model, "TopRope", Vector3.new(0.8, 0.8, NET_HALF * 2), CFrame.new(0, SAND_TOP + NET_H, 0), ROPE, Enum.Material.Fabric)
+	part(
+		model,
+		"TopRope",
+		Vector3.new(0.8, 0.8, NET_HALF * 2),
+		CFrame.new(0, SAND_TOP + NET_H, 0),
+		ROPE,
+		Enum.Material.Fabric
+	)
 	-- weld to the wall so moving the wall moves the whole net as one part on clients
 	for _, d in ipairs(model:GetChildren()) do
 		if d:IsA("BasePart") and d ~= root then
@@ -438,14 +446,28 @@ function BuildBattle.Run(ctx: any): { Player }
 			return
 		end
 		local team = teamOf[player]
-		local b = part(blockFolder, kind .. "Block", size, CFrame.new(center), if kind == "Large" then STONE_LARGE else STONE_SMALL, Enum.Material.Slate)
+		local b = part(
+			blockFolder,
+			kind .. "Block",
+			size,
+			CFrame.new(center),
+			if kind == "Large" then STONE_LARGE else STONE_SMALL,
+			Enum.Material.Slate
+		)
 		b.CanCollide = true
 		b.CanQuery = true
 		b:SetAttribute("BBTeam", team.name)
 		b:SetAttribute("BBKind", kind)
 		b:SetAttribute("BBHp", if kind == "Large" then LARGE_HP else SMALL_HP)
 		-- a thin team-coloured stripe on top so you can tell whose wall it is
-		local stripe = part(b, "Stripe", Vector3.new(size.X - 0.4, 0.1, size.Z - 0.4), CFrame.new(center + Vector3.new(0, size.Y / 2 + 0.05, 0)), team.color, Enum.Material.SmoothPlastic)
+		local stripe = part(
+			b,
+			"Stripe",
+			Vector3.new(size.X - 0.4, 0.1, size.Z - 0.4),
+			CFrame.new(center + Vector3.new(0, size.Y / 2 + 0.05, 0)),
+			team.color,
+			Enum.Material.SmoothPlastic
+		)
 		stripe.Transparency = 0.5
 		count[kind] += 1
 		-- update the tool's name with what's left
@@ -538,8 +560,22 @@ function BuildBattle.Run(ctx: any): { Player }
 		-- aim a little high so the spear drops onto the target
 		local flightTime = dist / THROW_SPEED
 		local vel = to.Unit * THROW_SPEED + Vector3.new(0, 0.5 * THROW_GRAVITY * flightTime, 0)
-		local s = part(spearFolder, "ThrownSpear", Vector3.new(0.35, 0.35, 6), CFrame.lookAt(from, from + vel), WOOD, Enum.Material.Wood)
-		local tip = part(s, "Tip", Vector3.new(0.4, 0.4, 0.9), CFrame.lookAt(from, from + vel) * CFrame.new(0, 0, -3.3), BRONZE, Enum.Material.Metal)
+		local s = part(
+			spearFolder,
+			"ThrownSpear",
+			Vector3.new(0.35, 0.35, 6),
+			CFrame.lookAt(from, from + vel),
+			WOOD,
+			Enum.Material.Wood
+		)
+		local tip = part(
+			s,
+			"Tip",
+			Vector3.new(0.4, 0.4, 0.9),
+			CFrame.lookAt(from, from + vel) * CFrame.new(0, 0, -3.3),
+			BRONZE,
+			Enum.Material.Metal
+		)
 		local w = Instance.new("WeldConstraint")
 		w.Part0 = s
 		w.Part1 = tip
@@ -648,7 +684,12 @@ function BuildBattle.Run(ctx: any): { Player }
 		setPhase("Build")
 		local t0 = os.clock()
 		while os.clock() - t0 < BUILD_TIME and ctx.ShouldContinue() do
-			ctx.SetStatus(string.format("BUILD! Place stone blocks on your side (R turns them) | Net drops in %ds", math.ceil(BUILD_TIME - (os.clock() - t0))))
+			ctx.SetStatus(
+				string.format(
+					"BUILD! Place stone blocks on your side (R turns them) | Net drops in %ds",
+					math.ceil(BUILD_TIME - (os.clock() - t0))
+				)
+			)
 			task.wait(0.25)
 		end
 		-- 2. the net drops; block tools are put away
@@ -657,7 +698,10 @@ function BuildBattle.Run(ctx: any): { Player }
 			for _, holder in ipairs({ player:FindFirstChildOfClass("Backpack"), player.Character }) do
 				if holder then
 					for _, t in ipairs(holder:GetChildren()) do
-						if t:IsA("Tool") and (t:GetAttribute(TOOL_ATTR) == "Large" or t:GetAttribute(TOOL_ATTR) == "Small") then
+						if
+							t:IsA("Tool")
+							and (t:GetAttribute(TOOL_ATTR) == "Large" or t:GetAttribute(TOOL_ATTR) == "Small")
+						then
 							t:Destroy()
 						end
 					end
@@ -699,7 +743,14 @@ function BuildBattle.Run(ctx: any): { Player }
 			if (startRed > 0 and red == 0) or (startBlue > 0 and blue == 0) or t > FIGHT_TIME then
 				break
 			end
-			ctx.SetStatus(string.format("FIGHT! Click to stab, E to throw | Red %d - Blue %d | %ds", red, blue, math.max(0, math.ceil(FIGHT_TIME - t))))
+			ctx.SetStatus(
+				string.format(
+					"FIGHT! Click to stab, E to throw | Red %d - Blue %d | %ds",
+					red,
+					blue,
+					math.max(0, math.ceil(FIGHT_TIME - t))
+				)
+			)
 			task.wait(0.25)
 		end
 		-- who won: the team with more players left; a tie means everyone still standing wins
