@@ -21,6 +21,7 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
@@ -548,8 +549,10 @@ function BuildBattle.Run(ctx: any): { Player }
 		table.insert(flying, { part = s, pos = from, vel = vel, by = player, born = now })
 	end
 
-	remote.OnServerEvent:Connect(function(player: Player, action: any, a: any, b: any, c: any)
-		if not teamOf[player] then
+	local gate = Remotes.gate(REMOTE_NAME)
+	remote.OnServerEvent:Connect(function(player: Player, ...: any)
+		local valid, action, a, b, c = gate:check(player, ...)
+		if not valid or not teamOf[player] then
 			return
 		end
 		if action == "Place" then

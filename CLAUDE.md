@@ -37,7 +37,8 @@ only the part you need: [overview](docs/guide/overview.md), [world and arena](do
 ## Code rules
 
 - Luau. `--!strict` at the top of new files. `game:GetService("X")`, never `game.X`.
-- The server is authoritative: validate every value from a RemoteEvent or RemoteFunction.
+- The server is authoritative. Every client-to-server remote is listed in `src/shared/Net/Remotes.luau` and its
+  handler checks each packet with `Remotes.gate(name)` first. Rules: [docs/remotes.md](docs/remotes.md).
 - Almost no comments: only for a hidden danger or a reason the code cannot show. No header blocks or banners.
 - Edit `src/`, `tests/`, `tools/`, `docs/`. Never commit `*.rbxl`, `snapshots/`, `builds/`.
 - Model meshes load by asset ID from `src/shared/ModelAssets.luau`.

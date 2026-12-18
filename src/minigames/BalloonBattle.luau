@@ -14,6 +14,7 @@
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 local RunService = game:GetService("RunService")
 
@@ -370,8 +371,10 @@ function BalloonBattle.Run(ctx: any): { Player }
 	type Ball = { part: BasePart, pos: Vector3, vel: Vector3, by: Player, born: number }
 	local balls: { Ball } = {}
 
-	remote.OnServerEvent:Connect(function(player: Player, action: any, aim: any)
-		if action ~= "Fire" or typeof(aim) ~= "Vector3" or aim.X ~= aim.X then
+	local gate = Remotes.gate(REMOTE_NAME)
+	remote.OnServerEvent:Connect(function(player: Player, ...: any)
+		local valid, _, aim = gate:check(player, ...)
+		if not valid then
 			return
 		end
 		local b = balloons[player]

@@ -15,6 +15,7 @@
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 
 local LavaRising = {}
@@ -727,8 +728,10 @@ function LavaRising.Run(ctx)
 	boltRemote.Parent = ReplicatedStorage
 	local nextBolt: { [any]: number } = {}
 	local boltBurning: { [any]: boolean } = {} -- filled in below (players already in the lava can't strike)
-	boltRemote.OnServerEvent:Connect(function(player, kind, aimPoint)
-		if kind ~= "Strike" or typeof(aimPoint) ~= "Vector3" or aimPoint ~= aimPoint then
+	local boltGate = Remotes.gate("LavaBolt")
+	boltRemote.OnServerEvent:Connect(function(player, ...)
+		local valid, _, aimPoint = boltGate:check(player, ...)
+		if not valid then
 			return
 		end
 		if not ctx.IsAlive(player) or boltBurning[player] then

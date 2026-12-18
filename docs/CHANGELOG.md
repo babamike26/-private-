@@ -12,6 +12,25 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 17, 2026 (20:45 PT) - JROSE + Claude
+
+### Remote input checks: one list of remotes, a gate on every server handler (repo change, branch jon/remote-validation)
+
+J-Rose's picks Dec 17: bad packets are dropped silently (a Studio warning at most); the list is enforced.
+
+- New src/shared/Net/Guard.luau (argument checks: finite points, unit directions, one-of, ranges, flood limiter)
+  and src/shared/Net/Remotes.luau (every RemoteEvent, its owner file, and for each client action the argument
+  checks and the flood gap).
+- Every server handler now calls `Remotes.gate(name):check(player, ...)` first: AdminServer, BalloonBattle,
+  BuildBattle, ChariotRace, HotPotatoTorch, LavaRising, NavalBattle Combat, SharkPlatform.
+- Fixed holes: BuildBattle Stab took a NaN direction and Throw a point with NaN or infinite Y/Z; BalloonBattle Fire
+  checked only X for NaN, so an infinite aim made a NaN cannonball; LavaRising Strike took an infinite aim point.
+  Game cooldowns, reach and phase checks are unchanged.
+- Rules in docs/remotes.md; CLAUDE.md and docs/pull-requests.md point to them, with an input-safety list for PR
+  grading. tests/Net/ sends bad packets to every listed remote. review-grade: new must-fix for a server handler
+  without a gate, and a note for SetNetworkOwner(player).
+- No Studio change. Nothing for players to see.
+
 ## Dec 17, 2026 (20:30 PT) - JROSE + Claude
 
 ### Shared docs move into the repo; mailbox, locks and work in progress move to GitHub Issues (repo change, branch jon/docs-to-repo)

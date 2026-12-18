@@ -16,6 +16,9 @@ MUST-FIX items (any one fails the pull request, grade F):
   6. A mini game module without Name, Description or Run (GameLoop needs all three).
   7. Test leftovers in added code: setting the ForceGame attribute, or ClaudeDebug objects.
   8. The description does not say how the change was tested.
+  9. A changed server file has more remote handlers (OnServerEvent / OnServerInvoke) than calls to
+     Remotes.gate(...), or a handler file under src/client or src/character. Every client-to-server
+     remote is listed with its argument checks in src/shared/Net/Remotes.luau (docs/remotes.md).
 
 POINTS (start at 100; the pull request needs 70 or more):
   - changed file is not formatted with stylua          -5 per file, at most -15
@@ -26,7 +29,8 @@ POINTS (start at 100; the pull request needs 70 or more):
   - added HttpService use (HTTP is off in the live place)        -10
   - more than 800 added lines in src/ (hard to review)   -5; more than 2000: -10
 
-NOTES (no points): new server-side remote handlers, so a human knows where client input comes in.
+NOTES (no points): new server-side remote handlers and new SetNetworkOwner(<player>) calls, so a
+human knows where client input comes in.
 
 The PR label "allow-low-grade" lets a pull request with fewer than 70 points pass. It does not
 lift a must-fix item. A Claude adds the label only after its human has said yes in chat.
@@ -46,6 +50,8 @@ RE_TODO = re.compile(r"\b(TODO|FIXME|HACK)\b")
 RE_FORCEGAME = re.compile(r"SetAttribute\s*\(\s*[\"']ForceGame[\"']|ClaudeDebug")
 RE_HTTP = re.compile(r"GetService\s*\(\s*[\"']HttpService[\"']\s*\)")
 RE_REMOTE = re.compile(r"\.OnServerEvent\s*:\s*Connect|\.OnServerInvoke\s*=")
+RE_GATE = re.compile(r"\bRemotes\.gate\s*\(")
+RE_OWNER = re.compile(r"SetNetworkOwner\s*\(\s*[^)\s]")
 RE_TESTED = re.compile(r"\b(tested|playtest\w*|play-test\w*|not tested|test plan|how (it|this) was tested|checks?)\b", re.I)
 
 must_fix, deductions, notes, skipped = [], [], [], []
@@ -117,7 +123,7 @@ def deduct(points, cap, count, what):
 
 
 def check_added(added):
-    game_dot, banned, leftovers, old_wait, prints, todos, http, remotes = [], [], [], [], [], [], [], []
+    game_dot, banned, leftovers, old_wait, prints, todos, http, remotes, owners = [], [], [], [], [], [], [], [], []
     for path, lines in added.items():
         if not path.endswith((".luau", ".lua")):
             continue
@@ -132,6 +138,7 @@ def check_added(added):
             if RE_TODO.search(raw): todos.append(where)
             if RE_HTTP.search(raw.split("--")[0]): http.append(where)
             if RE_REMOTE.search(code): remotes.append(where)
+            if RE_OWNER.search(code) and "SetNetworkOwner(nil" not in code.replace(" ", ""): owners.append(where)
 
     def some(xs):
         return ", ".join(xs[:8]) + (f" and {len(xs) - 8} more" if len(xs) > 8 else "")
@@ -149,6 +156,8 @@ def check_added(added):
         deductions.append((10, "HttpService use added. HTTP requests are off in the live place: " + some(http)))
     if remotes:
         notes.append("New server-side remote handlers. Check that each one validates what the client sends: " + some(remotes))
+    if owners:
+        notes.append("A player gets network ownership: the server must not trust that part's position or speed: " + some(owners))
     total = sum(len(v) for v in added.values())
     if total > 2000:
         deductions.append((10, f"{total} added lines in src/. Too much to review in one pull request; split it."))
@@ -162,6 +171,21 @@ def check_new_files(files):
             with open(path, encoding="utf-8", errors="replace") as f:
                 if f.readline().strip() != "--!strict":
                     must_fix.append(f"{path}: new file without `--!strict` on its first line.")
+
+
+def check_remote_gates(files):
+    for status, path in files:
+        if status == "D" or not path.startswith("src/") or not path.endswith(".luau") or not os.path.exists(path):
+            continue
+        code = "\n".join(strip_code(l) for l in open(path, encoding="utf-8", errors="replace"))
+        handlers = len(RE_REMOTE.findall(code))
+        if not handlers:
+            continue
+        if path.startswith(("src/client/", "src/character/")):
+            must_fix.append(f"{path}: OnServerEvent / OnServerInvoke in a client script.")
+        elif len(RE_GATE.findall(code)) < handlers:
+            must_fix.append(f"{path}: {handlers} remote handler(s) but fewer Remotes.gate(...) calls. List the remote in "
+                            "src/shared/Net/Remotes.luau and check every packet with its gate (docs/remotes.md).")
 
 
 def check_minigames(files):
@@ -264,6 +288,7 @@ def main():
     check_added(added_lines(a.base))
     check_new_files(files)
     check_minigames(files)
+    check_remote_gates(files)
     check_description(body)
     check_tools(a.base, files, a.require_tools)
 

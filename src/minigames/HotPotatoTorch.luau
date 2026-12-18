@@ -15,6 +15,7 @@
 -- everything back exactly as it was in cleanup. The trapdoor and ring code is copied from ChariotDodge.)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local RunService = game:GetService("RunService")
 
 local HotPotatoTorch = {}
@@ -1109,23 +1110,12 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 			remote.Name = REMOTE_NAME
 			remote.Parent = ReplicatedStorage
 		end
-		local lastThrowTry: { [Player]: number } = {}
 		if remote and remote:IsA("RemoteEvent") then
-			throwConnection = remote.OnServerEvent:Connect(function(player: Player, look: any)
-				local clock = os.clock()
-				if lastThrowTry[player] and clock - lastThrowTry[player] < 0.25 then
-					return -- too many tries
-				end
-				lastThrowTry[player] = clock
-				if typeof(look) ~= "Vector3" then
-					return
-				end
-				local v = look :: Vector3
-				if v.X ~= v.X or v.Y ~= v.Y or v.Z ~= v.Z or v.Magnitude < 0.01 or v.Magnitude > 10 then
-					return -- not a usable direction (NaN, zero or huge)
-				end
-				if ctx.IsAlive(player) and not out[player] then
-					throwTorch(player, v.Unit)
+			local gate = Remotes.gate(REMOTE_NAME)
+			throwConnection = remote.OnServerEvent:Connect(function(player: Player, ...: any)
+				local valid, dir = gate:check(player, ...)
+				if valid and ctx.IsAlive(player) and not out[player] then
+					throwTorch(player, dir)
 				end
 			end)
 		end

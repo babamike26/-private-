@@ -16,6 +16,7 @@
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 local RunService = game:GetService("RunService")
 
@@ -686,8 +687,9 @@ function SharkPlatform.Run(ctx: any): { Player }
 
 	-- shoves
 	local lastShove: { [Player]: number } = {}
-	remote.OnServerEvent:Connect(function(player: Player, action: any)
-		if action ~= "Shove" or not fighting or not ctx.IsAlive(player) then
+	local gate = Remotes.gate("SharkPlatform")
+	remote.OnServerEvent:Connect(function(player: Player, ...: any)
+		if not gate:check(player, ...) or not fighting or not ctx.IsAlive(player) then
 			return
 		end
 		local now = os.clock()
