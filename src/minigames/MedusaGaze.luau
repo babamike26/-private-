@@ -731,6 +731,15 @@ function MedusaGaze.Run(ctx: any): { Player }
 			local chip = part(folder, "RuinBlock", Vector3.new(4, 2.5, 3), cf * CFrame.new(-10, 1.25, 3) * CFrame.Angles(0, 0.6, 0.15), MARBLE, Enum.Material.Marble)
 			chip.CanQuery = false
 		end
+		-- a broken wall just ahead of the start line: everyone starts out of her sight
+		for i = -3, 3 do
+			local x = i * 26
+			local h = if i % 2 == 0 then 9 else 7.5
+			part(cover, "StartWall", Vector3.new(18, h, 3.5), CFrame.new(x, floorY + h / 2, START_Z - 12), MARBLE, Enum.Material.Marble)
+			part(cover, "StartWall", Vector3.new(7, h * 0.6, 3.5), CFrame.new(x + (if i % 2 == 0 then 6 else -6), floorY + h + h * 0.3 - 0.01, START_Z - 12), STONE, Enum.Material.Slate)
+			local foot = part(folder, "StartWallFoot", Vector3.new(19.5, 1.2, 5), CFrame.new(x, floorY + 0.6, START_Z - 12), STONE, Enum.Material.Slate)
+			foot.CanQuery = false
+		end
 		for _, x in ipairs({ -92, 92 }) do
 			for z = -120, 150, 54 do
 				part(folder, "BrazierPost", Vector3.new(2, 7, 2), CFrame.new(x, floorY + 3.5, z), STONE, Enum.Material.Slate).CanQuery = false
@@ -829,7 +838,9 @@ function MedusaGaze.Run(ctx: any): { Player }
 	local players = ctx.Players :: { Player }
 	local savedSpeed: { [Humanoid]: number } = {}
 	for i, player in ipairs(players) do
-		local x = if #players == 1 then 0 else -START_HALF + (i - 1) / (#players - 1) * START_HALF * 2
+		-- three to a wall segment, the middle segments first
+		local order = { 0, -1, 1, -2, 2, -3, 3 }
+		local x = order[(i - 1) % 7 + 1] * 26 + (math.floor((i - 1) / 7) % 3 - 1) * 5.5
 		ctx.Teleport(player, CFrame.lookAt(Vector3.new(x, floorY + 3.5, START_Z), Vector3.new(x, floorY + 3.5, MEDUSA_Z)))
 		local char = player.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
