@@ -11,7 +11,6 @@ SharkPlatform.Description =
 	"Sharks circle the raft, bump it from below, leap across it and bite the planks away! Shove the others in, and climb back before the sharks get you!"
 
 local COUNTDOWN = 3
-local WATER_RISE = 3
 local ROUND_LIMIT = 150
 local CHECK_RATE = 10
 
@@ -22,6 +21,8 @@ local SWIM_DEPTH = 3.2
 local DEEP_BELOW = 12
 local PIT_R = 109
 local DRAIN_DROP = 62
+local PIT_START = -38
+local FLOOD_TIME = 7
 local SWIM_R = 66
 local SWIM_SPEED = 9
 local RAFT_SPEED = 16
@@ -42,8 +43,8 @@ local SHARKS_START = 5
 local SHARKS_MAX = 8
 local SHARK_ADD_EVERY = 45
 local CRUISE_SPEED = 12
-local CHASE_START = 9
-local CHASE_END = 14
+local CHASE_START = 18
+local CHASE_END = 26
 local NOTICE = 0.8
 local EAT_R = 4.5
 local DRAG_TIME = 2.4
@@ -227,6 +228,7 @@ type Shark = {
 	prey: BasePart?,
 	slot: number,
 	aim: BasePart?,
+	heldAt: number,
 }
 
 local function buildShark(parent: Instance, index: number): ({ Piece }, BasePart, CFrame)
@@ -305,9 +307,9 @@ function SharkPlatform.Run(ctx: any): { Player }
 	-- a solid layer deep under the surface: see-through parts vanish behind the glass of the Emperor's Box,
 	-- so this is what the water looks like from in there
 	local deepWater = ghost(part(folder, "DeepWater", Vector3.new(0.4, WATER_R * 2, WATER_R * 2), CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(16, 66, 100), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder))
-	deepWater.Transparency = 1
 	deepWater.CastShadow = false
-	local waterLevel = SAND_TOP
+	local waterLevel = PIT_START
+	local deepMin = -math.huge
 	local barrels: { BasePart } = {}
 	for k = 1, 28 do
 		local a = k / 28 * 2 * math.pi
@@ -315,19 +317,21 @@ function SharkPlatform.Run(ctx: any): { Player }
 	end
 	local function setWater(level: number)
 		waterLevel = level
-		local h = math.max(0.2, level - (SAND_TOP - 0.1))
+		-- below the sand it is a sheet seen through the open pit; above it, a slab standing on the sand
+		local h = math.max(0.3, level - (SAND_TOP - 0.1))
 		water.Size = Vector3.new(h, WATER_R * 2, WATER_R * 2)
-		water.CFrame = CFrame.new(0, SAND_TOP - 0.1 + h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
-		local deepY = level - DEEP_BELOW
-		deepWater.Transparency = if deepY > SAND_TOP + 0.3 then 0 else 1
-		deepWater.CFrame = CFrame.new(0, math.max(SAND_TOP + 0.3, deepY), 0) * CFrame.Angles(0, 0, math.rad(90))
+		water.CFrame = CFrame.new(0, level - h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
+		deepWater.Transparency = 0
+		deepWater.Size = Vector3.new(0.4, WATER_R * 2, WATER_R * 2)
+		deepWater.CFrame = CFrame.new(0, math.max(deepMin, level - DEEP_BELOW), 0) * CFrame.Angles(0, 0, math.rad(90))
 	end
+	setWater(PIT_START)
 	local swimFloor = part(folder, "SwimFloor", Vector3.new(1, SWIM_R * 2, SWIM_R * 2), CFrame.new(0, WATER_LEVEL - SWIM_DEPTH - 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.new(0, 0, 0), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
 	swimFloor.Transparency = 1
 	swimFloor.CanQuery = false
 
 	local function deckY(): number
-		return math.max(SAND_TOP + 1.6, waterLevel + DECK_ABOVE) - PLANK_T / 2
+		return waterLevel + DECK_ABOVE - PLANK_T / 2
 	end
 	local raftRoot, planks, spots = buildRaft(folder, deckY())
 	-- the raft is a real moving body held by two rigid constraints, not a part placed every frame: a player
@@ -376,9 +380,21 @@ function SharkPlatform.Run(ctx: any): { Player }
 		local j = math.random(1, i)
 		order[i], order[j] = order[j], order[i]
 	end
-	for i, player in ipairs(players) do
-		local spot = order[(i - 1) % #order + 1]
-		ctx.Teleport(player, CFrame.new(spot.X, deckY() + spot.Y, spot.Z) * CFrame.Angles(0, math.random() * 2 * math.pi, 0))
+	local lobbyFolder = workspace:FindFirstChild("Lobby")
+	local viewer = lobbyFolder and lobbyFolder:FindFirstChild("ViewerSpot", true)
+	local boxSpot: CFrame? = if viewer and viewer:IsA("BasePart") then viewer.CFrame else nil
+	if boxSpot then
+		for _, player in ipairs(players) do
+			ctx.Teleport(player, boxSpot * CFrame.new(math.random(-16, 16), 3, math.random(-3, 2)))
+		end
+	end
+	local function boardRaft()
+		for i, player in ipairs(players) do
+			if ctx.IsAlive(player) then
+				local spot = order[(i - 1) % #order + 1]
+				ctx.Teleport(player, CFrame.new(spot.X, deckY() + spot.Y, spot.Z) * CFrame.Angles(0, math.random() * 2 * math.pi, 0))
+			end
+		end
 	end
 	local savedSpeed: { [Humanoid]: number } = {}
 	local function setSpeed(player: Player, speed: number)
@@ -485,6 +501,7 @@ function SharkPlatform.Run(ctx: any): { Player }
 			prey = nil,
 			slot = i,
 			aim = nil,
+			heldAt = 0,
 		})
 	end
 	for _ = 1, math.min(SHARKS_MAX, SHARKS_START + math.floor(#players / 8)) do
@@ -533,6 +550,14 @@ function SharkPlatform.Run(ctx: any): { Player }
 		return bestRoot
 	end
 
+	local function carry(s: Shark)
+		local prey = s.prey
+		if prey and prey.Parent then
+			local at = s.pos + s.dir * 1.6 + Vector3.new(0, -0.4, 0)
+			prey.CFrame = CFrame.lookAt(at, at + Vector3.new(-s.dir.Z, 0.01, s.dir.X)) * CFrame.Angles(0, 0, math.rad(80) + math.sin(s.t * 22) * 0.35)
+		end
+	end
+
 	local function breachHits(s: Shark)
 		local side = Vector3.new(-s.out.Z, 0, s.out.X)
 		for _, player in ipairs(ctx.GetAlive()) do
@@ -543,10 +568,20 @@ function SharkPlatform.Run(ctx: any): { Player }
 					local alongBody = -rel:Dot(s.dir)
 					if alongBody > -3 and alongBody < 15 and (rel + s.dir * alongBody).Magnitude < BREACH_HIT_R then
 						s.hit[player] = true
-						local which = if rel:Dot(side) >= 0 then 1 else -1
-						push(player, (side * which + s.out * 0.5).Unit * KNOCK_PUSH + Vector3.new(0, KNOCK_LIFT, 0))
 						burst(fx, root.Position, FOAM, 22, 2, 22)
-						flashMsg = player.Name .. " got hit by a leaping shark!"
+						if not s.prey and not grabbed[player] then
+							-- the first one it reaches is taken in its jaws and carried off the raft
+							grabbed[player] = os.clock()
+							root.Anchored = true
+							root.AssemblyLinearVelocity = Vector3.zero
+							s.prey = root
+							s.heldAt = os.clock()
+							flashMsg = player.Name .. " was snatched off the raft by a shark!"
+						else
+							local which = if rel:Dot(side) >= 0 then 1 else -1
+							push(player, (side * which + s.out * 0.5).Unit * KNOCK_PUSH + Vector3.new(0, KNOCK_LIFT, 0))
+							flashMsg = player.Name .. " got hit by a leaping shark!"
+						end
 						flashUntil = os.clock() + 2
 					end
 				end
@@ -739,9 +774,15 @@ function SharkPlatform.Run(ctx: any): { Player }
 				if fighting then
 					breachHits(s)
 				end
+				carry(s)
 				if k >= 1 then
 					splash(s.b, 2.6)
-					leave(s)
+					if s.prey then
+						s.state = "drag"
+						s.t = 0
+					else
+						leave(s)
+					end
 				end
 			elseif s.state == "biteIn" then
 				local pl = s.plank
@@ -778,12 +819,11 @@ function SharkPlatform.Run(ctx: any): { Player }
 				local away = unitOr(flat(s.pos), s.out)
 				steer(s, s.pos + away * 30 + Vector3.new(-away.Z, 0, away.X) * 10 * s.side, CRUISE_SPEED * 1.2, 1.8, dt)
 				s.pos = Vector3.new(s.pos.X, math.max(waterLevel - DRAG_DEPTH, s.pos.Y - 4.2 * dt), s.pos.Z)
-				if prey and prey.Parent and s.t < DRAG_TIME - 0.05 then
-					local at = s.pos + s.dir * 1.6 + Vector3.new(0, -0.4, 0)
-					prey.CFrame = CFrame.lookAt(at, at + Vector3.new(-s.dir.Z, 0, s.dir.X)) * CFrame.Angles(0, 0, math.rad(80) + math.sin(s.t * 22) * 0.35)
+				if prey and prey.Parent and os.clock() - s.heldAt < DRAG_TIME - 0.05 then
+					carry(s)
 					if clock - s.lastWake > 0.3 then
 						s.lastWake = clock
-						ripple(at, 2, 7, 0.8)
+						ripple(s.pos, 2, 7, 0.8)
 					end
 				else
 					s.prey = nil
@@ -973,17 +1013,88 @@ function SharkPlatform.Run(ctx: any): { Player }
 		end
 	end)
 
+	-- the pit doors: open for the whole round, so the flood, the raft and the sharks can come up out of the pit
+	local lobby = workspace:FindFirstChild("Lobby")
+	local colosseum = lobby and lobby:FindFirstChild("Colosseum")
+	local floor = colosseum and colosseum:FindFirstChild("Floor")
+	local doors: { Model } = {}
+	if floor then
+		for _, name in ipairs({ "PitDoorA", "PitDoorB" }) do
+			local door = floor:FindFirstChild(name)
+			if door and door:IsA("Model") and door:GetAttribute("ClosedPivot") then
+				table.insert(doors, door)
+			end
+		end
+	end
+	local function placeDoors(amount: number)
+		for _, door in ipairs(doors) do
+			local closed = door:GetAttribute("ClosedPivot") :: CFrame
+			local dir = (door:GetAttribute("SlideX") :: number?) or 1
+			local dist = (door:GetAttribute("SlideDist") :: number?) or 113
+			local drop = math.min(1, amount * 3) * 3.2
+			local slide = math.max(0, (amount - 1 / 3) * 1.5) * dist
+			door:PivotTo(closed + Vector3.new(dir * slide, -drop, 0))
+		end
+	end
+	local function moveDoors(from: number, to: number, seconds: number)
+		local steps = math.max(1, math.floor(seconds * 30))
+		for i = 1, steps do
+			local t = i / steps
+			placeDoors(from + (to - from) * t * t * (3 - 2 * t))
+			task.wait(1 / 30)
+		end
+	end
+	-- nothing may hang over the open pit, and no lava shows in this game
+	local hidden: { { inst: BasePart, transparency: number } } = {}
+	local lavaOff: { Instance } = {}
+	local decor = colosseum and colosseum:FindFirstChild("FloorDecor")
+	if decor and #doors > 0 then
+		for _, d in ipairs(decor:GetDescendants()) do
+			if d:IsA("BasePart") and d.Transparency < 1 and flat(d.Position).Magnitude < PIT_R + 2 then
+				table.insert(hidden, { inst = d, transparency = d.Transparency })
+				d.Transparency = 1
+			end
+		end
+	end
+	local lavaPit = floor and floor:FindFirstChild("LavaPit")
+	if lavaPit then
+		for _, d in ipairs(lavaPit:GetDescendants()) do
+			if d:IsA("BasePart") then
+				if d.Transparency < 1 and (d.Material == Enum.Material.Neon or string.find(string.lower(d.Name), "lava") ~= nil) then
+					table.insert(hidden, { inst = d, transparency = d.Transparency })
+					d.Transparency = 1
+				end
+			elseif d:IsA("ParticleEmitter") or d:IsA("Light") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Beam") then
+				local effect = d :: any
+				if effect.Enabled then
+					table.insert(lavaOff, d)
+					effect.Enabled = false
+				end
+			end
+		end
+	end
+
 	-- ===== the round =====
 	local winners: { Player } = {}
 	local ok, err = pcall(function()
+		-- the floor opens and the flood comes up out of the pit, carrying the raft and the sharks with it
+		ctx.SetStatus("The floor opens...")
+		task.spawn(moveDoors, 0, 1, 3)
+		local f0 = os.clock()
+		while os.clock() - f0 < FLOOD_TIME do
+			local k = (os.clock() - f0) / FLOOD_TIME
+			setWater(PIT_START + (WATER_LEVEL - PIT_START) * k * k * (3 - 2 * k))
+			if k > 0.4 then
+				ctx.SetStatus("The arena floods... and something is in the water!")
+			end
+			task.wait()
+		end
+		setWater(WATER_LEVEL)
+		task.wait(0.8)
+		boardRaft()
 		for i = COUNTDOWN, 1, -1 do
 			ctx.SetStatus("Sharks in the water! Get ready to shove... " .. i)
-			local from = waterLevel
-			local to = SAND_TOP + (WATER_LEVEL - SAND_TOP) * (COUNTDOWN - i + 1) / (COUNTDOWN + WATER_RISE)
-			for step = 1, 20 do
-				setWater(from + (to - from) * step / 20)
-				task.wait(0.05)
-			end
+			task.wait(1)
 		end
 		remote:SetAttribute("Phase", "Fight")
 		fighting = true
@@ -1000,10 +1111,6 @@ function SharkPlatform.Run(ctx: any): { Player }
 			roundT = t
 			if t > ROUND_LIMIT then
 				break
-			end
-			local fillK = math.clamp((t + COUNTDOWN) / (COUNTDOWN + WATER_RISE), 0, 1)
-			if waterLevel < WATER_LEVEL then
-				setWater(math.max(waterLevel, SAND_TOP + (WATER_LEVEL - SAND_TOP) * fillK))
 			end
 			if t >= nextBump then
 				startBump()
@@ -1053,6 +1160,7 @@ function SharkPlatform.Run(ctx: any): { Player }
 								root.Anchored = true
 								root.AssemblyLinearVelocity = Vector3.zero
 								s.prey = root
+								s.heldAt = os.clock()
 								s.state = "drag"
 								s.t = 0
 								splash(p, 2)
@@ -1101,51 +1209,11 @@ function SharkPlatform.Run(ctx: any): { Player }
 		end
 	end
 
-	-- the end: the pit doors slide open under the flood, the water drops, and the raft, barrels and sharks
-	-- are drawn round and down into the pit; then the doors close and the floor looks as it did
-	local lobby = workspace:FindFirstChild("Lobby")
-	local colosseum = lobby and lobby:FindFirstChild("Colosseum")
-	local floor = colosseum and colosseum:FindFirstChild("Floor")
-	local doors: { Model } = {}
-	if floor then
-		for _, name in ipairs({ "PitDoorA", "PitDoorB" }) do
-			local door = floor:FindFirstChild(name)
-			if door and door:IsA("Model") and door:GetAttribute("ClosedPivot") then
-				table.insert(doors, door)
-			end
-		end
-	end
-	local function placeDoors(amount: number)
-		for _, door in ipairs(doors) do
-			local closed = door:GetAttribute("ClosedPivot") :: CFrame
-			local dir = (door:GetAttribute("SlideX") :: number?) or 1
-			local dist = (door:GetAttribute("SlideDist") :: number?) or 113
-			local drop = math.min(1, amount * 3) * 3.2
-			local slide = math.max(0, (amount - 1 / 3) * 1.5) * dist
-			door:PivotTo(closed + Vector3.new(dir * slide, -drop, 0))
-		end
-	end
-	local function moveDoors(from: number, to: number, seconds: number)
-		local steps = math.max(1, math.floor(seconds * 30))
-		for i = 1, steps do
-			local t = i / steps
-			placeDoors(from + (to - from) * t * t * (3 - 2 * t))
-			task.wait(1 / 30)
-		end
-	end
+	-- the end: the flood drops, then the water, raft, barrels and sharks are drawn round and down into the
+	-- open pit; the doors close and the floor and the lava are put back as they were
 	task.delay(0.5, function()
 		remote:Destroy()
-		local hidden: { { inst: BasePart, transparency: number } } = {}
-		local decor = colosseum and colosseum:FindFirstChild("FloorDecor")
-		if decor and #doors > 0 then
-			for _, d in ipairs(decor:GetDescendants()) do
-				if d:IsA("BasePart") and d.Transparency < 1 and flat(d.Position).Magnitude < PIT_R + 2 then
-					table.insert(hidden, { inst = d, transparency = d.Transparency })
-					d.Transparency = 1
-				end
-			end
-		end
-		task.spawn(moveDoors, 0, 1, 3)
+		deepMin = SAND_TOP + 0.3
 		local from = waterLevel
 		local d0 = os.clock()
 		while os.clock() - d0 < 3 do
@@ -1159,8 +1227,11 @@ function SharkPlatform.Run(ctx: any): { Player }
 			local k = (os.clock() - d0) / 2.8
 			drain = k
 			local across = math.max(2, WATER_R * 2 * (1 - k) ^ 1.5)
+			local y = SAND_TOP + 0.5 - k * k * DRAIN_DROP
 			water.Size = Vector3.new(0.3, across, across)
-			water.CFrame = CFrame.new(0, SAND_TOP - k * k * DRAIN_DROP, 0) * CFrame.Angles(0, 0, math.rad(90))
+			water.CFrame = CFrame.new(0, y, 0) * CFrame.Angles(0, 0, math.rad(90))
+			deepWater.Size = Vector3.new(0.4, across, across)
+			deepWater.CFrame = CFrame.new(0, y - 0.4, 0) * CFrame.Angles(0, 0, math.rad(90))
 			if k > 0.75 and not steamed then
 				steamed = true
 				burst(fx, Vector3.new(0, SAND_TOP - 6, 0), Color3.fromRGB(235, 235, 235), 60, 6, 40)
@@ -1176,6 +1247,11 @@ function SharkPlatform.Run(ctx: any): { Player }
 		for _, h in ipairs(hidden) do
 			if h.inst.Parent then
 				h.inst.Transparency = h.transparency
+			end
+		end
+		for _, e in ipairs(lavaOff) do
+			if e.Parent then
+				(e :: any).Enabled = true
 			end
 		end
 	end)
