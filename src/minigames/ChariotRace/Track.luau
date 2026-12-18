@@ -12,6 +12,9 @@
 --
 -- Layout: the pool is r 0 .. PIT_R (109). The track is the whole arena floor, r 111 .. 218 (the arena wall is at r 220).
 
+local AssetService = game:GetService("AssetService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
 local Track = {}
 
 Track.PIT_R = 109 -- the pit under the pit doors
@@ -149,7 +152,7 @@ function Track.build(parent: Instance, floorY: number, laps: number): Built
 	-- no fences: a low marble rim at the water's edge; the arena wall is the outer edge
 	edgeWall(model, "PoolRim", PIT_R + 1 - R, floorY, 1.2, 2, MARBLE, Enum.Material.Marble, 9)
 
-	-- an island in the middle of the pool with the obelisk and the lap counter
+	-- an island in the middle of the pool with the fountain, the statue and the lap counter
 	local island = Instance.new("Model")
 	island.Name = "Island"
 	island.Parent = model
@@ -171,33 +174,106 @@ function Track.build(parent: Instance, floorY: number, laps: number): Built
 		Enum.Material.Marble,
 		Enum.PartType.Cylinder
 	)
-	part(island, "ObeliskBase", Vector3.new(9, 5, 9), CFrame.new(0, floorY + 4.8, 0), MARBLE, Enum.Material.Marble)
-	part(
-		island,
-		"Obelisk",
-		Vector3.new(5, 46, 5),
-		CFrame.new(0, floorY + 30.3, 0),
-		Color3.fromRGB(190, 150, 120),
-		Enum.Material.Granite
-	)
-	local tip = Instance.new("WedgePart")
-	tip.Name = "ObeliskTip"
-	tip.Anchored = true
-	tip.CanCollide = false
-	tip.CanQuery = false
-	tip.CanTouch = false
-	tip.Size = Vector3.new(5, 5, 2.5)
-	tip.Color = GOLD
-	tip.Material = Enum.Material.Metal
-	tip.CFrame = CFrame.new(0, floorY + 55.8, -1.25)
-	tip.Parent = island
-	local tip2 = tip:Clone()
-	tip2.CFrame = CFrame.new(0, floorY + 55.8, 1.25) * CFrame.Angles(0, math.pi, 0)
-	tip2.Parent = island
+	-- the fountain: two marble tiers with a bowl of water, jets round the bowl, and a marble statue on top
+	local function drum(name: string, radius: number, y0: number, y1: number, color: Color3, mat: Enum.Material): Part
+		return part(
+			island,
+			name,
+			Vector3.new(y1 - y0, radius * 2, radius * 2),
+			CFrame.new(0, floorY + (y0 + y1) / 2, 0) * UP,
+			color,
+			mat,
+			Enum.PartType.Cylinder
+		)
+	end
+	drum("FountainStep", 10, 2.3, 4.3, MARBLE, Enum.Material.Marble)
+	drum("FountainDrum", 7, 4.3, 9.3, STONE, Enum.Material.Marble)
+	drum("FountainBowl", 11, 9.3, 10.8, MARBLE, Enum.Material.Marble)
+	local bowlWater = drum("BowlWater", 10, 10.8, 11.1, WATER, Enum.Material.Glass)
+	bowlWater.Transparency = 0.3
+	drum("FountainColumn", 4, 10.8, 16.3, MARBLE, Enum.Material.Marble)
+	drum("GoldBand", 4.3, 15.5, 16.3, GOLD, Enum.Material.Metal)
+	part(island, "Plinth", Vector3.new(11, 2, 11), CFrame.new(0, floorY + 17.3, 0), MARBLE, Enum.Material.Marble)
+	local STATUE_FEET = floorY + 18.3
+	for _, deg in ipairs({ 22.5, 157.5, 202.5, 247.5, 292.5, 337.5 }) do -- none toward the lap counter
+		local a = math.rad(deg)
+		local out = Vector3.new(math.cos(a), 0, math.sin(a))
+		local nozzle = part(
+			island,
+			"Jet",
+			Vector3.new(0.6, 0.6, 0.6),
+			CFrame.lookAt(out * 10.6 + Vector3.new(0, floorY + 11, 0), out * 30 + Vector3.new(0, floorY + 26, 0)),
+			GOLD,
+			Enum.Material.Metal
+		)
+		local jet = Instance.new("ParticleEmitter")
+		jet.EmissionDirection = Enum.NormalId.Front
+		jet.Speed = NumberRange.new(26, 30)
+		jet.Acceleration = Vector3.new(0, -38, 0)
+		jet.Lifetime = NumberRange.new(1.5, 1.8)
+		jet.Rate = 45
+		jet.SpreadAngle = Vector2.new(3, 3)
+		jet.Color = ColorSequence.new(Color3.fromRGB(225, 242, 255))
+		jet.LightEmission = 0.3
+		jet.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 1.8) })
+		jet.Transparency =
+			NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 0.9) })
+		jet.Parent = nozzle
+	end
+
+	-- A plain marble figure built from parts. Used when the statue mesh does not load.
+	local function blockStatue()
+		local function limb(name: string, size: Vector3, cf: CFrame, shape: Enum.PartType?)
+			part(island, name, size, cf + Vector3.new(0, STATUE_FEET, 0), MARBLE, Enum.Material.Marble, shape)
+		end
+		limb("LegL", Vector3.new(3.4, 15, 3.6), CFrame.new(-2.3, 7.5, 0))
+		limb("LegR", Vector3.new(3.4, 15, 3.6), CFrame.new(2.3, 7.5, 1) * CFrame.Angles(math.rad(-8), 0, 0))
+		limb("Tunic", Vector3.new(9.4, 6, 5.6), CFrame.new(0, 16, 0))
+		limb("Torso", Vector3.new(9, 10, 5), CFrame.new(0, 23.5, 0))
+		limb("Head", Vector3.new(5, 5, 5), CFrame.new(0, 31.3, 0), Enum.PartType.Ball)
+		limb("ArmShield", Vector3.new(2.8, 11, 2.8), CFrame.new(-6.2, 22.5, 1.5) * CFrame.Angles(math.rad(-25), 0, 0))
+		limb("ArmSpear", Vector3.new(2.8, 12, 2.8), CFrame.new(6.4, 29, 0) * CFrame.Angles(0, 0, math.rad(-20)))
+		limb("Shield", Vector3.new(1.2, 11, 11), CFrame.new(-6.5, 20, 4.4) * CFrame.Angles(0, math.rad(90), 0), Enum.PartType.Cylinder)
+		part(
+			island,
+			"Spear",
+			Vector3.new(44, 0.9, 0.9),
+			CFrame.new(8.6, STATUE_FEET + 22, 0) * UP,
+			GOLD,
+			Enum.Material.Metal,
+			Enum.PartType.Cylinder
+		)
+	end
+	-- The statue: J-Rose's gladiator-with-shield mesh (ModelAssets.medusa_v01.Statue_Shield), seven times
+	-- life size, in plain white marble, facing the Emperor's Box.
+	task.spawn(function()
+		local okStatue, err = pcall(function()
+			local assets = require(ReplicatedStorage:WaitForChild("ModelAssets", 5)) :: any
+			local entry = assets.medusa_v01.Statue_Shield
+			local mesh = AssetService:CreateMeshPartAsync(entry.mesh, { CollisionFidelity = Enum.CollisionFidelity.Box })
+			local size = (entry.size :: Vector3) * 7
+			mesh.Name = "Statue"
+			mesh.Size = size
+			mesh.Anchored = true
+			mesh.CanCollide = false
+			mesh.CanQuery = false
+			mesh.CanTouch = false
+			mesh.Material = Enum.Material.Marble
+			mesh.Color = Color3.fromRGB(244, 242, 236)
+			mesh.CFrame = CFrame.new(0, STATUE_FEET + size.Y / 2, 0) * CFrame.Angles(0, math.pi, 0)
+			mesh.Parent = island
+		end)
+		if not okStatue then
+			warn("[ChariotRace] statue mesh did not load, using the block statue: " .. tostring(err))
+			if island.Parent then
+				blockStatue()
+			end
+		end
+	end)
 	-- lap counter: a rack of big bronze eggs facing the Emperor's Box; one drops each time the leader
 	-- completes a lap
 	local eggs: { Part } = {}
-	local rackZ = 9
+	local rackZ = 12.3
 	part(
 		island,
 		"EggRack",
