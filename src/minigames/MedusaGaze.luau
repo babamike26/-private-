@@ -32,6 +32,8 @@ local CHECK = 0.05
 local START_Z = 160
 local MEDUSA_Z = -165
 local SCALE = 4
+local TRENCH_DEPTH = 3
+local TRENCH_HALF = 95
 local PEDESTAL_R = 25
 local PEDESTAL_H = 10
 local STEP_R = 32
@@ -654,8 +656,8 @@ function MedusaGaze.Run(ctx: any): { Player }
 		gazeBeam.Parent = holder
 		local strips = 10
 		for i = 0, strips - 1 do
-			local z0 = eyeZ + 20 + i * (START_Z + 8 - eyeZ - 20) / strips
-			local z1 = eyeZ + 20 + (i + 1) * (START_Z + 8 - eyeZ - 20) / strips
+			local z0 = eyeZ + 20 + i * (START_Z - 12 - eyeZ - 20) / strips
+			local z1 = eyeZ + 20 + (i + 1) * (START_Z - 12 - eyeZ - 20) / strips
 			local w = 40 + (i + 0.5) / strips * 130
 			local glow = part(folder, "GazeGlow", Vector3.new(w, 0.1, z1 - z0), CFrame.new(0, floorY + 0.07, (z0 + z1) / 2), EYE_ON, Enum.Material.Neon)
 			glow.CanCollide = false
@@ -770,10 +772,55 @@ function MedusaGaze.Run(ctx: any): { Player }
 		mist.Rate = 10
 		mist.Parent = step
 	end
-	-- the start trench: earth banks front and back, plank walls, duckboards, six ways out, and kit left lying about
+	-- the start trench, dug into the floor: the arena sand is swapped for four slabs that leave a slot, with
+	-- earth banks, plank walls, duckboards, six ramps out, and kit left lying about
+	local floorSaved: { { inst: BasePart, transparency: number, collide: boolean } } = {}
 	do
-		local EARTH = Color3.fromRGB(104, 82, 58)
-		local EARTH_DARK = Color3.fromRGB(84, 66, 48)
+		local sandTop = floorY - 0.4
+		local bottom = sandTop - TRENCH_DEPTH
+		local frontZ, backZ = START_Z - 4, START_Z + 4
+		local lobby = workspace:FindFirstChild("Lobby")
+		local col = lobby and lobby:FindFirstChild("Colosseum")
+		local floorFolder = col and col:FindFirstChild("Floor")
+		local sand = floorFolder and floorFolder:FindFirstChild("ArenaSand")
+		local look: BasePart? = if sand and sand:IsA("BasePart") then sand else nil
+		local SAND = if look then look.Color else Color3.fromRGB(214, 186, 132)
+		local function sandy(p: BasePart)
+			p.Color = SAND
+			p.Material = if look then look.Material else Enum.Material.Sand
+			if look then
+				p.MaterialVariant = look.MaterialVariant
+			end
+		end
+		local dug = false
+		local blocks = floorFolder and floorFolder:FindFirstChild("SandCollision")
+		if look and blocks then
+			dug = true
+			table.insert(floorSaved, { inst = look, transparency = look.Transparency, collide = look.CanCollide })
+			look.Transparency = 1
+			for _, d in ipairs(blocks:GetDescendants()) do
+				if d:IsA("BasePart") then
+					local angle = math.deg(math.atan2(d.Position.Z, d.Position.X))
+					if angle > 50 and angle < 130 then
+						table.insert(floorSaved, { inst = d, transparency = d.Transparency, collide = d.CanCollide })
+						d.CanCollide = false
+					end
+				end
+			end
+			local function slab(x0: number, x1: number, z0: number, z1: number, top: number)
+				local p = part(folder, "TrenchSand", Vector3.new(x1 - x0, 5, z1 - z0), CFrame.new((x0 + x1) / 2, top - 2.5, (z0 + z1) / 2), SAND, Enum.Material.Sand)
+				sandy(p)
+				p.CanQuery = false
+			end
+			slab(-221, 221, -221, frontZ, sandTop - 0.02)
+			slab(-221, 221, backZ, 221, sandTop - 0.02)
+			slab(-221, -TRENCH_HALF, frontZ, backZ, sandTop - 0.02)
+			slab(TRENCH_HALF, 221, frontZ, backZ, sandTop - 0.02)
+			slab(-TRENCH_HALF, TRENCH_HALF, frontZ, backZ, bottom)
+		else
+			bottom = sandTop
+		end
+
 		local WOOD = Color3.fromRGB(122, 88, 54)
 		local WOOD_DARK = Color3.fromRGB(86, 60, 38)
 		local IRON = Color3.fromRGB(88, 88, 94)
@@ -785,54 +832,55 @@ function MedusaGaze.Run(ctx: any): { Player }
 			p.CanQuery = false
 			return p
 		end
-		local function bank(x: number, z: number, width: number, height: number, depth: number, faceBack: boolean)
+		local function wedge(name: string, size: Vector3, cf: CFrame): WedgePart
 			local w = Instance.new("WedgePart")
-			w.Name = "TrenchBank"
+			w.Name = name
 			w.Anchored = true
-			w.Size = Vector3.new(width, height, depth)
-			w.CFrame = CFrame.new(x, floorY + height / 2, z) * CFrame.Angles(0, if faceBack then math.pi else 0, 0)
-			w.Color = if (x // 13) % 2 == 0 then EARTH else EARTH_DARK
-			w.Material = Enum.Material.Ground
+			w.Size = size
+			w.CFrame = cf
 			w.CanQuery = false
 			w.Parent = folder
+			return w
 		end
-		local frontZ, backZ = START_Z - 4, START_Z + 4
+		local bankH = if dug then 2.2 else 4
+		local function bank(x: number, z: number, width: number, height: number, depth: number, turn: number)
+			sandy(wedge("TrenchBank", Vector3.new(width, height, depth), CFrame.new(x, sandTop + height / 2, z) * CFrame.Angles(0, turn, 0)))
+		end
+		local wallH = sandTop + bankH - bottom
+		local rows = math.max(3, math.floor(wallH / 1.2))
 		for i = -3, 3 do
 			local x = i * 26
-			local h = 3.8 + (i % 3) * 0.3
-			bank(x, frontZ - 3.5, 19, h, 7, false)
-			bank(x, backZ + 3.5, 19, h + 0.6, 7, true)
+			local h = bankH + (i % 3) * 0.25
+			bank(x, frontZ - 3.5, 19, h, 7, 0)
+			bank(x, backZ + 3.5, 19, h + 0.4, 7, math.pi)
 			for _, z in ipairs({ frontZ + 0.2, backZ - 0.2 }) do
-				for row = 0, 2 do
-					prop("TrenchPlank", Vector3.new(19, 1.1, 0.4), CFrame.new(x, floorY + 0.6 + row * 1.2, z) * CFrame.Angles(0, 0, math.rad((row + i) % 3 - 1)), if row % 2 == 0 then WOOD else WOOD_DARK, Enum.Material.WoodPlanks)
+				for row = 0, rows - 1 do
+					prop("TrenchPlank", Vector3.new(19, 1.1, 0.4), CFrame.new(x, bottom + 0.6 + row * 1.2, z) * CFrame.Angles(0, 0, math.rad((row + i) % 3 - 1)), if row % 2 == 0 then WOOD else WOOD_DARK, Enum.Material.WoodPlanks)
 				end
 				for _, dx in ipairs({ -8.5, -3, 3, 8.5 }) do
-					prop("TrenchPost", Vector3.new(0.7, h + 0.8, 0.7), CFrame.new(x + dx, floorY + (h + 0.8) / 2, z + (if z < START_Z then 0.4 else -0.4)), WOOD_DARK, Enum.Material.Wood)
+					prop("TrenchPost", Vector3.new(0.7, wallH + 0.8, 0.7), CFrame.new(x + dx, bottom + (wallH + 0.8) / 2, z + (if z < START_Z then 0.4 else -0.4)), WOOD_DARK, Enum.Material.Wood)
 				end
 			end
 		end
 		for i = -3, 2 do
 			local x = i * 26 + 13
-			-- the gaps: a timber frame to walk out through, and the back bank closed behind it
-			bank(x, backZ + 3.5, 7, 4.2, 7, true)
-			for _, dx in ipairs({ -3.2, 3.2 }) do
-				prop("TrenchFrame", Vector3.new(0.9, 6.5, 0.9), CFrame.new(x + dx, floorY + 3.25, frontZ - 0.5), WOOD_DARK, Enum.Material.Wood)
+			-- the gaps: a plank ramp up and out under a timber frame; the back bank is closed behind it
+			bank(x, backZ + 3.5, 7, bankH + 0.2, 7, math.pi)
+			if dug then
+				local ramp = wedge("TrenchRamp", Vector3.new(7, TRENCH_DEPTH, 6.5), CFrame.new(x, bottom + TRENCH_DEPTH / 2, frontZ + 3.25) * CFrame.Angles(0, math.pi, 0))
+				ramp.Color = WOOD
+				ramp.Material = Enum.Material.WoodPlanks
 			end
-			prop("TrenchFrame", Vector3.new(8.2, 0.9, 0.9), CFrame.new(x, floorY + 6.6, frontZ - 0.5), WOOD, Enum.Material.Wood)
+			for _, dx in ipairs({ -3.6, 3.6 }) do
+				prop("TrenchFrame", Vector3.new(0.9, 7, 0.9), CFrame.new(x + dx, sandTop + 3.5, frontZ - 0.5), WOOD_DARK, Enum.Material.Wood)
+			end
+			prop("TrenchFrame", Vector3.new(8.8, 0.9, 0.9), CFrame.new(x, sandTop + 7, frontZ - 0.5), WOOD, Enum.Material.Wood)
 		end
-		for _, x in ipairs({ -91.5, 91.5 }) do
-			local endBank = Instance.new("WedgePart")
-			endBank.Name = "TrenchBank"
-			endBank.Anchored = true
-			endBank.Size = Vector3.new(15, 4, 7)
-			endBank.CFrame = CFrame.new(x + (if x < 0 then -3 else 3), floorY + 2, START_Z) * CFrame.Angles(0, if x < 0 then math.pi / 2 else -math.pi / 2, 0)
-			endBank.Color = EARTH
-			endBank.Material = Enum.Material.Ground
-			endBank.CanQuery = false
-			endBank.Parent = folder
+		for _, side in ipairs({ -1, 1 }) do
+			sandy(wedge("TrenchBank", Vector3.new(15, bankH, 7), CFrame.new(side * (TRENCH_HALF + 3.5), sandTop + bankH / 2, START_Z) * CFrame.Angles(0, -side * math.pi / 2, 0)))
 		end
-		for x = -86, 86, 4.3 do
-			prop("Duckboard", Vector3.new(3.9, 0.25, 6.4), CFrame.new(x, floorY + 0.13, START_Z) * CFrame.Angles(0, math.rad(((x * 7) % 9) - 4), 0), if (x // 4.3) % 2 == 0 then WOOD else WOOD_DARK, Enum.Material.WoodPlanks)
+		for x = -TRENCH_HALF + 3, TRENCH_HALF - 3, 4.3 do
+			prop("Duckboard", Vector3.new(3.9, 0.25, 6.4), CFrame.new(x, bottom + 0.13, START_Z) * CFrame.Angles(0, math.rad(((x * 7) % 9) - 4), 0), if (x // 4.3) % 2 == 0 then WOOD else WOOD_DARK, Enum.Material.WoodPlanks)
 		end
 		local function shovel(at: Vector3, lean: number, yaw: number)
 			local base = CFrame.new(at) * CFrame.Angles(0, math.rad(yaw), 0) * CFrame.Angles(math.rad(lean), 0, 0)
@@ -840,52 +888,48 @@ function MedusaGaze.Run(ctx: any): { Player }
 			prop("ShovelGrip", Vector3.new(1.1, 0.3, 0.3), base * CFrame.new(0, 4.8, 0), WOOD_DARK, Enum.Material.Wood)
 			prop("ShovelBlade", Vector3.new(1.2, 1.5, 0.15), base * CFrame.new(0, 0.3, 0), IRON, Enum.Material.Metal)
 		end
-		local function dirtPile(at: Vector3, size: number)
-			prop("DirtPile", Vector3.new(size, size, size), CFrame.new(at.X, floorY - size * 0.18, at.Z), EARTH, Enum.Material.Ground, Enum.PartType.Ball)
-			prop("DirtPile", Vector3.new(size * 0.6, size * 0.6, size * 0.6), CFrame.new(at.X + size * 0.45, floorY - size * 0.12, at.Z + size * 0.2), EARTH_DARK, Enum.Material.Ground, Enum.PartType.Ball)
+		local function dirtPile(x: number, z: number, size: number)
+			sandy(prop("DirtPile", Vector3.new(size, size, size), CFrame.new(x, sandTop - size * 0.18, z), SAND, Enum.Material.Sand, Enum.PartType.Ball))
+			sandy(prop("DirtPile", Vector3.new(size * 0.6, size * 0.6, size * 0.6), CFrame.new(x + size * 0.45, sandTop - size * 0.12, z + size * 0.2), SAND, Enum.Material.Sand, Enum.PartType.Ball))
 		end
-		local function shield(at: Vector3, yaw: number)
-			local base = CFrame.new(at) * CFrame.Angles(0, math.rad(yaw), 0) * CFrame.Angles(math.rad(-14), 0, 0)
+		local function shield(x: number, z: number, yaw: number)
+			local base = CFrame.new(x, bottom, z) * CFrame.Angles(0, math.rad(yaw), 0) * CFrame.Angles(math.rad(-14), 0, 0)
 			prop("Shield", Vector3.new(2.4, 3.6, 0.3), base * CFrame.new(0, 1.8, 0), RED, Enum.Material.SmoothPlastic)
 			prop("ShieldRim", Vector3.new(2.6, 0.25, 0.36), base * CFrame.new(0, 3.6, 0), BRASS, Enum.Material.Metal)
 			prop("ShieldRim", Vector3.new(2.6, 0.25, 0.36), base * CFrame.new(0, 0.1, 0), BRASS, Enum.Material.Metal)
 			prop("ShieldBoss", Vector3.new(0.9, 0.9, 0.9), base * CFrame.new(0, 1.8, -0.25), BRASS, Enum.Material.Metal, Enum.PartType.Ball)
 		end
-		local function helmet(at: Vector3)
-			prop("HelmetPost", Vector3.new(0.5, 3.2, 0.5), CFrame.new(at.X, floorY + 1.6, at.Z), WOOD_DARK, Enum.Material.Wood)
-			prop("Helmet", Vector3.new(1.5, 1.5, 1.5), CFrame.new(at.X, floorY + 3.7, at.Z), IRON, Enum.Material.Metal, Enum.PartType.Ball)
-			prop("HelmetCrest", Vector3.new(0.3, 0.9, 1.7), CFrame.new(at.X, floorY + 4.6, at.Z), RED, Enum.Material.Fabric)
+		local function helmet(x: number, z: number)
+			prop("HelmetPost", Vector3.new(0.5, 3.2, 0.5), CFrame.new(x, bottom + 1.6, z), WOOD_DARK, Enum.Material.Wood)
+			prop("Helmet", Vector3.new(1.5, 1.5, 1.5), CFrame.new(x, bottom + 3.7, z), IRON, Enum.Material.Metal, Enum.PartType.Ball)
+			prop("HelmetCrest", Vector3.new(0.3, 0.9, 1.7), CFrame.new(x, bottom + 4.6, z), RED, Enum.Material.Fabric)
 		end
-		local function spear(at: Vector3, yaw: number)
-			local base = CFrame.new(at) * CFrame.Angles(0, math.rad(yaw), 0) * CFrame.Angles(math.rad(-12), 0, 0)
+		local function spear(x: number, z: number, yaw: number)
+			local base = CFrame.new(x, bottom, z) * CFrame.Angles(0, math.rad(yaw), 0) * CFrame.Angles(math.rad(-12), 0, 0)
 			prop("Spear", Vector3.new(0.25, 7.5, 0.25), base * CFrame.new(0, 3.75, 0), WOOD, Enum.Material.Wood)
 			prop("SpearTip", Vector3.new(0.3, 1.3, 0.12), base * CFrame.new(0, 8.1, 0), IRON, Enum.Material.Metal)
 		end
-		local function crate(at: Vector3, size: number, yaw: number)
-			local c = part(folder, "Crate", Vector3.new(size, size, size), CFrame.new(at.X, floorY + size / 2, at.Z) * CFrame.Angles(0, math.rad(yaw), 0), WOOD, Enum.Material.WoodPlanks)
-			c.CanQuery = false
-		end
-		-- against the front plank wall, between where the players stand
 		for i = -3, 3 do
 			local x = i * 26
 			local wallZ = frontZ + 0.9
 			if i % 2 == 0 then
-				shield(Vector3.new(x - 8, floorY, wallZ), 0)
-				spear(Vector3.new(x + 8.2, floorY, wallZ - 0.2), 6)
-				helmet(Vector3.new(x + 9, 0, backZ - 1))
+				shield(x - 8, wallZ, 0)
+				spear(x + 8.2, wallZ - 0.2, 6)
+				helmet(x + 9, backZ - 1)
 			else
-				shield(Vector3.new(x + 8, floorY, wallZ), 0)
-				shield(Vector3.new(x + 5.3, floorY, wallZ), 4)
-				spear(Vector3.new(x - 8.4, floorY, wallZ - 0.2), -5)
-				crate(Vector3.new(x - 8, 0, backZ - 1.6), 2.4, 12)
+				shield(x + 8, wallZ, 0)
+				shield(x + 5.3, wallZ, 4)
+				spear(x - 8.4, wallZ - 0.2, -5)
+				local crate = part(folder, "Crate", Vector3.new(2.4, 2.4, 2.4), CFrame.new(x - 8, bottom + 1.2, backZ - 1.6) * CFrame.Angles(0, 0.2, 0), WOOD, Enum.Material.WoodPlanks)
+				crate.CanQuery = false
 			end
-			shovel(Vector3.new(x + (if i % 2 == 0 then -4 else 3), floorY + 2, frontZ - 2.6), -18, i * 40)
-			dirtPile(Vector3.new(x + (if i % 2 == 0 then 6 else -6), 0, backZ + 9.5), 5 + (i % 3))
+			shovel(Vector3.new(x + (if i % 2 == 0 then -4 else 3), sandTop + bankH * 0.45, frontZ - 2.6), -18, i * 40)
+			dirtPile(x + (if i % 2 == 0 then 6 else -6), backZ + 9.5, 5 + (i % 3))
 		end
-		dirtPile(Vector3.new(-20, 0, frontZ - 9), 4.5)
-		dirtPile(Vector3.new(47, 0, frontZ - 8.5), 5)
-		shovel(Vector3.new(-17.5, floorY + 0.6, frontZ - 9), -10, 70)
-		shovel(Vector3.new(49.5, floorY + 0.6, frontZ - 8.5), 14, 200)
+		dirtPile(-20, frontZ - 9, 4.5)
+		dirtPile(47, frontZ - 8.5, 5)
+		shovel(Vector3.new(-17.5, sandTop + 0.6, frontZ - 9), -10, 70)
+		shovel(Vector3.new(49.5, sandTop + 0.6, frontZ - 8.5), 14, 200)
 	end
 	for i, c in ipairs(COLUMNS) do
 		local h = 9 + (i * 7) % 8
@@ -933,6 +977,9 @@ function MedusaGaze.Run(ctx: any): { Player }
 					local dir = flat.Unit
 					local perp = Vector3.new(-dir.Z, 0, dir.X)
 					local length = math.min(140, top * d / (eyeH - top))
+					if dir.Z > 0.05 then
+						length = math.min(length, math.max(4, (START_Z - 12 - c.Position.Z) / dir.Z))
+					end
 					local width = 2 * extent(perp) * (1 + length / d / 2)
 					local from = Vector3.new(c.Position.X, floorY + 0.16, c.Position.Z)
 					local mid = from + dir * (length / 2)
@@ -954,7 +1001,8 @@ function MedusaGaze.Run(ctx: any): { Player }
 		-- three to a wall segment, the middle segments first
 		local order = { 0, -1, 1, -2, 2, -3, 3 }
 		local x = order[(i - 1) % 7 + 1] * 26 + (math.floor((i - 1) / 7) % 3 - 1) * 5.5
-		ctx.Teleport(player, CFrame.lookAt(Vector3.new(x, floorY + 3.5, START_Z), Vector3.new(x, floorY + 3.5, MEDUSA_Z)))
+		local y = floorY - 0.4 - TRENCH_DEPTH + 3.5
+		ctx.Teleport(player, CFrame.lookAt(Vector3.new(x, y, START_Z), Vector3.new(x, y, MEDUSA_Z)))
 		local char = player.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		if hum then
@@ -1211,6 +1259,12 @@ function MedusaGaze.Run(ctx: any): { Player }
 		for _, k in ipairs(sunk) do
 			if k.inst.Parent then
 				k.inst.CFrame = k.cf
+			end
+		end
+		for _, k in ipairs(floorSaved) do
+			if k.inst.Parent then
+				k.inst.Transparency = k.transparency
+				k.inst.CanCollide = k.collide
 			end
 		end
 		remote:Destroy()
