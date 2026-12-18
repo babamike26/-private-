@@ -652,7 +652,10 @@ function ShieldWall.Run(ctx: any): { Player }
 				end
 				if now >= v.impactAt then
 					local hits = resolve(v, now)
-					flash = if hits == 0 then "Every shield held!" else string.format("%d legionaries hit!", hits)
+					flash = if hits == 0
+						then "Every shield held!"
+						elseif hits == 1 then "1 legionary hit!"
+						else string.format("%d legionaries hit!", hits)
 					flashUntil = now + 1.5
 					volley = nil
 					nextVolley = now + rng:NextNumber(Rules.VOLLEY_GAP_MIN, Rules.VOLLEY_GAP_MAX)

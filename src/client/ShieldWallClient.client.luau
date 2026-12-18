@@ -45,7 +45,7 @@ local function ensureGui()
 	g.ResetOnSpawn = false
 	g.IgnoreGuiInset = true
 	hint = label(g, UDim2.fromOffset(420, 34), UDim2.new(0.5, 0, 1, -40), 18)
-	local b = label(g, UDim2.fromOffset(460, 70), UDim2.new(0.5, 0, 0.3, 0), 34)
+	local b = label(g, UDim2.fromOffset(460, 70), UDim2.fromScale(0.5, 0.3), 34)
 	b.Visible = false
 	banner = b
 	local track = Instance.new("Frame")
