@@ -57,13 +57,7 @@ local COLUMNS = {
 }
 
 -- timing (start of round -> end of round)
-local BACK_MIN = { 3, 1.5 } -- seconds her back is turned
-local BACK_MAX = { 6, 3.5 }
-local WARN = { 0.9, 0.45 } -- snakes glow this long before she turns
-local FAKE_CHANCE = 0.25
-local GAZE_MIN = 2.5
-local GAZE_MAX = 4
-local TURN_TIME = 0.3
+local TURN_TIME = 0.45
 local GRACE = 0.35 -- after she has turned, this long to stop (covers network lag)
 
 -- what counts as moving while she looks
@@ -205,9 +199,6 @@ local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, c
 	return p
 end
 
-local function lerp(range: { number }, k: number): number
-	return range[1] + (range[2] - range[1]) * math.clamp(k, 0, 1)
-end
 
 type Medusa = {
 	model: Model,
@@ -956,8 +947,7 @@ function MedusaGaze.Run(ctx: any): { Player }
 				return true
 			end
 			if #caught == 0 then
-				local left = math.max(0, math.ceil(ROUND_LIMIT - (os.clock() - t0)))
-				local text = string.format("%s | %d left | %ds", status, #ctx.GetAlive(), left)
+				local text = string.format("%s | %d left", status, #ctx.GetAlive())
 				if text ~= lastStatus then
 					lastStatus = text
 					ctx.SetStatus(text)
@@ -974,7 +964,7 @@ function MedusaGaze.Run(ctx: any): { Player }
 		local s = os.clock()
 		while true do
 			local k = math.clamp((os.clock() - s) / time, 0, 1)
-			face(medusa, from + (to - from) * (1 - (1 - k) ^ 2))
+			face(medusa, from + (to - from) * (k * k * (3 - 2 * k)))
 			if k >= 1 then
 				break
 			end
@@ -990,39 +980,81 @@ function MedusaGaze.Run(ctx: any): { Player }
 		end
 		unfreeze()
 		t0 = os.clock()
-		while true do
-			local k = (os.clock() - t0) / ROUND_LIMIT
-			-- back turned: go!
-			if phase(lerp(BACK_MIN, k) + math.random() * (lerp(BACK_MAX, k) - lerp(BACK_MIN, k)), false, "Her back is turned: GO!") then
-				break
-			end
-			-- the warning
-			glowSnakes(medusa, true)
-			if phase(lerp(WARN, k), false, "Medusa stirs...") then
-				break
-			end
-			if math.random() < FAKE_CHANCE then
-				-- fake-out: a twitch, then back away again
-				turn(0, 50, 0.2)
-				if phase(0.3, false, "Medusa stirs...") then
-					break
-				end
-				turn(50, 0, 0.3)
-				glowSnakes(medusa, false)
-				continue
-			end
-			-- she looks
+		local GO = "Her back is turned: GO!"
+		local LOOK = "FREEZE! Medusa is watching"
+		local function rand(lo: number, hi: number): number
+			return lo + math.random() * (hi - lo)
+		end
+		local function look(seconds: number): boolean
 			turn(0, 180, TURN_TIME)
 			eyesOn(medusa, true)
 			gazeFx(true)
-			local over = phase(GAZE_MIN + math.random() * (GAZE_MAX - GAZE_MIN), true, "FREEZE! Medusa is watching")
+			local over = phase(seconds, true, LOOK)
 			eyesOn(medusa, false)
 			gazeFx(false)
 			glowSnakes(medusa, false)
-			if over then
+			if not over then
+				turn(180, 0, TURN_TIME)
+			end
+			return over
+		end
+		while true do
+			local pace = 1 - 0.4 * math.clamp((os.clock() - t0) / ROUND_LIMIT, 0, 1)
+			-- how long her back stays turned: sometimes a blink, sometimes a long wait
+			local roll = math.random()
+			local back = if roll < 0.25 then rand(0.7, 2) elseif roll < 0.8 then rand(2.5, 5) else rand(5.5, 8.5)
+			if phase(back * pace, false, GO) then
 				break
 			end
-			turn(180, 0, TURN_TIME)
+			glowSnakes(medusa, true)
+			local fake = math.random()
+			if fake < 0.14 then
+				-- her snakes flare and nothing follows
+				if phase(rand(0.3, 0.9), false, GO) then
+					break
+				end
+				glowSnakes(medusa, false)
+				continue
+			elseif fake < 0.38 then
+				-- she starts to turn, once or twice, and settles again
+				if phase(rand(0.25, 0.7), false, GO) then
+					break
+				end
+				local over = false
+				for _ = 1, if math.random() < 0.3 then 2 else 1 do
+					local angle = rand(35, 80)
+					turn(0, angle, 0.25)
+					over = phase(rand(0.2, 0.5), false, GO)
+					if over then
+						break
+					end
+					turn(angle, 0, 0.35)
+				end
+				if over then
+					break
+				end
+				glowSnakes(medusa, false)
+				continue
+			end
+			if phase(rand(0.3, 1) * pace, false, GO) then
+				break
+			end
+			if look(rand(1.6, 4.5)) then
+				break
+			end
+			-- now and then she turns away and whips straight back
+			if math.random() < 0.18 then
+				if phase(rand(0.4, 1), false, GO) then
+					break
+				end
+				glowSnakes(medusa, true)
+				if phase(0.3, false, GO) then
+					break
+				end
+				if look(rand(1.2, 2.5)) then
+					break
+				end
+			end
 		end
 		if winner then
 			ctx.SetStatus(winner.Name .. " touched Medusa and wins!")
