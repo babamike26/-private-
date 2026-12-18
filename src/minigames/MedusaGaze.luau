@@ -561,7 +561,7 @@ local function petrify(char: Model, parent: Instance): CFrame?
 	return where
 end
 
-function MedusaGaze.Run(ctx: any): { Player }
+local function play(ctx: any, undo: { () -> () }): { Player }
 	local floorY: number = ctx.FloorY or 1.4
 	local arenas = workspace:FindFirstChild("Arenas") or workspace
 	local old = arenas:FindFirstChild("MedusaGaze")
@@ -775,6 +775,20 @@ function MedusaGaze.Run(ctx: any): { Player }
 	-- the start trench, dug into the floor: the arena sand is swapped for four slabs that leave a slot, with
 	-- earth banks, plank walls, duckboards, six ramps out, and kit left lying about
 	local floorSaved: { { inst: BasePart, transparency: number, collide: boolean } } = {}
+	local function restoreFloor()
+		for _, k in ipairs(sunk) do
+			if k.inst.Parent then
+				k.inst.CFrame = k.cf
+			end
+		end
+		for _, k in ipairs(floorSaved) do
+			if k.inst.Parent then
+				k.inst.Transparency = k.transparency
+				k.inst.CanCollide = k.collide
+			end
+		end
+	end
+	table.insert(undo, restoreFloor)
 	do
 		local sandTop = floorY - 0.4
 		local bottom = sandTop - TRENCH_DEPTH
@@ -1256,21 +1270,30 @@ function MedusaGaze.Run(ctx: any): { Player }
 
 	-- after everyone has been moved out: clear Medusa, columns and statues
 	task.delay(0.5, function()
-		for _, k in ipairs(sunk) do
-			if k.inst.Parent then
-				k.inst.CFrame = k.cf
-			end
-		end
-		for _, k in ipairs(floorSaved) do
-			if k.inst.Parent then
-				k.inst.Transparency = k.transparency
-				k.inst.CanCollide = k.collide
-			end
-		end
+		restoreFloor()
 		remote:Destroy()
 		folder:Destroy()
 	end)
 	return winners
+end
+
+-- if building the arena fails, the arena sand and the centre circle are still put back
+function MedusaGaze.Run(ctx: any): { Player }
+	local undo: { () -> () } = {}
+	local ok, result = pcall(play, ctx, undo)
+	if ok then
+		return result
+	end
+	warn("Medusa's Gaze error: " .. tostring(result))
+	for _, fix in ipairs(undo) do
+		pcall(fix)
+	end
+	local arenas = workspace:FindFirstChild("Arenas") or workspace
+	local left = arenas:FindFirstChild("MedusaGaze")
+	if left then
+		left:Destroy()
+	end
+	return {}
 end
 
 -- start loading the meshes as soon as the server loads this module, so the first round rarely waits
