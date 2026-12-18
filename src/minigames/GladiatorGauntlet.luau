@@ -6,23 +6,24 @@ local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
 
 local GladiatorGauntlet = {}
 GladiatorGauntlet.Name = "Gladiator Gauntlet"
-GladiatorGauntlet.Description = "Two laps round the open lava pit! Spikes, pillar jumps, blades, boulders, sweepers, fire and crushers. 5 lives. First to finish wins!"
+GladiatorGauntlet.Description = "One lap round the open lava pit! Spikes, pillar jumps, blades, boulders, sweepers, fire and crushers. 5 lives. First to the temple wins!"
 
 local COUNTDOWN = 3
-local ROUND_LIMIT = 300
-local LAPS = 2
+local ROUND_LIMIT = 240
+local START_DEG = 11
+local FINISH_DEG = 352
 local LIVES = 5
 local INVULNERABLE = 1.5
 local FALL_GRACE = 4
 
 local PIT_R = 109
 local PIT_BOTTOM = -46
-local R_IN = 113
-local R_OUT = 213
-local R_WALL = 218
+local R_IN = 109.5
+local R_OUT = 219
+local R_WALL = 219
 local DROP = 64
 
-local SPIKE_FROM, SPIKE_TO = 14, 46
+local SPIKE_FROM, SPIKE_TO = 16, 46
 local SPIKE_ROWS, SPIKE_COLS = 8, 10
 local SPIKE_CYCLE, SPIKE_WARN, SPIKE_UP = 2.4, 0.6, 0.6
 
@@ -31,16 +32,17 @@ local JETTY_R = 72
 local ROUTES = { 101, 89, 77 }
 
 local BLADE_FROM, BLADE_TO = 105, 141
-local BLADE_IN, BLADE_OUT = 128, 192
+local BLADE_IN, BLADE_OUT = R_IN, R_OUT
 local BLADE_BEAMS = { 110, 115, 120, 125, 130, 135 }
-local BLADE_PIVOTS = { 144, 176 }
+local BLADE_PIVOTS = { 123, 150.5, 178, 205.5 }
 local BLADE_PIVOT_H = 24
 local BLADE_ARM = 20
 local BLADE_SWING = math.rad(50)
 local BLADE_PERIOD = 2.0
 
 local RAMP_FROM, RAMP_TOP, RAMP_END = 146, 186, 200
-local RAMP_IN, RAMP_OUT = 125, 200
+local RAMP_IN, RAMP_OUT = 125, 217.5
+local BOULDER_LANES = 9
 local RAMP_H = 20
 local BOULDER_SIZE = 9
 local BOULDER_SPEED = 30
@@ -55,9 +57,9 @@ local FIRE_SEGS = 8
 local FIRE_STEP = 1.6
 
 local STOMP_FROM, STOMP_TO = 314, 348
-local STOMP_IN, STOMP_OUT = 128, 198
+local STOMP_IN, STOMP_OUT = R_IN, R_OUT
 local STOMP_ROWS = { 319, 325, 331, 337, 343 }
-local STOMP_COLS = 5
+local STOMP_COLS = 8
 local STOMP_CYCLE = 2.8
 local STOMP_LIFT = 12
 
@@ -77,7 +79,7 @@ local WARN = Color3.fromRGB(210, 40, 30)
 local AMBER = Color3.fromRGB(240, 160, 40)
 
 local CHECKPOINTS = {
-	{ deg = 4, r = 163, up = 0 },
+	{ deg = 6, r = 163, up = 0 },
 	{ deg = 48.5, r = 125, up = 0 },
 	{ deg = 101, r = 118, up = 0 },
 	{ deg = 143, r = 162, up = 0 },
@@ -261,6 +263,9 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		end
 	end
 	local function radialWall(name: string, deg: number, r0: number, r1: number, y0: number, y1: number)
+		if r1 - r0 < 1 then
+			return
+		end
 		blk(name, deg, (r0 + r1) / 2, y0, y1, r1 - r0, 2, TRAVERTINE, Enum.Material.Limestone)
 		ghost(blk(name .. "Cap", deg, (r0 + r1) / 2, y1, y1 + 0.7, r1 - r0, 3, GOLD, Enum.Material.Marble))
 	end
@@ -284,31 +289,30 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 
 	local wallTop = floorY + 14
 
-	-- ===== start and finish =====
-	ghost(blk("FinishLine", 0, (R_IN + R_OUT) / 2, floorY, floorY + 0.15, R_OUT - R_IN, 3, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic))
-	for _, r in ipairs({ R_IN - 3, R_OUT + 3 }) do
-		blk("Pylon", 0, r, floorY, floorY + 34, 7, 7, MARBLE, Enum.Material.Marble)
-		ghost(blk("PylonBand", 0, r, floorY + 28, floorY + 30, 8, 8, GOLD, Enum.Material.Metal))
-		brazier(at(0, r, floorY + 34))
+	-- ===== start =====
+	local mid = (R_IN + R_OUT) / 2
+	ghost(blk("StartLine", START_DEG, mid, floorY, floorY + 0.15, R_OUT - R_IN, 3, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic))
+	for _, r in ipairs({ R_IN + 3.5, R_OUT - 4 }) do
+		blk("Pylon", START_DEG, r, floorY, floorY + 34, 7, 7, MARBLE, Enum.Material.Marble)
+		ghost(blk("PylonBand", START_DEG, r, floorY + 28, floorY + 30, 8, 8, GOLD, Enum.Material.Metal))
+		brazier(at(START_DEG, r, floorY + 34))
 	end
-	ghost(blk("Lintel", 0, (R_IN + R_OUT) / 2, floorY + 26, floorY + 29, R_OUT - R_IN, 3, MARBLE, Enum.Material.Marble))
+	ghost(blk("Lintel", START_DEG, mid, floorY + 26, floorY + 29, R_OUT - R_IN, 3, MARBLE, Enum.Material.Marble))
 	for k = 0, 5 do
-		local r = R_IN + 9 + k * (R_OUT - R_IN - 18) / 5
 		if k ~= 2 and k ~= 3 then
-			ghost(blk("Banner", 0, r, floorY + 15, floorY + 26, 10, 0.4, CRIMSON, Enum.Material.Fabric))
+			ghost(blk("Banner", START_DEG, R_IN + 12 + k * (R_OUT - R_IN - 24) / 5, floorY + 15, floorY + 26, 10, 0.4, CRIMSON, Enum.Material.Fabric))
 		end
 	end
-	do
-		local board = ghost(blk("Sign", 0, (R_IN + R_OUT) / 2, floorY + 29, floorY + 38, 44, 2, STONE_DARK, Enum.Material.Marble))
+	local function sign(board: BasePart, text: string, w: number, h: number)
 		for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
 			local gui = Instance.new("SurfaceGui")
 			gui.Face = face
-			gui.CanvasSize = Vector2.new(880, 180)
+			gui.CanvasSize = Vector2.new(w, h)
 			local label = Instance.new("TextLabel")
 			label.Size = UDim2.fromScale(0.94, 0.8)
 			label.Position = UDim2.fromScale(0.03, 0.1)
 			label.BackgroundTransparency = 1
-			label.Text = "GLADIATOR GAUNTLET"
+			label.Text = text
 			label.Font = Enum.Font.Antique
 			label.TextScaled = true
 			label.TextColor3 = GOLD
@@ -316,6 +320,59 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 			gui.Parent = board
 		end
 	end
+	sign(ghost(blk("Sign", START_DEG, mid, floorY + 29, floorY + 38, 44, 2, STONE_DARK, Enum.Material.Marble)), "GLADIATOR GAUNTLET", 880, 180)
+	for row = 0, 2 do
+		for col = 0, 4 do
+			local tip = trackCF(8.6 + row * 3.4, R_IN + 15 + col * (R_OUT - R_IN - 30) / 4, floorY + 0.12)
+			for _, turn in ipairs({ -0.62, 0.62 }) do
+				local arm = ghost(part("Arrow", Vector3.new(1.6, 0.2, 9), tip * CFrame.Angles(0, turn, 0) * CFrame.new(0, 0, 4.5), GOLD, Enum.Material.Neon))
+				arm.Transparency = 0.15
+			end
+		end
+	end
+
+	-- ===== finish: a temple front across the whole track =====
+	ghost(blk("FinishLine", FINISH_DEG, mid, floorY, floorY + 0.15, R_OUT - R_IN, 3, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic))
+	local across = R_OUT - R_IN
+	blk("TempleStep", 354.6, mid, floorY, floorY + 1.2, across, 14, MARBLE, Enum.Material.Marble)
+	blk("TempleStep", 355.4, mid, floorY + 1.2, floorY + 2.4, across, 9.5, MARBLE, Enum.Material.Marble)
+	blk("TempleWall", 357.6, mid, floorY, floorY + 36, across, 3, TRAVERTINE, Enum.Material.Limestone)
+	for k = 0, 9 do
+		local r = R_IN + 6 + k * (across - 12) / 9
+		local pos = at(355.3, r, 0)
+		drum("TempleColumn", pos, floorY + 2.4, floorY + 28.5, 5, MARBLE, Enum.Material.Marble)
+		ghost(blk("TempleCapital", 355.3, r, floorY + 28.5, floorY + 30, 6.5, 6.5, GOLD, Enum.Material.Metal))
+		ghost(blk("TempleBase", 355.3, r, floorY + 2.4, floorY + 3.4, 6.5, 6.5, MARBLE, Enum.Material.Marble))
+	end
+	ghost(blk("TempleBeam", 355.5, mid, floorY + 30, floorY + 34, across, 10, MARBLE, Enum.Material.Marble))
+	ghost(blk("TempleFrieze", 353.7, mid, floorY + 31, floorY + 33, across - 4, 0.6, GOLD, Enum.Material.Metal))
+	for k = 0, 4 do
+		ghost(blk("TemplePediment", 355.5, mid, floorY + 34 + k * 3, floorY + 37 + k * 3, across * (1 - k * 0.19), 10, if k % 2 == 0 then MARBLE else TRAVERTINE, Enum.Material.Marble))
+	end
+	sign(ghost(blk("TempleSign", 353.6, mid, floorY + 37.5, floorY + 45.5, 40, 0.6, STONE_DARK, Enum.Material.Marble)), "VICTORY", 800, 160)
+	local doorGlow = ghost(blk("TempleDoor", 356.9, mid, floorY + 2.4, floorY + 26, 22, 1, GOLD, Enum.Material.Neon))
+	do
+		local light = Instance.new("PointLight")
+		light.Color = GOLD
+		light.Range = 40
+		light.Brightness = 2
+		light.Parent = doorGlow
+		for _, r in ipairs({ mid - 16, mid + 16 }) do
+			brazier(at(354.2, r, floorY + 1.2))
+		end
+	end
+	local confetti = Instance.new("ParticleEmitter")
+	confetti.Color = ColorSequence.new(GOLD, CRIMSON)
+	confetti.Size = NumberSequence.new(0.9)
+	confetti.Lifetime = NumberRange.new(2, 3.5)
+	confetti.Speed = NumberRange.new(30, 55)
+	confetti.SpreadAngle = Vector2.new(70, 70)
+	confetti.EmissionDirection = Enum.NormalId.Back
+	confetti.Acceleration = Vector3.new(0, -30, 0)
+	confetti.Rotation = NumberRange.new(0, 360)
+	confetti.RotSpeed = NumberRange.new(-200, 200)
+	confetti.Rate = 0
+	confetti.Parent = doorGlow
 
 	-- ===== 1: spike field =====
 	type Pad = { pad: BasePart, spikes: { BasePart }, down: { CFrame }, phase: number, state: number }
@@ -374,21 +431,17 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	end
 
 	-- ===== 3: swinging blades =====
-	radialWall("BladeGate", BLADE_FROM, PIT_R, BLADE_IN - 1.5, floorY, wallTop)
-	radialWall("BladeGate", BLADE_FROM, BLADE_OUT + 1.5, R_WALL, floorY, wallTop)
-	arcWall("BladeWall", BLADE_IN - 0.75, BLADE_FROM, BLADE_TO, floorY, flat(wallTop), 1.5, TRAVERTINE, Enum.Material.Limestone)
-	arcWall("BladeWall", BLADE_OUT + 0.75, BLADE_FROM, BLADE_TO, floorY, flat(wallTop), 1.5, TRAVERTINE, Enum.Material.Limestone)
 	type Blade = { deg: number, r: number, arm: BasePart, blade: BasePart, phase: number }
 	local blades: { Blade } = {}
 	for i, deg in ipairs(BLADE_BEAMS) do
-		ghost(blk("BladeBeam", deg, (BLADE_IN + BLADE_OUT) / 2, floorY + BLADE_PIVOT_H, floorY + BLADE_PIVOT_H + 1.6, BLADE_OUT - BLADE_IN + 4, 1.6, WOOD, Enum.Material.Wood))
-		for _, r in ipairs({ BLADE_IN - 0.75, BLADE_OUT + 0.75 }) do
-			ghost(blk("BladePost", deg, r, wallTop, floorY + BLADE_PIVOT_H, 1.6, 1.6, WOOD, Enum.Material.Wood))
+		ghost(blk("BladeBeam", deg, (BLADE_IN + BLADE_OUT) / 2, floorY + BLADE_PIVOT_H, floorY + BLADE_PIVOT_H + 1.6, BLADE_OUT - BLADE_IN, 1.6, WOOD, Enum.Material.Wood))
+		for _, r in ipairs({ BLADE_IN + 0.8, BLADE_OUT - 0.8 }) do
+			ghost(blk("BladePost", deg, r, floorY, floorY + BLADE_PIVOT_H, 1.6, 1.6, WOOD, Enum.Material.Wood))
 		end
 		for j, r in ipairs(BLADE_PIVOTS) do
 			local arm = ghost(dyn("BladeArm", Vector3.new(0.6, BLADE_ARM, 0.6), IRON, Enum.Material.Metal))
 			local blade = ghost(dyn("Blade", Vector3.new(8, 3.4, 0.5), STEEL, Enum.Material.Metal))
-			table.insert(blades, { deg = deg, r = r, arm = arm, blade = blade, phase = (i - 1) * 0.6 * math.pi + (j - 1) * math.pi })
+			table.insert(blades, { deg = deg, r = r, arm = arm, blade = blade, phase = (i - 1) * 0.6 * math.pi + (j - 1) * 0.5 * math.pi })
 		end
 	end
 
@@ -429,7 +482,7 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	type Boulder = { part: BasePart, deg: number, r: number, spin: number }
 	local boulders: { Boulder } = {}
 	local function spawnBoulder()
-		local r = RAMP_IN + 6 + math.random(0, 6) * 10.5
+		local r = RAMP_IN + 6 + math.random(0, BOULDER_LANES - 1) * 10.5
 		local b = ghost(raw(fx, "Boulder", Vector3.one * BOULDER_SIZE, CFrame.new(at(RAMP_TOP - 1, r, rampTop(RAMP_TOP) + BOULDER_SIZE / 2)), STONE_DARK, Enum.Material.Slate, Enum.PartType.Ball))
 		table.insert(boulders, { part = b, deg = RAMP_TOP - 1, r = r, spin = 0 })
 	end
@@ -507,18 +560,14 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	end
 
 	-- ===== 7: crushers =====
-	radialWall("CrushGate", STOMP_FROM, PIT_R, STOMP_IN - 1.5, floorY, wallTop)
-	radialWall("CrushGate", STOMP_FROM, STOMP_OUT + 1.5, R_WALL, floorY, wallTop)
-	arcWall("CrushWall", STOMP_IN - 0.75, STOMP_FROM, STOMP_TO, floorY, flat(wallTop), 1.5, TRAVERTINE, Enum.Material.Limestone)
-	arcWall("CrushWall", STOMP_OUT + 0.75, STOMP_FROM, STOMP_TO, floorY, flat(wallTop), 1.5, TRAVERTINE, Enum.Material.Limestone)
 	type Stomper = { block: BasePart, shadow: BasePart, cf: CFrame, phase: number, h: number, state: number }
 	local stompers: { { Stomper } } = {}
 	local stompW = (STOMP_OUT - STOMP_IN) / STOMP_COLS
 	for row, deg in ipairs(STOMP_ROWS) do
 		stompers[row] = {}
-		ghost(blk("CrushBeam", deg, (STOMP_IN + STOMP_OUT) / 2, floorY + STOMP_LIFT + 11, floorY + STOMP_LIFT + 13, STOMP_OUT - STOMP_IN + 4, 3, WOOD, Enum.Material.Wood))
-		for _, r in ipairs({ STOMP_IN - 0.75, STOMP_OUT + 0.75 }) do
-			ghost(blk("CrushPost", deg, r, wallTop, floorY + STOMP_LIFT + 11, 2, 2, WOOD, Enum.Material.Wood))
+		ghost(blk("CrushBeam", deg, (STOMP_IN + STOMP_OUT) / 2, floorY + STOMP_LIFT + 11, floorY + STOMP_LIFT + 13, STOMP_OUT - STOMP_IN, 3, WOOD, Enum.Material.Wood))
+		for _, r in ipairs({ STOMP_IN + 1, STOMP_OUT - 1 }) do
+			ghost(blk("CrushPost", deg, r, floorY, floorY + STOMP_LIFT + 11, 2, 2, WOOD, Enum.Material.Wood))
 		end
 		for col = 0, STOMP_COLS - 1 do
 			local r = STOMP_IN + (col + 0.5) * stompW
@@ -550,9 +599,12 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	for i, player in ipairs(players) do
 		local row = math.floor((i - 1) / 7)
 		local col = (i - 1) % 7
-		local deg = 3 + row * 2.4
-		local r = R_IN + 20 + col * 10
+		local deg = 3 + row * 2.2
+		local r = R_IN + 22 + col * 11
 		ctx.Teleport(player, trackCF(deg, r, floorY + 3.5))
+		if not TestBots.isBot(player) then
+			remote:FireClient(player, "Look", tangent(deg))
+		end
 		progress[player] = deg
 		lastDeg[player] = deg
 		hits[player] = 0
@@ -887,6 +939,12 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 			task.wait(1 / 20)
 		end
 		setRise(0)
+		for _, player in ipairs(ctx.GetAlive()) do
+			local root = ctx.GetRoot(player)
+			if root and not TestBots.isBot(player) then
+				remote:FireClient(player, "Look", tangent(angleOf(root.Position)))
+			end
+		end
 		for i = COUNTDOWN, 1, -1 do
 			ctx.SetStatus("Gladiators, take your marks... " .. i)
 			task.wait(1)
@@ -907,7 +965,7 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 					local d = (deg - lastDeg[player] + 180) % 360 - 180
 					lastDeg[player] = deg
 					progress[player] += d
-					if progress[player] >= LAPS * 360 then
+					if progress[player] >= FINISH_DEG then
 						winner = player
 						break
 					end
@@ -926,14 +984,16 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 			if os.clock() < statusUntil then
 				ctx.SetStatus(statusMsg)
 			else
-				local lap = if leader then math.clamp(math.floor(best / 360) + 1, 1, LAPS) else 1
-				ctx.SetStatus(string.format("Run the Gauntlet! Leader: %s (lap %d/%d) | %d left | %ds", if leader then leader.Name else "-", lap, LAPS, alive, math.max(0, math.ceil(ROUND_LIMIT - t))))
+				local pct = math.clamp(math.floor((best - START_DEG) / (FINISH_DEG - START_DEG) * 100), 0, 99)
+				ctx.SetStatus(string.format("Run the Gauntlet! Leader: %s (%d%%) | %d left | %ds", if leader then leader.Name else "-", pct, alive, math.max(0, math.ceil(ROUND_LIMIT - t))))
 			end
 			task.wait(0.1)
 		end
 		running = false
 		if winner then
-			ctx.SetStatus((winner :: Player).Name .. " finished the Gauntlet and wins!")
+			ctx.SetStatus((winner :: Player).Name .. " reached the temple and wins!")
+			confetti:Emit(220)
+			task.wait(1.5)
 		else
 			local bestP = -math.huge
 			for _, player in ipairs(ctx.GetAlive()) do

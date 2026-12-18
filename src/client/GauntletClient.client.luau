@@ -72,6 +72,14 @@ local function watch(remote: RemoteEvent)
 	remote.OnClientEvent:Connect(function(kind: any, value: any)
 		if kind == "Push" and typeof(value) == "Vector3" and value.Magnitude < 200 then
 			applyPush(value)
+		elseif kind == "Look" and typeof(value) == "Vector3" and value.Magnitude > 0.5 then
+			local char = player.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local camera = workspace.CurrentCamera
+			if root and camera then
+				local dir = Vector3.new(value.X, 0, value.Z).Unit
+				camera.CFrame = CFrame.lookAt(root.Position - dir * 16 + Vector3.new(0, 7, 0), root.Position + dir * 12)
+			end
 		end
 	end)
 end
