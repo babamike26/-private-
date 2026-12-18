@@ -30,7 +30,7 @@ ENGINE_NOISE = [
     r"MeshContentProvider failed to process",
     r"Failed to load sound rbxassetid://",
     r"Unable to load plugin icon",
-    r"from cloud: ",
+    r"Failed to load (?:beta features|plugin permissions|installed plugins) from cloud: ",
     r"Clipboard text is not valid JSON",
     r"ContentId: rbxassetid://\d+ failed",
     r"Failed to apply StyleRule",

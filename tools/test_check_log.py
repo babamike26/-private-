@@ -41,6 +41,14 @@ class StudioLog(unittest.TestCase):
         )
         self.assertEqual([lvl for lvl, _ in found], ["warning"])
 
+    def test_any_creator_error_fails(self):
+        _, found, _ = levels([S + "Error [FLog::CreatorError] Round setup broke"])
+        self.assertEqual(found, [("error", "Round setup broke")])
+
+    def test_other_cloud_errors_still_fail(self):
+        _, found, _ = levels([S + "Error [FLog::CreatorError] Error: Failed to save data from cloud: timeout"])
+        self.assertEqual([lvl for lvl, _ in found], ["error"])
+
     def test_extra_ignore(self):
         _, found, _ = levels([S + "Error [FLog::CreatorError] Error: Failed to load sound 5"], ignore=["load sound"])
         self.assertEqual(found, [])
@@ -58,6 +66,10 @@ class McpConsole(unittest.TestCase):
         )
         self.assertEqual(kind, "text")
         self.assertEqual([lvl for lvl, _ in found], ["error", "warning", "error"])
+
+    def test_not_a_valid_member(self):
+        _, found, _ = levels(['Lobby is not a valid member of Workspace "Workspace"'])
+        self.assertEqual([lvl for lvl, _ in found], ["error"])
 
     def test_print_with_colon_number_is_not_an_error(self):
         _, found, _ = levels(["Score 2:3: blue wins", "Info: 12:30: break"])
@@ -97,6 +109,10 @@ class LuneOutput(unittest.TestCase):
     def test_missing_summary_fails(self):
         _, found, _ = levels(["PASS  tests/a.spec.luau: x"], kind="lune")
         self.assertEqual([lvl for lvl, _ in found], ["error"])
+
+    def test_failed_summary_without_fail_lines(self):
+        _, found, _ = levels(["PASS  tests/a.spec.luau: x", "", "1 passed, 2 failed, 3 total"])
+        self.assertEqual(found, [("error", "summary says 2 failed")])
 
     def test_zero_tests_fails(self):
         _, found, _ = levels(["0 passed, 0 failed, 0 total"])
