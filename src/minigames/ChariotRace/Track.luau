@@ -737,6 +737,36 @@ function Track.stands(): Stands
 		end
 	end
 
+	-- the top of the seats (the bleacher floor) under a pillar: the lowest surface between the headroom and the
+	-- pillar's top, found by casting down through the stands. nil if there is none.
+	local seatParams = RaycastParams.new()
+	seatParams.FilterType = Enum.RaycastFilterType.Include
+	local seatFolders: { Instance } = {}
+	for _, folderName in ipairs({ "Seats", "Walls" }) do
+		local f = col and col:FindFirstChild(folderName)
+		if f then
+			table.insert(seatFolders, f)
+		end
+	end
+	seatParams.FilterDescendantsInstances = seatFolders
+	local function seatFloor(pillar: BasePart, top: number): number?
+		local x, z = pillar.Position.X, pillar.Position.Z
+		local y = top - 0.5
+		local lowest: number? = nil
+		for _ = 1, 24 do
+			if y <= cutY + 1 then
+				break
+			end
+			local hit = workspace:Raycast(Vector3.new(x, y, z), Vector3.new(0, cutY + 1 - y, 0), seatParams)
+			if not hit then
+				break
+			end
+			lowest = hit.Position.Y
+			y = hit.Position.Y - 0.05
+		end
+		return lowest
+	end
+
 	local function cut()
 		-- ViewerBox: only the pillars (Support) that stand under the seats, on the new part of the track
 		for _, name in ipairs({ "Walls", "Seats", "Decor", "WaterInlets", "ViewerBox" }) do
@@ -754,7 +784,49 @@ function Track.stands(): Stands
 						) / 2
 						local bottom, top = p.Y - half, p.Y + half
 						local inner = if name == "ViewerBox" then WALL_R - 1 else WALL_R - 14
-						if r > inner and r < OUTER_R + 2 and bottom < cutY - 0.5 then
+						local onSeats = if name == "ViewerBox" and r > inner and r < OUTER_R + 2 and bottom < cutY - 0.5
+							then seatFloor(d, top)
+							else nil
+						if onSeats then
+							-- a pillar of the spectator box: it now stands on the seats. Its lower part becomes a
+							-- separate piece that sinks into the ground with the wall.
+							keep(d)
+							d.CanCollide = false
+							local axes = { cf0.RightVector, cf0.UpVector, cf0.LookVector }
+							local sizes = { d.Size.X, d.Size.Y, d.Size.Z }
+							local axis = 1
+							for n = 2, 3 do
+								if math.abs(axes[n].Y) > math.abs(axes[axis].Y) then
+									axis = n
+								end
+							end
+							local function sized(length: number): Vector3
+								local v = table.clone(sizes)
+								v[axis] = length
+								return Vector3.new(v[1], v[2], v[3])
+							end
+							if d.Transparency < 1 then
+								local plug = d:Clone()
+								plug:ClearAllChildren()
+								plug.Name = "WallPlug"
+								plug.Anchored = true
+								plug.CanCollide = false
+								plug.CanTouch = false
+								plug.CanQuery = false
+								plug.Size = sized(onSeats - bottom)
+								plug.CFrame = cf0 + Vector3.new(0, (bottom + onSeats) / 2 - p.Y, 0)
+								plug.Parent = plugs
+								table.insert(movers, {
+									inst = plug,
+									cf = plug.CFrame,
+									plug = true,
+									transparency = plug.Transparency,
+									drop = onSeats - floorY + 2,
+								})
+							end
+							d.Size = sized(top - onSeats)
+							d.CFrame = cf0 + Vector3.new(0, (onSeats - bottom) / 2, 0)
+						elseif r > inner and r < OUTER_R + 2 and bottom < cutY - 0.5 then
 							local upright = d.CFrame.UpVector.Y > 0.99
 							local structure = name == "Walls" or name == "Seats"
 							local seen = r < WALL_R + 12 -- the wall itself and the front row
