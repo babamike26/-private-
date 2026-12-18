@@ -12,6 +12,35 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 17, 2026 (21:50 PT) - ohBabamiki + Claude
+
+### Race to the End: rebuilt as a pillar course round the lava pit (repo change, branch babamiki/race-pillars, #62)
+
+Mike's rebuild in the test copy. File: src/minigames/RaceToTheEnd.luau (rewritten, now --!strict). The old short
+row of coloured platforms across the sand is gone.
+
+- Opening: the pit doors open like Lava Rising (LavaPit Open = true), then the whole course rises 96 studs out of
+  the pit over 4 s, with a triumphal start gate on the sand. An unseen wall rings the pit (r 110.5, as tall as the
+  tower) until GO.
+- Course: 22 stations, one every 15 degrees at r 80, counter-clockwise from a pier in front of the Emperor's Box.
+  It climbs in three levels: pillars, stair, three pumping pillars; stair, broken lintels, column stumps, the maze;
+  stair, three pistons. Landings with braziers are checkpoints.
+- Maze: 5 rows of 3 pillars. One per row holds (the safe column moves at most one per row, drawn each round);
+  the others collapse into the lava when touched and stay down.
+- Tower: a grand stair to a round terrace (r 40, 38 above the sand, a checkpoint), a winding stair round the tower
+  to the temple (floor at 52), golden pad in the middle. First to the pad wins; at the time limit the player
+  furthest along wins. TIME_LIMIT 90 -> 180.
+- Falling below the course, or stepping on the arena sand outside the start, sends a player back to their last
+  checkpoint. A player's progress may rise at most 3 stations per check, so a skipped section does not count.
+- End: every player is teleported to Lobby ViewerSpot (the Emperor's Box) when the race ends; the course and gate
+  sink, the doors close, LavaPit Open = false. GameLoop then sends everyone to the sand as usual.
+- About 1,000 anchored parts, moved together with BulkMoveTo at 20 Hz for the rise and the sink. Model request
+  M-006 asks the factory for better fire and smoke.
+
+Tested: run in Studio in the local test copy after every change, solo, no script errors; course, tower and gate
+viewed from the server camera, and Mike ran parts of it. Not seen: a round ending, the wall during the countdown,
+the maze and the pistons with more than one player. stylua, selene and rojo build were not run locally.
+
 ## Dec 17, 2026 (21:45 PT) - ohBabamiki + Claude
 
 ### Chariot Race: ring track round a water-filled pit, on under the stands (repo change, branch babamiki/chariot-ring, #60)
