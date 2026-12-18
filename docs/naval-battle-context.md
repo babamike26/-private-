@@ -167,8 +167,8 @@ Tuning constants at the top of the file: `CHUTE_STEP`, `FADE_TIME`, `GATE_TIME`,
 ## 9. Testing Naval Battle
 
 **Working folder (from 2026-12-14):** Naval Battle work happens in the git worktree
-`C:\Users\jonat\Documents\roblox-game-naval` (branch jon/naval-bots and later jon/naval-*). The main folder
-`C:\Users\jonat\Documents\roblox-game` is shared with other threads (Gladiator Duels); don't switch branches there.
+`Documents\roblox-game-naval` (branch jon/naval-bots and later jon/naval-*). The main folder
+`Documents\roblox-game` is shared with other threads (Gladiator Duels); don't switch branches there.
 Only one `rojo serve` can use port 34872 at a time.
 
 Shortcut for steps 1 to 3: `powershell -ExecutionPolicy Bypass -File tools\playtest.ps1 -Mode naval` (stops other Rojo

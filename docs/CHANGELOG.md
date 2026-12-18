@@ -493,7 +493,7 @@ Update (Dec 13, 22:30 PT): PlaytestGuard no longer clears ForceGame and bot attr
 - Settings (ServerStorage attributes): NavalBots = false turns bots off; NavalBotSkill = Easy, Medium or Hard (default Medium).
 - Files: new src/minigames/NavalBattle/Bots.luau; changed NavalBattle/Combat.luau (bot API with the same rules as players), Ship.luau (bot steering when no player is at the helm) and init.luau (4 ships with bots, crew counts in the status bar, bot cleanup). GameLoop and ctx unchanged. No overlap with mike/olympus-roll.
 - Testing: local copy, solo with 19 bots: ships sail, ram and fire, loaders work, no errors in Output. Bots get knocked off quickly (12 left after 10 s, 4 shortly after); bot toughness is the next tuning item.
-- Workflow: Naval Battle work now happens in a separate git worktree, C:\Users\jonat\Documents\roblox-game-naval, so it doesn't change what Rojo serves for other modes. Only one rojo serve can use port 34872 at a time.
+- Workflow: Naval Battle work now happens in a separate git worktree, Documents\roblox-game-naval, so it doesn't change what Rojo serves for other modes. Only one rojo serve can use port 34872 at a time.
 - Process: the F chat general post after each change is dropped (agreed by ohBabamiki and JROSE, Dec 13). The Change log, the Handoff log, the Claude notes and each PR's file list cover it. docs/naval-battle-context.md updated on jon/naval-bots (1bbaffd).
 - Live place: not changed.
 
