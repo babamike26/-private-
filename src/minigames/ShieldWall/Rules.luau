@@ -23,6 +23,15 @@ function Rules.teamSize(participants: number): number
 	return math.clamp(math.ceil(participants / 2), Rules.MIN_SLOTS, Rules.MAX_SLOTS)
 end
 
+function Rules.bench<T>(list: { T }): ({ T }, { T })
+	local kept = table.clone(list)
+	local benched = {}
+	while #kept > Rules.MAX_SLOTS * 2 do
+		table.insert(benched, table.remove(kept))
+	end
+	return kept, benched
+end
+
 function Rules.split<T>(list: { T }): ({ T }, { T })
 	local a, b = {}, {}
 	for i, item in ipairs(list) do
@@ -31,7 +40,6 @@ function Rules.split<T>(list: { T }): ({ T }, { T })
 	return a, b
 end
 
--- offsets in the formation's space: +X is forward (toward the gate), row 1 is the front row
 function Rules.slotOffsets(count: number): { Vector3 }
 	local cols = math.min(count, 3)
 	local rows = math.ceil(count / 3)
@@ -79,7 +87,6 @@ function Rules.nextDirection(history: { Direction }, roll: number): Direction
 	return if roll < 0.5 then "Front" else "Overhead"
 end
 
--- 1 or 2 for one winning team, 0 for a tie
 function Rules.leader(progressA: number, progressB: number): number
 	if math.abs(progressA - progressB) <= Rules.TIE_MARGIN then
 		return 0

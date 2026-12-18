@@ -242,6 +242,8 @@ function ShieldWall.Run(ctx: any): { Player }
 		local j = rng:NextInteger(1, i)
 		participants[i], participants[j] = participants[j], participants[i]
 	end
+	local benched: { any }
+	participants, benched = Rules.bench(participants)
 	local groupA, groupB = Rules.split(participants)
 	local size = Rules.teamSize(#participants)
 
@@ -345,6 +347,7 @@ function ShieldWall.Run(ctx: any): { Player }
 		end
 		if member.player then
 			memberOf[member.player] = nil
+			TestBots.fireClient(remote, member.player, "Locked", false)
 		end
 	end
 
@@ -367,8 +370,13 @@ function ShieldWall.Run(ctx: any): { Player }
 		}
 	end
 
+	for _, player in ipairs(benched) do
+		TestBots.fireClient(remote, player, "Join", false)
+		ctx.Eliminate(player)
+	end
 	for _, team in ipairs(teams) do
 		for i, player in ipairs(team.players) do
+			TestBots.fireClient(remote, player, "Join", true)
 			local spot = Vector3.new(START_X - 16 - rng:NextNumber(0, 6), FLOOR_TOP + 4, team.laneZ + (i % 5 - 2) * 3)
 			ctx.Teleport(player, CFrame.lookAt(spot, spot + Vector3.xAxis))
 		end
@@ -391,39 +399,50 @@ function ShieldWall.Run(ctx: any): { Player }
 	local botRound: any = nil
 	if BotKit.Skill.enabled("ShieldWall") then
 		botRound = BotKit.Round.new({ mode = "ShieldWall", folder = folder })
-		for t, team in ipairs(teams) do
-			local humans = #team.players
-			for s = humans + 1, #team.slots do
-				local slot = team.slots[s]
-				task.spawn(function()
-					local ok, model = pcall(
-						BotKit.Body.newCharacter,
-						`Legionary {t}-{s}`,
-						slotCFrame(team, slot) + Vector3.new(0, 3, 0),
-						folder
-					)
-					if not ok or phase == "Over" or slot.member then
-						if ok then
-							model:Destroy()
-						end
+		local function freeSlot(team: Team): Slot?
+			for s = #team.slots, 1, -1 do
+				if not team.slots[s].member then
+					return team.slots[s]
+				end
+			end
+			return nil
+		end
+		local function spawnBot(team: Team, name: string)
+			for _ = 1, 3 do
+				local start = freeSlot(team)
+				if phase == "Over" or not start then
+					return
+				end
+				local ok, model =
+					pcall(BotKit.Body.newCharacter, name, slotCFrame(team, start) + Vector3.new(0, 3, 0), folder)
+				if ok then
+					local slot = freeSlot(team)
+					local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+					local humanoid = model:FindFirstChildOfClass("Humanoid")
+					if phase == "Over" or not slot or not root or not humanoid then
+						model:Destroy()
 						return
 					end
 					botRound.add({ body = BotKit.Body.humanoid(model), actions = {} })
-					local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-					local humanoid = model:FindFirstChildOfClass("Humanoid")
-					if root and humanoid then
-						lock(slot, {
-							player = nil,
-							model = model,
-							root = root,
-							humanoid = humanoid,
-							ai = true,
-							stance = nil,
-							raisedAt = nil,
-							stunnedUntil = 0,
-						})
-					end
-				end)
+					lock(slot, {
+						player = nil,
+						model = model,
+						root = root,
+						humanoid = humanoid,
+						ai = true,
+						stance = nil,
+						raisedAt = nil,
+						stunnedUntil = 0,
+					})
+					return
+				end
+				warn("Shield Wall: bot load failed, retrying: " .. tostring(model))
+				task.wait(0.5)
+			end
+		end
+		for t, team in ipairs(teams) do
+			for b = 1, #team.slots - #team.players do
+				task.spawn(spawnBot, team, `Legionary {t}-{b}`)
 			end
 		end
 		botRound.start()

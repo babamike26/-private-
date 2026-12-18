@@ -69,7 +69,7 @@ Remotes.list = {
 		toServer = {
 			Raise = { args = { Guard.oneOf("Front", "Overhead") }, gap = 0.1 },
 		},
-		toClient = { "Locked", "Volley", "Hit" },
+		toClient = { "Join", "Locked", "Volley", "Hit" },
 	},
 	SharkPlatform = {
 		owner = "src/minigames/SharkPlatform.luau",

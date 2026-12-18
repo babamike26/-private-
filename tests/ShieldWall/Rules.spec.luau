@@ -11,6 +11,22 @@ return function(t)
 		expect(Rules.teamSize(40)).toBe(9)
 	end)
 
+	t.test("players past 18 sit out so every player has a slot", function()
+		local list = {}
+		for i = 1, 20 do
+			list[i] = i
+		end
+		local kept, benched = Rules.bench(list)
+		expect(#kept).toBe(18)
+		expect(#benched).toBe(2)
+		local a, b = Rules.split(kept)
+		expect(#a <= Rules.teamSize(#kept)).toBe(true)
+		expect(#b <= Rules.teamSize(#kept)).toBe(true)
+		local few, none = Rules.bench({ 1, 2, 3 })
+		expect(#few).toBe(3)
+		expect(#none).toBe(0)
+	end)
+
 	t.test("split alternates players between the two teams", function()
 		local a, b = Rules.split({ "p1", "p2", "p3" })
 		expect(#a).toBe(2)

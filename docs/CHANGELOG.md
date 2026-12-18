@@ -30,6 +30,8 @@ Design settled with J-Rose on Dec 18 (grill-me, 12 picks). Two legions race to t
 - Volleys every 11-14 s (first after 6 s): Front or Overhead, warning 2.5 s down to 1.2 s with the leader's
   progress. Wrong or no shield = stunned 3 s and the formation stops 1.5 s. A raise counts only after the warning.
 - Win: first through its gate. At 120 s the formation further along wins; within 1% both teams win.
+- More than 18 players: the extras sit out the round with a message. A bot whose slot a player took locks into
+  another empty slot; a failed bot load retries up to 3 times.
 - tests/Net/Remotes.spec.luau: "Front" added to the good samples so one-of checks with other words are tested.
 
 ## Dec 17, 2026 (20:45 PT) - JROSE + Claude

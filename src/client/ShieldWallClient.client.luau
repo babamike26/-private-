@@ -94,12 +94,17 @@ local function bind(remote: RemoteEvent)
 	setHint("Shields: Q = FRONT   E = OVERHEAD")
 end
 
-local function teardown()
+local function unbind()
 	if bound then
 		ContextActionService:UnbindAction(FRONT_ACTION)
 		ContextActionService:UnbindAction(OVERHEAD_ACTION)
 		bound = false
+		setHint("You are out of the wall.")
 	end
+end
+
+local function teardown()
+	unbind()
 	if gui then
 		gui:Destroy()
 		gui = nil
@@ -162,16 +167,24 @@ local function watch(remote: RemoteEvent)
 		local p = remote:GetAttribute("Phase")
 		if p == "Over" then
 			teardown()
-		elseif not bound then
-			setHint("Step on a glowing slot in your lane!")
 		end
 	end
 	table.insert(conns, remote:GetAttributeChangedSignal("Phase"):Connect(phase))
 	table.insert(
 		conns,
 		remote.OnClientEvent:Connect(function(kind: any, a: any, b: any)
-			if kind == "Locked" and a == true then
-				bind(remote)
+			if kind == "Join" then
+				setHint(
+					if a == true
+						then "Step on a glowing slot in your lane!"
+						else "The legions are full. Watch this round!"
+				)
+			elseif kind == "Locked" then
+				if a == true then
+					bind(remote)
+				else
+					unbind()
+				end
 			elseif kind == "Volley" and (a == "Front" or a == "Overhead") and type(b) == "number" then
 				if bound then
 					showVolley(a, math.clamp(b, 0.2, 5))
