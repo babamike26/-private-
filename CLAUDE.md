@@ -40,7 +40,10 @@ only the part you need: [overview](docs/guide/overview.md), [world and arena](do
 - The server is authoritative: validate every value from a RemoteEvent or RemoteFunction.
 - Almost no comments: only for a hidden danger or a reason the code cannot show. No header blocks or banners.
 - Edit `src/`, `tests/`, `tools/`, `docs/`. Never commit `*.rbxl`, `snapshots/`, `builds/`.
-- Model meshes load by asset ID from `src/shared/ModelAssets.luau`. Blender generators are in `tools/models/`.
+- Model meshes load by asset ID from `src/shared/ModelAssets.luau`.
+- `tools/models/`: headless Blender generators for model sets (`lib/rbxkit.py` helpers, `naval/make_*.py`). They
+  write to `$NAVAL_OUT`, never into the repo. `gen_meshmap.py` rebuilds `src/minigames/NavalBattle/NavalMeshMap.luau`
+  (run stylua after it). Claim a script with an issue before you edit the other person's script.
 
 ## Before saying a change is done
 
