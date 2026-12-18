@@ -44,6 +44,10 @@ local STONE = Color3.fromRGB(205, 195, 175)
 local GOLD = Color3.fromRGB(212, 175, 55)
 local RED = Color3.fromRGB(150, 24, 28)
 local BRONZE = Color3.fromRGB(150, 105, 50)
+local TERRACOTTA = Color3.fromRGB(168, 82, 52)
+local LAPIS = Color3.fromRGB(46, 84, 140)
+local PURPLE = Color3.fromRGB(98, 48, 110)
+local DARK = Color3.fromRGB(88, 76, 66)
 local UP = CFrame.Angles(0, 0, math.rad(90)) -- stands a cylinder upright
 
 -- station k (1..19) sits at START_DEG + k * STEP_DEG. height = top above the sand.
@@ -246,11 +250,32 @@ function Race.Run(ctx: any): { Player }
 	end
 
 	-- a Roman pillar standing in the lava: shaft, a round cushion, and a square top to stand on
+	local accent = TERRACOTTA -- the colour of the level being built
+	local function deco(p: BasePart): BasePart
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = false
+		return p
+	end
 	local function pillar(deg: number, r: number, top: number, cap: number, trim: Color3?)
 		local at = polar(deg, r, 0)
-		drum("Shaft", at, cap * 0.31, PIT_BOTTOM, top - 2.6, MARBLE, Enum.Material.Marble)
+		drum("Shaft", at, cap * 0.31, PIT_BOTTOM, top - 3.4, MARBLE, Enum.Material.Marble)
+		drum("Neck", at, cap * 0.35, top - 3.4, top - 2.6, GOLD, Enum.Material.Metal)
 		drum("Cushion", at, cap * 0.42, top - 2.6, top - 1.4, trim or STONE, if trim then Enum.Material.Metal else Enum.Material.Limestone)
 		part("Top", Vector3.new(cap, 1.4, cap), frame(deg, r, top - 0.7), MARBLE, Enum.Material.Marble)
+		-- a mosaic panel set into the top, and bands round the shaft
+		deco(part("Mosaic", Vector3.new(cap - 2.4, 0.12, cap - 2.4), frame(deg, r, top + 0.04), accent, Enum.Material.Slate))
+		deco(part("MosaicInner", Vector3.new(cap - 5, 0.12, cap - 5), frame(deg, r, top + 0.07), MARBLE, Enum.Material.Marble))
+		if cap >= 8 then
+			deco(drum("MosaicDisc", Vector3.new(at.X, 0, at.Z), cap * 0.13, top + 0.08, top + 0.2, GOLD, Enum.Material.Metal))
+			drum("ShaftBand", at, cap * 0.34, top - 13, top - 12, STONE, Enum.Material.Limestone)
+			drum("ShaftBand", at, cap * 0.34, top - 25, top - 24, STONE, Enum.Material.Limestone)
+		end
+		if trim then
+			-- moving pillars carry a glowing band so they read as different
+			local band = drum("GlowBand", at, cap * 0.33, top - 6, top - 5.4, Color3.fromRGB(255, 150, 60), Enum.Material.Neon)
+			deco(band)
+		end
 	end
 	local function brazier(at: Vector3)
 		drum("BrazierStand", at, 0.6, at.Y, at.Y + 3.2, BRONZE, Enum.Material.Metal)
@@ -274,8 +299,26 @@ function Race.Run(ctx: any): { Player }
 		end
 		part("LandingTrim", Vector3.new(19.6, 1, 21.6), frame(deg, RING_R, top - 1.7), GOLD, Enum.Material.Metal)
 		part("Landing", Vector3.new(18, 1.4, 20), frame(deg, RING_R, top - 0.7), MARBLE, Enum.Material.Marble)
+		deco(part("Mosaic", Vector3.new(14.5, 0.12, 16.5), frame(deg, RING_R, top + 0.04), accent, Enum.Material.Slate))
+		deco(part("MosaicInner", Vector3.new(11.5, 0.12, 13.5), frame(deg, RING_R, top + 0.07), MARBLE, Enum.Material.Marble))
+		deco(part("MosaicCore", Vector3.new(4, 0.12, 4), frame(deg, RING_R, top + 0.1) * CFrame.Angles(0, math.rad(45), 0), GOLD, Enum.Material.Metal))
 		for _, dr in ipairs({ -7.4, 7.4 }) do
 			brazier(polar(deg, RING_R + dr, top))
+		end
+		-- a post with a gold orb on each corner, and two tall standards on the outer side
+		local cf = frame(deg, RING_R, top)
+		for _, x in ipairs({ -8.3, 8.3 }) do
+			for _, z in ipairs({ -9.3, 9.3 }) do
+				local at = (cf * CFrame.new(x, 0, z)).Position
+				drum("CornerPost", at, 0.6, top, top + 2.6, MARBLE, Enum.Material.Marble)
+				deco(part("CornerOrb", Vector3.new(1.7, 1.7, 1.7), CFrame.new(at.X, top + 3.3, at.Z), GOLD, Enum.Material.Metal, Enum.PartType.Ball))
+				if x > 0 then
+					drum("Standard", at, 0.35, top + 4, top + 17, BRONZE, Enum.Material.Metal)
+					deco(part("StandardBar", Vector3.new(0.4, 0.4, 3.6), cf * CFrame.new(x, 16.4, z), GOLD, Enum.Material.Metal))
+					deco(part("StandardCloth", Vector3.new(0.2, 7, 3.2), cf * CFrame.new(x, 12.6, z), RED, Enum.Material.Fabric))
+					deco(part("StandardEagle", Vector3.new(1.6, 1.6, 1.6), CFrame.new(at.X, top + 17.8, at.Z), GOLD, Enum.Material.Metal, Enum.PartType.Ball))
+				end
+			end
 		end
 	end
 	-- a flight of steps from one height to another, across one station (along the course) or along a
@@ -290,6 +333,12 @@ function Race.Run(ctx: any): { Player }
 			local top = from.Y + rise * (if rise > 0 then i else i - 1)
 			local cf = CFrame.lookAt(Vector3.new(mid.X, top - 2, mid.Z), Vector3.new(mid.X, top - 2, mid.Z) + dir)
 			part("Step", Vector3.new(width, 4, tread), cf, MARBLE, Enum.Material.Marble)
+			-- a low wall each side with a gold rail, and a coloured runner down the middle
+			for _, side in ipairs({ -1, 1 }) do
+				part("StairWall", Vector3.new(1.2, 2.6, tread), cf * CFrame.new(side * (width / 2 - 0.6), 3.3, 0), STONE, Enum.Material.Limestone)
+				deco(part("StairRail", Vector3.new(1.5, 0.4, tread), cf * CFrame.new(side * (width / 2 - 0.6), 4.8, 0), GOLD, Enum.Material.Metal))
+			end
+			deco(part("Runner", Vector3.new(width - 9, 0.1, tread), cf * CFrame.new(0, 2.04, 0), accent, Enum.Material.Fabric))
 		end
 		-- piers under the two ends and the middle
 		for _, f in ipairs({ 0.12, 0.5, 0.88 }) do
@@ -316,9 +365,19 @@ function Race.Run(ctx: any): { Player }
 		end
 	end
 
+	-- low posts with orbs down both sides of the pier
+	for _, side in ipairs({ -1, 1 }) do
+		for n = 0, 3 do
+			local at = (frame(START_DEG, RING_R - 6 + n * 11, floorY) * CFrame.new(0, 0, side * 8.2)).Position
+			drum("PierPost", at, 0.6, floorY, floorY + 2.6, MARBLE, Enum.Material.Marble)
+			deco(part("PierOrb", Vector3.new(1.7, 1.7, 1.7), CFrame.new(at.X, floorY + 3.3, at.Z), GOLD, Enum.Material.Metal, Enum.PartType.Ball))
+		end
+	end
+
 	for k, st in ipairs(STATIONS) do
 		local deg = START_DEG + k * STEP_DEG
 		local top = floorY + st.height
+		accent = if k <= 9 then TERRACOTTA elseif k <= 17 then LAPIS else PURPLE
 		if st.kind == "pillar" then
 			pillar(deg, RING_R, top, CAP)
 		elseif st.kind == "moving" then
@@ -395,6 +454,57 @@ function Race.Run(ctx: any): { Player }
 	drum("TerraceTrim", centre, TERRACE_R + 0.8, terraceTop - 2.4, terraceTop - 1.4, GOLD, Enum.Material.Metal)
 	drum("Terrace", centre, TERRACE_R, terraceTop - 1.4, terraceTop, MARBLE, Enum.Material.Marble)
 	drum("TowerDrum", centre, TEMPLE_R + 0.4, terraceTop, templeTop - 2.4, STONE, Enum.Material.Limestone)
+	-- the lower tower: pilasters all round, two gold bands, dark arched niches between the pilasters
+	drum("TowerBand", centre, TERRACE_R - 3.5, terraceTop - 9, terraceTop - 8, GOLD, Enum.Material.Metal)
+	drum("TowerBand", centre, TERRACE_R - 3.5, floorY + 6, floorY + 7, GOLD, Enum.Material.Metal)
+	for n = 0, 23 do
+		local deg = n * 15
+		local baseY = floorY - 30
+		deco(part(
+			"Pilaster",
+			Vector3.new(1.4, terraceTop - 2.4 - baseY, 2.6),
+			frame(deg, TERRACE_R - 3.6, (terraceTop - 2.4 + baseY) / 2),
+			MARBLE,
+			Enum.Material.Marble
+		))
+		deco(part("PilasterCap", Vector3.new(2, 1.2, 3.4), frame(deg, TERRACE_R - 3.4, terraceTop - 3.4), GOLD, Enum.Material.Metal))
+		deco(part("Niche", Vector3.new(0.6, 14, 5), frame(deg + 7.5, TERRACE_R - 3.9, terraceTop - 18), DARK, Enum.Material.Slate))
+		deco(part(
+			"NicheArch",
+			Vector3.new(0.6, 5, 5),
+			frame(deg + 7.5, TERRACE_R - 3.9, terraceTop - 11),
+			DARK,
+			Enum.Material.Slate,
+			Enum.PartType.Cylinder
+		))
+	end
+	-- the terrace: a mosaic ring and a balustrade all round, open where the grand stair arrives
+	deco(drum("TerraceMosaic", centre, TERRACE_R - 1.5, terraceTop + 0.02, terraceTop + 0.1, PURPLE, Enum.Material.Slate))
+	deco(drum("TerraceMosaicInner", centre, TERRACE_R - 3, terraceTop + 0.02, terraceTop + 0.14, MARBLE, Enum.Material.Marble))
+	for n = 0, 35 do
+		local deg = lastDeg + n * 10
+		local away = math.abs((deg - lastDeg + 180) % 360 - 180)
+		if away > 16 then
+			local at = polar(deg, TERRACE_R - 0.9, 0)
+			drum("Baluster", at, 0.55, terraceTop, terraceTop + 2.8, MARBLE, Enum.Material.Marble)
+			local awayNext = math.abs((deg + 10 - lastDeg + 180) % 360 - 180)
+			if awayNext > 16 then
+				part("TerraceRail", Vector3.new(0.9, 0.6, 7.2), frame(deg + 5, TERRACE_R - 0.9, terraceTop + 3.1), GOLD, Enum.Material.Metal)
+			end
+		end
+	end
+	-- the upper tower: pilasters on the side the winding stair does not cover
+	for n = 0, 6 do
+		local deg = lastDeg + SPIRAL_FROM + SPIRAL_SWEEP + 22 + n * 26
+		deco(part(
+			"Pilaster",
+			Vector3.new(1.2, templeTop - 2.4 - terraceTop, 2.2),
+			frame(deg, TEMPLE_R + 0.7, (templeTop - 2.4 + terraceTop) / 2),
+			MARBLE,
+			Enum.Material.Marble
+		))
+		deco(part("Niche", Vector3.new(0.5, 8, 4), frame(deg + 13, TEMPLE_R + 0.5, terraceTop + 5.5), DARK, Enum.Material.Slate))
+	end
 	for _, dd in ipairs({ -16, 16 }) do
 		brazier(polar(lastDeg + dd, TERRACE_R - 3, terraceTop))
 	end
@@ -412,6 +522,9 @@ function Race.Run(ctx: any): { Player }
 			MARBLE,
 			Enum.Material.Marble
 		)
+		part("SpiralWall", Vector3.new(1.2, 2.8, tread), frame(deg, spiralOut - 0.6, top + 1.4), STONE, Enum.Material.Limestone)
+		deco(part("SpiralRail", Vector3.new(1.5, 0.4, tread), frame(deg, spiralOut - 0.6, top + 3), GOLD, Enum.Material.Metal))
+		deco(part("Runner", Vector3.new(5, 0.1, tread - 0.4), frame(deg, (spiralIn + spiralOut) / 2 - 0.4, top + 0.04), PURPLE, Enum.Material.Fabric))
 	end
 
 	-- the head of the winding stair: a broad threshold that carries the last step into the temple floor (a hair
@@ -467,6 +580,40 @@ function Race.Run(ctx: any): { Player }
 	glow.Parent = pad
 	for _, deg in ipairs({ 45, 135, 225, 315 }) do
 		brazier(polar(deg, 12, templeTop))
+	end
+	-- rings in the floor round the pad, gold dust rising from it, orbs along the cornice and a spire
+	deco(drum("FloorRing", centre, PAD_R + 4.5, templeTop + 0.02, templeTop + 0.08, RED, Enum.Material.Slate))
+	deco(drum("FloorRingInner", centre, PAD_R + 3, templeTop + 0.02, templeTop + 0.12, MARBLE, Enum.Material.Marble))
+	deco(drum("FloorRingGold", centre, PAD_R + 1, templeTop + 0.02, templeTop + 0.16, GOLD, Enum.Material.Metal))
+	local dust = Instance.new("ParticleEmitter")
+	dust.Rate = 14
+	dust.Lifetime = NumberRange.new(2, 3)
+	dust.Speed = NumberRange.new(2, 4)
+	dust.SpreadAngle = Vector2.new(25, 25)
+	dust.EmissionDirection = Enum.NormalId.Right -- the pad is a cylinder on its side: Right points up
+	dust.LightEmission = 1
+	dust.Color = ColorSequence.new(Color3.fromRGB(255, 220, 120))
+	dust.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0) })
+	dust.Parent = pad
+	for n = 0, 11 do
+		local at = polar(n * 30, TEMPLE_R - 0.6, 0)
+		deco(part("CorniceOrb", Vector3.new(2, 2, 2), CFrame.new(at.X, templeTop + 20, at.Z), GOLD, Enum.Material.Metal, Enum.PartType.Ball))
+	end
+	deco(drum("Spire", centre, 0.5, templeTop + 26.5, templeTop + 33, GOLD, Enum.Material.Metal))
+	deco(part("SpireOrb", Vector3.new(2.2, 2.2, 2.2), CFrame.new(0, templeTop + 34, 0), GOLD, Enum.Material.Metal, Enum.PartType.Ball))
+	-- embers rising out of the lava round the pit
+	for n = 0, 9 do
+		local ember = deco(part("Embers", Vector3.new(10, 0.4, 10), CFrame.new(polar(n * 36 + 10, if n % 2 == 0 then 58 else 100, LAVA_Y + 2)), DARK, Enum.Material.Slate))
+		ember.Transparency = 1
+		local sparks = Instance.new("ParticleEmitter")
+		sparks.Rate = 7
+		sparks.Lifetime = NumberRange.new(4, 6)
+		sparks.Speed = NumberRange.new(6, 11)
+		sparks.SpreadAngle = Vector2.new(18, 18)
+		sparks.LightEmission = 1
+		sparks.Color = ColorSequence.new(Color3.fromRGB(255, 150, 50))
+		sparks.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 0) })
+		sparks.Parent = ember
 	end
 
 	-- the start: a triumphal gate on the sand at the head of the pier, and a barrier until GO. The gate rises
@@ -658,13 +805,13 @@ function Race.Run(ctx: any): { Player }
 		setPitOpen(true)
 		moveDoors(0, 1, 3)
 		ctx.SetStatus("Pillars rise from the lava!")
-		local steps = 4 * 30
+		local steps = 4 * 20
 		for i = 1, steps do
 			local t = i / steps
 			local e = t * t * (3 - 2 * t)
 			setRise(RISE * (1 - e))
 			setGate(GATE_DROP * (1 - e))
-			task.wait(1 / 30)
+			task.wait(1 / 20)
 		end
 
 		-- the moving pillars
@@ -777,14 +924,14 @@ function Race.Run(ctx: any): { Player }
 		return falling
 	end
 	if ok then
-		local steps = 2 * 30
+		local steps = 2 * 20
 		for i = 1, steps do
 			local t = i / steps
 			local e = t * t * (3 - 2 * t)
 			setRise(RISE * e)
 			setGate(GATE_DROP * e)
 			rescue(false)
-			task.wait(1 / 30)
+			task.wait(1 / 20)
 		end
 		local deadline = os.clock() + 2.5
 		while rescue(false) > 0 and os.clock() < deadline do
