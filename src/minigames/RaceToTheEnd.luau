@@ -338,10 +338,15 @@ function Race.Run(ctx: any): { Player }
 		brazier(polar(deg, 12, templeTop))
 	end
 
-	-- the start: two columns and a banner on the sand at the head of the pier, and a barrier until GO
+	-- the start: a triumphal gate on the sand at the head of the pier, and a barrier until GO. The gate rises
+	-- out of the ground with the course and sinks again at the end.
 	local gate = Instance.new("Model")
 	gate.Name = "StartGate"
 	gate.Parent = arena
+	local gateParts: { BasePart } = {}
+	local gateBase: { CFrame } = {}
+	local GATE_R = PIT_R + 6
+	local GATE_DROP = 36
 	local function gatePart(name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
 		local p = Instance.new("Part")
 		p.Name = name
@@ -350,37 +355,98 @@ function Race.Run(ctx: any): { Player }
 		p.CFrame = cf
 		p.Color = color
 		p.Material = mat
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
 		if shape then
 			p.Shape = shape
 		end
 		p.Parent = gate
+		table.insert(gateParts, p)
+		table.insert(gateBase, cf)
 		return p
 	end
-	for _, side in ipairs({ -1, 1 }) do
-		local at = polar(START_DEG + side * 6, PIT_R + 5, 0)
-		gatePart("GateColumn", Vector3.new(20, 3, 3), CFrame.new(at.X, floorY + 10, at.Z) * UP, MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
-		gatePart("GateCap", Vector3.new(4, 1.2, 4), CFrame.new(at.X, floorY + 20.6, at.Z), GOLD, Enum.Material.Metal)
+	-- X of `at` runs outward, Z along the gate; (z, y) below are along the gate and up from the sand
+	local at = frame(START_DEG, GATE_R, floorY)
+	local function block(name: string, size: Vector3, z: number, y: number, color: Color3, mat: Enum.Material): Part
+		return gatePart(name, size, at * CFrame.new(0, y, z), color, mat)
 	end
-	local banner = gatePart("GateBanner", Vector3.new(0.4, 5, 24), frame(START_DEG, PIT_R + 5, floorY + 17), RED, Enum.Material.Fabric)
-	banner.CanCollide = false
+	for _, side in ipairs({ -1, 1 }) do
+		local z = side * 14
+		block("GatePlinth", Vector3.new(8, 2, 8), z, 1, STONE, Enum.Material.Limestone)
+		block("GatePier", Vector3.new(6, 20, 6), z, 12, MARBLE, Enum.Material.Marble)
+		block("GatePierBand", Vector3.new(6.6, 1, 6.6), z, 8, GOLD, Enum.Material.Metal)
+		block("GateCapital", Vector3.new(7.4, 1.4, 7.4), z, 22.7, GOLD, Enum.Material.Metal)
+		-- a red pennant on the front of each pier
+		local pennant = block("GatePennant", Vector3.new(0.3, 9, 3.4), z, 15, RED, Enum.Material.Fabric)
+		pennant.CFrame = at * CFrame.new(3.2, 15, z)
+		gateBase[#gateBase] = pennant.CFrame
+		pennant.CanCollide = false
+		-- a wedge under the beam on the inner side, so the opening reads as an arch
+		local wedge = Instance.new("WedgePart")
+		wedge.Name = "GateArch"
+		wedge.Anchored = true
+		wedge.Size = Vector3.new(5, 5, 5)
+		wedge.Color = MARBLE
+		wedge.Material = Enum.Material.Marble
+		wedge.CFrame = at * CFrame.new(0, 20.9, side * 8.5) * CFrame.Angles(0, if side > 0 then math.pi else 0, math.pi)
+		wedge.Parent = gate
+		table.insert(gateParts, wedge)
+		table.insert(gateBase, wedge.CFrame)
+	end
+	block("GateBeam", Vector3.new(6.6, 2, 35.4), 0, 24.4, MARBLE, Enum.Material.Marble)
+	block("GateCornice", Vector3.new(7.6, 0.8, 36.8), 0, 25.8, GOLD, Enum.Material.Metal)
+	local sign = block("GateSign", Vector3.new(5.4, 7, 32), 0, 29.7, RED, Enum.Material.SmoothPlastic)
+	block("GateTop", Vector3.new(7.6, 0.9, 34), 0, 33.65, GOLD, Enum.Material.Metal)
+	for _, side in ipairs({ -1, 1 }) do
+		local urn = gatePart("GateUrn", Vector3.new(3, 3, 3), at * CFrame.new(0, 35.6, side * 14), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+		local fire = Instance.new("Fire")
+		fire.Heat = 10
+		fire.Size = 7
+		fire.Parent = urn
+	end
 	for _, side in ipairs({ Enum.NormalId.Left, Enum.NormalId.Right }) do
 		local gui = Instance.new("SurfaceGui")
 		gui.Face = side
 		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 		gui.PixelsPerStud = 20
 		gui.LightInfluence = 0
+		local frameUi = Instance.new("Frame")
+		frameUi.Size = UDim2.fromScale(1, 1)
+		frameUi.BackgroundColor3 = Color3.fromRGB(110, 18, 22)
+		frameUi.BorderSizePixel = 0
+		frameUi.Parent = gui
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = GOLD
+		stroke.Thickness = 6
+		stroke.Parent = frameUi
 		local label = Instance.new("TextLabel")
-		label.Size = UDim2.fromScale(1, 1)
+		label.Size = UDim2.fromScale(0.88, 0.7) -- well inside the board, so no letter is cut off
+		label.Position = UDim2.fromScale(0.06, 0.15)
 		label.BackgroundTransparency = 1
 		label.Font = Enum.Font.Bodoni
 		label.TextScaled = true
 		label.TextColor3 = Color3.fromRGB(255, 214, 110)
 		label.Text = "RACE TO THE END"
-		label.Parent = gui
-		gui.Parent = banner
+		label.Parent = frameUi
+		gui.Parent = sign
 	end
-	local barrier = gatePart("StartBarrier", Vector3.new(1, 14, 26), frame(START_DEG, PIT_R + 2, floorY + 7), Color3.fromRGB(255, 255, 255), Enum.Material.ForceField)
+	local function setGate(down: number)
+		local cfs = table.create(#gateBase) :: { CFrame }
+		for n, cf in ipairs(gateBase) do
+			cfs[n] = cf + Vector3.new(0, -down, 0)
+		end
+		workspace:BulkMoveTo(gateParts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+	setGate(GATE_DROP)
+	local barrier = Instance.new("Part")
+	barrier.Name = "StartBarrier"
+	barrier.Anchored = true
+	barrier.Size = Vector3.new(1, 14, 26)
+	barrier.CFrame = frame(START_DEG, PIT_R + 2, floorY + 7)
+	barrier.Color = Color3.fromRGB(255, 255, 255)
+	barrier.Material = Enum.Material.ForceField
 	barrier.Transparency = 0.5
+	barrier.Parent = arena
 
 	-- the whole course starts down in the pit
 	local function setRise(down: number)
@@ -414,7 +480,7 @@ function Race.Run(ctx: any): { Player }
 		local cp = checkpointOf(player)
 		local spot: Vector3
 		if cp == 0 then
-			spot = polar(START_DEG + math.random(-70, 70) / 10, PIT_R + 10 + math.random(0, 16), floorY + 4)
+			spot = polar(START_DEG + math.random(-70, 70) / 10, PIT_R + 15 + math.random(0, 16), floorY + 4)
 		else
 			local deg = START_DEG + cp * STEP_DEG
 			spot = polar(deg + math.random(-30, 30) / 10, RING_R + math.random(-5, 5), floorY + STATIONS[cp].height + 4)
@@ -457,7 +523,9 @@ function Race.Run(ctx: any): { Player }
 		local steps = 4 * 30
 		for i = 1, steps do
 			local t = i / steps
-			setRise(RISE * (1 - t * t * (3 - 2 * t)))
+			local e = t * t * (3 - 2 * t)
+			setRise(RISE * (1 - e))
+			setGate(GATE_DROP * (1 - e))
 			task.wait(1 / 30)
 		end
 
@@ -572,7 +640,9 @@ function Race.Run(ctx: any): { Player }
 		local steps = 2 * 30
 		for i = 1, steps do
 			local t = i / steps
-			setRise(RISE * t * t * (3 - 2 * t))
+			local e = t * t * (3 - 2 * t)
+			setRise(RISE * e)
+			setGate(GATE_DROP * e)
 			rescue(false)
 			task.wait(1 / 30)
 		end
