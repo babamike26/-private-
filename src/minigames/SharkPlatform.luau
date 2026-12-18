@@ -319,6 +319,26 @@ function SharkPlatform.Run(ctx: any): { Player }
 		return math.max(SAND_TOP + 1.6, waterLevel + DECK_ABOVE) - PLANK_T / 2
 	end
 	local raftRoot, planks, spots = buildRaft(folder, deckY())
+	-- the raft is a real moving body held by two rigid constraints, not a part placed every frame: a player
+	-- standing still on a placed part falls asleep and sinks through it as it rocks
+	local raftGrip = Instance.new("Attachment")
+	raftGrip.Parent = raftRoot
+	local raftHold = Instance.new("AlignPosition")
+	raftHold.Mode = Enum.PositionAlignmentMode.OneAttachment
+	raftHold.Attachment0 = raftGrip
+	raftHold.RigidityEnabled = true
+	raftHold.Position = raftRoot.Position
+	raftHold.Parent = raftRoot
+	local raftTurn = Instance.new("AlignOrientation")
+	raftTurn.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	raftTurn.Attachment0 = raftGrip
+	raftTurn.RigidityEnabled = true
+	raftTurn.CFrame = raftRoot.CFrame.Rotation
+	raftTurn.Parent = raftRoot
+	raftRoot.Anchored = false
+	pcall(function()
+		raftRoot:SetNetworkOwner(nil)
+	end)
 
 	-- ripples on the water: flat rings that widen and fade
 	type Ripple = { part: BasePart, t: number, life: number, from: number, to: number }
@@ -605,7 +625,8 @@ function SharkPlatform.Run(ctx: any): { Player }
 		heave += heaveVel * dt
 		local bob = math.sin(clock * 1.1) * 0.18
 		local base = CFrame.new(0, deckY() + heave + bob, 0)
-		raftRoot.CFrame = if tilt.Magnitude > 1e-4 then base * CFrame.fromAxisAngle(tilt.Unit, tilt.Magnitude) else base
+		raftHold.Position = base.Position
+		raftTurn.CFrame = if tilt.Magnitude > 1e-4 then CFrame.fromAxisAngle(tilt.Unit, tilt.Magnitude) else CFrame.identity
 
 		for i = #ripples, 1, -1 do
 			local r = ripples[i]
