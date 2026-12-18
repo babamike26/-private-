@@ -47,7 +47,7 @@ local function showLives()
 		label = l
 	end
 	if label then
-		label.Text = "Lives: " .. string.rep("I ", math.max(0, lives)) .. "(" .. lives .. " of 3)"
+		label.Text = "Lives: " .. string.rep("I ", math.max(0, lives)) .. "(" .. lives .. ")"
 	end
 end
 
