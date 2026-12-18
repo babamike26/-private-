@@ -1,6 +1,6 @@
 --!strict
 -- ChariotRace (ModuleScript in ServerStorage > MiniGames)
--- A chariot race round the spina, like the Circus Maximus. Every player drives a two-horse chariot
+-- A chariot race round the open, water-filled pit in the middle of the arena. Every player drives a two-horse chariot
 -- (W/S throttle, A/D steer, Space / ButtonX / the on-screen button cracks the whip). LAPS laps,
 -- counter-clockwise from the start line in front of the Emperor's Box. Hit a wall or get rammed in the
 -- side too hard and your chariot is wrecked for a few seconds (naufragium). BotKit bots fill the field
@@ -41,14 +41,14 @@ local Track = require(script.Track)
 local ChariotRace = {}
 ChariotRace.Name = "Chariot Race"
 ChariotRace.Description =
-	"Race your chariot 3 laps round the spina! W/S to drive, A/D to steer, Space to crack the whip."
+	"Race your chariot 3 laps round the pool! W/S to drive, A/D to steer, Space to crack the whip."
 
 local LAPS = 3
 local MIN_FIELD = 6 -- bots fill the grid up to this many chariots
 local MAX_BOTS = 8
 local TIME_LIMIT = 150 -- seconds of racing
 local FINISH_GRACE = 15 -- seconds the others get to finish after the first player crosses the line
-local GRID_LANES = { -15, -5, 5, 15 }
+local GRID_LANES = { -20, -12, -4, 4, 12, 20 }
 local GRID_FRONT = -20 -- s of the front row's pivot (the gate is at -8)
 local GRID_ROW = 24 -- studs between rows
 local RESEAT_EVERY = 0.5
@@ -117,6 +117,7 @@ function ChariotRace.Run(ctx: any): { Player }
 	chariotFolder.Parent = arena
 
 	local restoreProps = Track.hideProps()
+	local pit = Track.pit(arena, floorY)
 	local remote = getRemote()
 	local whipGate = Remotes.gate("ChariotRaceWhip")
 	local chariots: { Chariot.Chariot } = {}
@@ -133,6 +134,7 @@ function ChariotRace.Run(ctx: any): { Player }
 
 	local ok, err = pcall(function()
 		local built = Track.build(arena, floorY, LAPS)
+		task.spawn(pit.open, 4)
 
 		-- grid: players in random order, then bots
 		local players = table.clone(ctx.Players) :: { Player }
@@ -280,7 +282,7 @@ function ChariotRace.Run(ctx: any): { Player }
 						end
 					end
 				end
-				-- lap counter on the spina follows the leader
+				-- lap counter on the island follows the leader
 				local laps = 0
 				for _, c in ipairs(chariots) do
 					laps = math.max(laps, math.clamp(math.floor(c.dist / Track.LENGTH), 0, LAPS))
@@ -441,6 +443,7 @@ function ChariotRace.Run(ctx: any): { Player }
 	for _, c in ipairs(chariots) do
 		Chariot.destroy(c)
 	end
+	pit.close(if ok then 2 else 0)
 	arena:Destroy()
 	restoreProps()
 	return if ok then winners else {}
