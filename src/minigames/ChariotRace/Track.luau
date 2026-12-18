@@ -741,7 +741,7 @@ function Track.stands(): Stands
 	local function cut()
 		-- ViewerBox: only its pillars (Support). They are shortened to end on the ceiling of the new track.
 		-- TopBoards: the poles of the leaderboards (BoardSupport), treated the same way.
-		local POSTS = { ViewerBox = "Support", TopBoards = "BoardSupport" }
+		local POSTS: { [string]: string } = { ViewerBox = "Support", TopBoards = "BoardSupport" }
 		for _, name in ipairs({ "Walls", "Seats", "Decor", "WaterInlets", "ViewerBox", "TopBoards" }) do
 			local folder = col and col:FindFirstChild(name)
 			if folder then
