@@ -59,6 +59,7 @@ local TweenService = game:GetService("TweenService")
 local Combat = require(script.Combat)
 local Bots = require(script.Bots)
 local Kraken = require(script.Kraken)
+local Scoring = require(script.Scoring)
 local Ship = require(script.Ship)
 local Whirlpool = require(script.Whirlpool)
 
@@ -85,7 +86,7 @@ local CASTAWAY_TIME = 30 -- seconds the round goes on after a ship has sunk (les
 local CHUTE_STEP = 0.2 -- seconds between chute segments lighting up (the water running down the stands)
 local FADE_TIME = 0.5 -- seconds for a water part to fade in or out
 local GATE_TIME = 1.8 -- seconds for a sluice gate to lift or drop
-local FILL_TIME = 24 -- seconds for the arena to fill to full depth
+local FILL_TIME = 16 -- seconds for the arena to fill to full depth
 local DRAIN_TIME = 8 -- seconds for the water to drain away after the round
 local UPDATE_RATE = 10 -- water level updates per second (server side, as the guide suggests)
 -- Real Roblox Terrain water: players swim, parts float, waves. Filled only where the arena is empty air
@@ -311,11 +312,11 @@ local function terrainIsClear(region: Region3): boolean
 	return true
 end
 
-local function fillTerrainWater(center: Vector3, radius: number, bottom: number, level: number)
-	local height = level - bottom
+local function fillTerrainWater(center: Vector3, radius: number, from: number, level: number)
+	local height = level - from
 	if height > 0 then
 		workspace.Terrain:FillCylinder(
-			CFrame.new(center.X, bottom + height / 2, center.Z),
+			CFrame.new(center.X, from + height / 2, center.Z),
 			height,
 			radius,
 			Enum.Material.Water
@@ -350,15 +351,15 @@ local function animateLevel(
 	from: number,
 	to: number,
 	seconds: number,
-	onStep: ((number) -> ())?
+	onStep: ((number) -> boolean?)?
 )
 	local steps = math.max(1, math.floor(seconds * UPDATE_RATE))
 	for i = 1, steps do
 		local t = i / steps
 		local e = t * t * (3 - 2 * t)
 		setLevel(from + (to - from) * e)
-		if onStep then
-			onStep(t)
+		if onStep and onStep(t) then
+			return
 		end
 		task.wait(1 / UPDATE_RATE)
 	end
@@ -740,6 +741,16 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 		end
 		local lastManStanding = crewed >= 2
 
+		local function countedIn(crew: Crew): { Player }
+			local list = {}
+			for _, player in ipairs(aliveIn(ctx, crew)) do
+				if not beast.isHeld(player) then
+					table.insert(list, player)
+				end
+			end
+			return list
+		end
+
 		local boardTime = os.clock()
 		local startTime = boardTime + START_DELAY
 		local armed = false
@@ -819,6 +830,9 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 					local strength = CURRENT_START
 						+ (CURRENT_END - CURRENT_START) * progress
 						+ (if shipless then CURRENT_SHIPLESS else 0)
+					if not shipless then
+						strength = math.min(strength, 1.0)
+					end
 					for _, player in ipairs(crew.players) do
 						local root = ctx.IsAlive(player) and ctx.GetRoot(player)
 						if not root or beast.isHeld(player) then
@@ -906,9 +920,10 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			end
 
 			-- the end
-			local crewsLeft, shipsLeft, castaways = 0, 0, 0
+			local crewsLeft, shipsLeft, castaways, totalCounted = 0, 0, 0, 0
 			for _, crew in ipairs(crews) do
-				local alive = #aliveIn(ctx, crew)
+				local alive = #countedIn(crew)
+				totalCounted += alive
 				if alive > 0 then
 					crewsLeft += 1
 				end
@@ -918,7 +933,7 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 					castaways += alive
 				end
 			end
-			if #ctx.GetAlive() == 0 or (lastManStanding and crewsLeft <= 1) then
+			if totalCounted == 0 or (lastManStanding and crewsLeft <= 1) then
 				break
 			end
 			if now - startTime >= BATTLE_TIME then
@@ -951,29 +966,30 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 			end
 		end
 
-		-- the winner: a crew with someone left, first by a ship still afloat, then by heads, then by the drier hull
-		local best: Crew? = nil
-		local bestScore = -1
-		local tie = false
-		for _, crew in ipairs(crews) do
-			local count = #aliveIn(ctx, crew)
-			if count > 0 then
-				local score = (if afloat(crew.ship) then 1000 else 0)
-					+ count * 10
-					+ (Ship.MAX_WATER - crew.ship.water) / Ship.MAX_WATER * 9
-				if score > bestScore then
-					best, bestScore, tie = crew, score, false
-				elseif score == bestScore then
-					tie = true
+		local entries: { Scoring.Entry } = {}
+		local counted: { { Player } } = {}
+		for index, crew in ipairs(crews) do
+			counted[index] = countedIn(crew)
+			entries[index] = {
+				alive = #counted[index],
+				size = #crew.players,
+				afloat = afloat(crew.ship),
+				water = crew.ship.water,
+			}
+		end
+		local pick = Scoring.pick(entries, Ship.MAX_WATER)
+		if pick then
+			winners = counted[pick]
+			ctx.SetStatus(crews[pick].team.name .. " rules the waves!")
+			note(crews[pick].team.name .. " wins")
+		else
+			local anyLeft = false
+			for _, list in ipairs(counted) do
+				if #list > 0 then
+					anyLeft = true
 				end
 			end
-		end
-		if best and not tie then
-			winners = aliveIn(ctx, best)
-			ctx.SetStatus(best.team.name .. " rules the waves!")
-			note(best.team.name .. " wins")
-		else
-			ctx.SetStatus("The sea took them all!")
+			ctx.SetStatus(if anyLeft then "Neither fleet gave way. No winner!" else "The sea took them all!")
 			note("no winner")
 		end
 		task.wait(2)
@@ -998,19 +1014,29 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 	for player in pairs(table.clone(vortex)) do
 		freeFromCurrent(player)
 	end
-	for _, player in ipairs(players) do
-		unseat(player)
-	end
-	for _, crew in ipairs(crews) do
-		Ship.destroy(crew.ship)
-	end
-	for _, tag in ipairs(tags) do
-		tag:Destroy()
-	end
-	for _, gui in pairs(swimGuis) do
-		gui:Destroy()
-	end
-	folder:Destroy()
+	close("unseat", function()
+		for _, player in ipairs(players) do
+			unseat(player)
+		end
+	end)
+	close("ships", function()
+		for _, crew in ipairs(crews) do
+			Ship.destroy(crew.ship)
+		end
+	end)
+	close("tags", function()
+		for _, tag in ipairs(tags) do
+			tag:Destroy()
+		end
+	end)
+	close("guis", function()
+		for _, gui in pairs(swimGuis) do
+			gui:Destroy()
+		end
+	end)
+	close("folder", function()
+		folder:Destroy()
+	end)
 
 	return winners
 end
@@ -1070,6 +1096,7 @@ function NavalBattle.Run(ctx: any): { Player }
 	end
 	local fillCalls, fillTotal, fillMax = 0, 0, 0
 	local lastFill = 0
+	local filledTo = terrainBottom
 	local function setWaterLevel(y: number)
 		level = y
 		-- the FloodWater part is the visible surface and rises smoothly every update (10 per second);
@@ -1081,7 +1108,9 @@ function NavalBattle.Run(ctx: any): { Player }
 		local now = os.clock()
 		if now - lastFill >= 1 / TERRAIN_RATE or y >= maxLevel then
 			lastFill = now
-			fillTerrainWater(center, terrainRadius, terrainBottom, if y >= maxLevel then y else y - SURFACE_LEAD)
+			local target = if y >= maxLevel then y else y - SURFACE_LEAD
+			fillTerrainWater(center, terrainRadius, math.max(terrainBottom, filledTo - 1), target)
+			filledTo = math.max(filledTo, target)
 			local ms = (os.clock() - now) * 1000
 			fillCalls += 1
 			fillTotal += ms
@@ -1104,6 +1133,9 @@ function NavalBattle.Run(ctx: any): { Player }
 
 		-- 1. water arrives from the aqueduct and runs down the stands
 		for _, chute in ipairs(chutes) do
+			if #ctx.GetAlive() == 0 then
+				return
+			end
 			showPart(chute)
 			task.wait(CHUTE_STEP)
 		end
@@ -1121,6 +1153,9 @@ function NavalBattle.Run(ctx: any): { Player }
 				:Play()
 		end
 		task.wait(GATE_TIME * 0.6)
+		if #ctx.GetAlive() == 0 then
+			return
+		end
 		for _, stream in ipairs(streams) do
 			showPart(stream)
 		end
@@ -1132,7 +1167,12 @@ function NavalBattle.Run(ctx: any): { Player }
 		showPart(flood)
 		animateLevel(setWaterLevel, startLevel, maxLevel, FILL_TIME, function(t)
 			ctx.SetStatus(string.format("The Colosseum is flooding... %d%%", math.floor(t * 100)))
+			return #ctx.GetAlive() == 0
 		end)
+		if #ctx.GetAlive() == 0 then
+			hidePart(flood)
+			return
+		end
 
 		if useTerrain then
 			-- the terrain is full now: give it a moment to reach every player, then fade the surface part out

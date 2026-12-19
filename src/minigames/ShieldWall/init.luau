@@ -7,6 +7,7 @@ local TweenService = game:GetService("TweenService")
 local BotKit = require(ReplicatedStorage:WaitForChild("BotKit"))
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
+local Looks = require(script:WaitForChild("Looks"))
 local Rules = require(script:WaitForChild("Rules"))
 
 type Direction = Rules.Direction
@@ -28,11 +29,13 @@ type Slot = {
 	offset: Vector3,
 	pad: BasePart,
 	shield: BasePart,
+	look: BasePart?,
 	member: Member?,
 }
 
 type Team = {
 	name: string,
+	key: string,
 	color: Color3,
 	laneZ: number,
 	x: number,
@@ -66,8 +69,8 @@ local FLIGHT = 0.6
 local BOT_LATE = 0.3
 
 local TEAM_LOOK = {
-	{ name = "Crimson Legion", color = Color3.fromRGB(176, 38, 38) },
-	{ name = "Azure Legion", color = Color3.fromRGB(38, 92, 176) },
+	{ name = "Crimson Legion", key = "Crimson", color = Color3.fromRGB(176, 38, 38) },
+	{ name = "Azure Legion", key = "Azure", color = Color3.fromRGB(38, 92, 176) },
 }
 
 local GOLD = Color3.fromRGB(232, 190, 70)
@@ -124,6 +127,7 @@ local function buildLane(parent: Instance, team: Team)
 		GOLD,
 		Enum.Material.Neon
 	)
+	local gateParts: { BasePart } = {}
 	for _, side in ipairs({ -1, 1 }) do
 		local pillar = part(
 			parent,
@@ -134,8 +138,9 @@ local function buildLane(parent: Instance, team: Team)
 			Enum.Material.Marble
 		)
 		pillar.CanCollide = true
+		table.insert(gateParts, pillar)
 	end
-	part(
+	local lintel = part(
 		parent,
 		"GateLintel",
 		Vector3.new(4, 3, LANE_WIDTH + 6),
@@ -143,6 +148,8 @@ local function buildLane(parent: Instance, team: Team)
 		STONE,
 		Enum.Material.Marble
 	)
+	table.insert(gateParts, lintel)
+	Looks.cover("Gate", parent, CFrame.new(GATE_X + 8, FLOOR_TOP, team.laneZ), gateParts)
 	part(
 		parent,
 		"GateBanner",
@@ -161,8 +168,9 @@ local function buildLane(parent: Instance, team: Team)
 		Enum.Material.WoodPlanks
 	)
 	deck.CanCollide = true
+	local towerParts: { BasePart } = { deck }
 	for _, side in ipairs({ -1, 1 }) do
-		part(
+		local post = part(
 			parent,
 			"ArcherPost",
 			Vector3.new(1, ARCHER_Y, 1),
@@ -170,12 +178,15 @@ local function buildLane(parent: Instance, team: Team)
 			WOOD,
 			Enum.Material.Wood
 		)
+		table.insert(towerParts, post)
 	end
+	Looks.cover("ArcherTower", parent, CFrame.new(ARCHER_X, 0, team.laneZ), towerParts)
 	for i = 1, 4 do
 		local z = team.laneZ + (i - 2.5) * 4.5
 		local base = Vector3.new(ARCHER_X, ARCHER_Y, z)
-		part(parent, "ArcherBody", Vector3.new(1.4, 3, 1.8), CFrame.new(base + Vector3.new(0, 1.5, 0)), BRONZE)
-		part(
+		local body =
+			part(parent, "ArcherBody", Vector3.new(1.4, 3, 1.8), CFrame.new(base + Vector3.new(0, 1.5, 0)), BRONZE)
+		local head = part(
 			parent,
 			"ArcherHead",
 			Vector3.new(1.3, 1.3, 1.3),
@@ -184,7 +195,7 @@ local function buildLane(parent: Instance, team: Team)
 			nil,
 			Enum.PartType.Ball
 		)
-		part(
+		local bow = part(
 			parent,
 			"ArcherBow",
 			Vector3.new(0.3, 3.6, 0.3),
@@ -192,6 +203,7 @@ local function buildLane(parent: Instance, team: Team)
 			WOOD,
 			Enum.Material.Wood
 		)
+		Looks.cover("Archer", parent, CFrame.new(base), { body, head, bow })
 	end
 end
 
@@ -252,6 +264,7 @@ function ShieldWall.Run(ctx: any): { Player }
 	for i, group in ipairs({ groupA, groupB }) do
 		local team: Team = {
 			name = TEAM_LOOK[i].name,
+			key = TEAM_LOOK[i].key,
 			color = TEAM_LOOK[i].color,
 			laneZ = LANE_Z[i],
 			x = START_X,
@@ -289,11 +302,14 @@ function ShieldWall.Run(ctx: any): { Player }
 			weld.Part0 = shield
 			weld.Part1 = boss
 			weld.Parent = boss
-			table.insert(team.slots, { offset = offset, pad = pad, shield = shield, member = nil })
+			local look = Looks.attach("Scutum_" .. team.key, shield)
+			table.insert(team.slots, { offset = offset, pad = pad, shield = shield, look = look, member = nil })
 		end
 		team.banner = part(folder, "Standard", Vector3.new(0.3, 4, 3), CFrame.new(), team.color, Enum.Material.Fabric)
+		Looks.attach("Standard_" .. team.key, team.banner)
 		table.insert(teams, team)
 	end
+	Looks.preload("Arrow")
 
 	local function place(now: number)
 		local parts: { BasePart } = {}
@@ -308,7 +324,12 @@ function ShieldWall.Run(ctx: any): { Player }
 				slot.pad.Color = if slot.member then team.color else GOLD
 				slot.pad.Transparency = if slot.member then 0.6 else 0.15
 				local member = slot.member
-				slot.shield.Transparency = if member then 0 else 1
+				local shown = if member then 0 else 1
+				local look = slot.look
+				if look then
+					look.Transparency = shown
+				end
+				slot.shield.Transparency = if look then 1 else shown
 				local boss = slot.shield:FindFirstChild("Boss") :: BasePart?
 				if boss then
 					boss.Transparency = slot.shield.Transparency
@@ -513,18 +534,22 @@ function ShieldWall.Run(ctx: any): { Player }
 	end
 
 	local function arrow(from: Vector3, to: Vector3)
-		local a = part(
-			arrows,
-			"Arrow",
-			Vector3.new(0.15, 0.15, 3),
-			CFrame.lookAt(from, to),
-			Color3.fromRGB(90, 60, 35),
-			Enum.Material.Wood
-		)
+		local look = Looks.place("Arrow", arrows, CFrame.lookAt(from, to))
+		local a: BasePart = look
+			or part(
+				arrows,
+				"Arrow",
+				Vector3.new(0.15, 0.15, 3),
+				CFrame.lookAt(from, to),
+				Color3.fromRGB(90, 60, 35),
+				Enum.Material.Wood
+			)
 		a.CanQuery = false
-		TweenService
-			:Create(a, TweenInfo.new(FLIGHT, Enum.EasingStyle.Linear), { CFrame = CFrame.lookAt(to, to + (to - from)) })
-			:Play()
+		TweenService:Create(
+			a,
+			TweenInfo.new(FLIGHT, Enum.EasingStyle.Linear),
+			{ CFrame = CFrame.lookAt(to, to + (to - from)) * (if look then Looks.TURN else CFrame.identity) }
+		):Play()
 		Debris:AddItem(a, FLIGHT + 0.25)
 	end
 

@@ -40,12 +40,13 @@ type Skill = {
 	reactMin: number, -- seconds after a shot before the gunner lays the cannon again
 	reactMax: number,
 	lead: number, -- how much of a moving ship's travel the gunner allows for (0..1)
+	noise: number,
 }
 
 local SKILLS: { [string]: Skill } = {
-	Easy = { miss = 9, reactMin = 3, reactMax = 7, lead = 0.3 },
-	Medium = { miss = 5, reactMin = 1.5, reactMax = 4, lead = 0.7 },
-	Hard = { miss = 1.5, reactMin = 0.3, reactMax = 1, lead = 1 },
+	Easy = { miss = 9, reactMin = 3, reactMax = 7, lead = 0.3, noise = 3 },
+	Medium = { miss = 5, reactMin = 1.5, reactMax = 4, lead = 0.7, noise = 1.5 },
+	Hard = { miss = 1.5, reactMin = 0.3, reactMax = 1, lead = 1, noise = 0.4 },
 }
 
 export type CrewSlots = {
@@ -71,6 +72,7 @@ type Bot = {
 	home: CFrame, -- weld C0 (hull space) of its station
 	aside: boolean,
 	nextAct: number,
+	noise: Vector2?,
 	aim: Vector3?, -- the point on the enemy ship (in its hull space) this gunner is laying on
 	downUntil: number?, -- knocked flat by a cannonball until this time
 }
@@ -329,11 +331,28 @@ function Bots.start(opts: Options): Handle
 		local yaw = math.atan2(outward:Cross(across.Unit).Y, outward:Dot(across.Unit))
 		if math.abs(yaw) > Combat.ARC_YAW - math.rad(3) then
 			bot.aim = nil -- that point does not bear: try another next time
+			bot.noise = nil
 			return
 		end
 		local dir = solve(from, target, Combat.CANNON_SPEED, Combat.CANNON_GRAVITY)
+		if dir then
+			local noise = bot.noise
+			if not noise then
+				noise = Vector2.new(
+					rng:NextNumber(-skill.noise, skill.noise),
+					rng:NextNumber(-skill.noise, skill.noise) * 0.5
+				)
+				bot.noise = noise
+			end
+			dir = CFrame.fromAxisAngle(Vector3.yAxis, math.rad(noise.X)):VectorToWorldSpace(dir)
+			local side = dir:Cross(Vector3.yAxis)
+			if side.Magnitude > 0.01 then
+				dir = CFrame.fromAxisAngle(side.Unit, math.rad(noise.Y)):VectorToWorldSpace(dir)
+			end
+		end
 		if dir and a.fire(bot.crew, bot.gunIndex, dir) then
 			bot.aim = nil
+			bot.noise = nil
 			bot.nextAct = now + Combat.RELOAD_TIME + rng:NextNumber(skill.reactMin, skill.reactMax)
 		end
 	end

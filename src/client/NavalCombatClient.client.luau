@@ -21,6 +21,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local KrakenPose = require(ReplicatedStorage:WaitForChild("NavalKrakenPose"))
@@ -46,6 +47,27 @@ local function battleFolder(): Instance?
 	return arenas and arenas:FindFirstChild("NavalBattle")
 end
 
+local sharedParams = RaycastParams.new()
+sharedParams.FilterType = Enum.RaycastFilterType.Exclude
+sharedParams.IgnoreWater = true
+local paramsCharacter: Instance? = nil
+local paramsShip: Instance? = nil
+local function castParams(ownShip: Instance?): RaycastParams
+	local character = player.Character
+	if character ~= paramsCharacter or ownShip ~= paramsShip then
+		paramsCharacter = character
+		paramsShip = ownShip
+		local skip: { Instance } = {}
+		for _, item in ipairs({ character, ownShip } :: { Instance? }) do
+			if item then
+				table.insert(skip, item)
+			end
+		end
+		sharedParams.FilterDescendantsInstances = skip
+	end
+	return sharedParams
+end
+
 -- ===== aiming =====
 -- the world point under the mouse (or the screen centre on touch / controller)
 local function aimPoint(ownShip: Instance?): Vector3?
@@ -60,17 +82,7 @@ local function aimPoint(ownShip: Instance?): Vector3?
 	else
 		ray = camera:ViewportPointToRay(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
 	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local skip: { Instance } = {}
-	for _, item in ipairs({ player.Character, ownShip } :: { Instance? }) do
-		if item then
-			table.insert(skip, item)
-		end
-	end
-	params.FilterDescendantsInstances = skip
-	params.IgnoreWater = true
-	local hit = workspace:Raycast(ray.Origin, ray.Direction * 600, params)
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 600, castParams(ownShip))
 	if hit then
 		return hit.Position
 	end
@@ -123,7 +135,21 @@ local function currentGun(): (BasePart?, Instance?)
 end
 
 -- ===== the landing marker =====
+local MARKER_HOLD = 3 -- seconds the marker stays after a shot
+local MARKER_BASE = 0.35
 local marker: BasePart? = nil
+local lastLanding: Vector3? = nil
+local heldLanding: Vector3? = nil
+local heldStart = 0
+local pendingLanding: Vector3? = nil
+local pendingAt = 0
+player:GetAttributeChangedSignal("NavalLoaded"):Connect(function()
+	if player:GetAttribute("NavalLoaded") ~= true and pendingLanding and os.clock() - pendingAt < 1 then
+		heldLanding = pendingLanding
+		heldStart = os.clock()
+	end
+	pendingLanding = nil
+end)
 local function setMarker(pos: Vector3?, ready: boolean)
 	if pos then
 		if not marker then
@@ -143,10 +169,27 @@ local function setMarker(pos: Vector3?, ready: boolean)
 		end
 		local m = marker :: BasePart
 		m.Color = if ready then Color3.fromRGB(255, 80, 60) else Color3.fromRGB(150, 150, 150)
+		m.Transparency = MARKER_BASE
 		m.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.pi / 2)
 	elseif marker then
 		marker:Destroy()
 		marker = nil
+	end
+end
+
+local function holdingMarker(now: number): boolean
+	return heldLanding ~= nil and now - heldStart < MARKER_HOLD
+end
+
+local function showHeldMarker(now: number)
+	if heldLanding and now - heldStart < MARKER_HOLD then
+		setMarker(heldLanding, true)
+		if marker then
+			marker.Transparency = MARKER_BASE + (1 - MARKER_BASE) * ((now - heldStart) / MARKER_HOLD)
+		end
+	else
+		heldLanding = nil
+		setMarker(nil, false)
 	end
 end
 
@@ -186,8 +229,7 @@ local function setArc(points: { Vector3 }?, ready: boolean)
 	for i = count + 1, arcShown do
 		local part = arcParts[i]
 		if part then
-			part:Destroy()
-			arcParts[i] = nil
+			part.Transparency = 1
 		end
 	end
 	arcShown = count
@@ -203,17 +245,7 @@ local function predictLanding(
 	local speed = num(remote, "CannonSpeed", 130)
 	local gravity = num(remote, "CannonGravity", 70)
 	local waterY = num(remote, "WaterY", 0)
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local skip: { Instance } = {}
-	-- (the arc and the marker cannot be hit: they are not queryable)
-	for _, item in ipairs({ player.Character, ownShip } :: { Instance? }) do
-		if item then
-			table.insert(skip, item)
-		end
-	end
-	params.FilterDescendantsInstances = skip
-	params.IgnoreWater = true
+	local params = castParams(ownShip)
 	local pos = from
 	local vel = dir * speed
 	local dt = 1 / 30
@@ -278,6 +310,10 @@ local function fire(_name: string, state: Enum.UserInputState, _input: InputObje
 	end
 	local remote = getRemote()
 	if remote then
+		if lastLanding and player:GetAttribute("NavalLoaded") == true then
+			pendingLanding = lastLanding
+			pendingAt = os.clock()
+		end
 		remote:FireServer("Fire")
 	end
 	return Enum.ContextActionResult.Sink
@@ -298,23 +334,66 @@ end
 -- prompts: only this ship's holes can be patched
 -- (Enabled set here stays on this client; the server still checks every prompt use)
 local nextPromptCheck = 0
+local promptBattle: Instance? = nil
+local promptList: { ProximityPrompt } = {}
+local promptConns: { RBXScriptConnection } = {}
+local function watchPrompts(battle: Instance?)
+	if battle == promptBattle then
+		return
+	end
+	for _, c in ipairs(promptConns) do
+		c:Disconnect()
+	end
+	table.clear(promptConns)
+	table.clear(promptList)
+	promptBattle = battle
+	if not battle then
+		return
+	end
+	for _, d in ipairs(battle:GetDescendants()) do
+		if d:IsA("ProximityPrompt") and d.Name == "PatchPrompt" then
+			table.insert(promptList, d)
+		end
+	end
+	table.insert(
+		promptConns,
+		battle.DescendantAdded:Connect(function(d)
+			if d:IsA("ProximityPrompt") and d.Name == "PatchPrompt" then
+				table.insert(promptList, d)
+			end
+		end)
+	)
+	table.insert(
+		promptConns,
+		battle.DescendantRemoving:Connect(function(d)
+			local i = table.find(promptList, d :: any)
+			if i then
+				table.remove(promptList, i)
+			end
+		end)
+	)
+end
+
 local function updatePrompts(now: number)
 	if now < nextPromptCheck then
 		return
 	end
 	nextPromptCheck = now + 0.3
 	local battle = battleFolder()
+	watchPrompts(battle)
 	if not battle then
 		return
 	end
 	local myShip = player:GetAttribute("NavalShip")
-	for _, ship in ipairs(battle:GetChildren()) do
-		local index = ship:GetAttribute("NavalShip")
-		if index ~= nil then
-			for _, d in ipairs(ship:GetDescendants()) do
-				if d:IsA("ProximityPrompt") and d.Name == "PatchPrompt" then
-					d.Enabled = index == myShip
-				end
+	for _, prompt in ipairs(promptList) do
+		local ship = prompt.Parent
+		while ship and ship.Parent ~= battle do
+			ship = ship.Parent
+		end
+		if ship then
+			local index = ship:GetAttribute("NavalShip")
+			if index ~= nil then
+				prompt.Enabled = index == myShip
 			end
 		end
 	end
@@ -406,6 +485,8 @@ local function findScenery(now: number)
 	end
 end
 
+local bulkParts: { BasePart } = {}
+local bulkFrames: { CFrame } = {}
 local ringZero: number? = nil
 local function animateScenery(now: number)
 	findScenery(now)
@@ -426,18 +507,25 @@ local function animateScenery(now: number)
 	-- during its entrance the kraken (and the roots of its arms) is lower or higher than at rest
 	local riseValue = krakenModel and krakenModel:GetAttribute("Rise")
 	local lift = Vector3.new(0, if type(riseValue) == "number" then riseValue else 0, 0)
+	table.clear(bulkParts)
+	table.clear(bulkFrames)
 	for _, limb in ipairs(limbs) do
 		if limb.parts[1].Parent then
 			local frames = KrakenPose.sway(limb.base + lift, limb.angle, #limb.parts, limb.segLen, limb.phase, t)
 			local toEnd = CFrame.new(limb.segLen / 2, 0, 0)
 			for i, part in ipairs(limb.parts) do
-				part.CFrame = frames[i]
+				table.insert(bulkParts, part)
+				table.insert(bulkFrames, frames[i])
 				local j = limb.joints[i]
 				if j then
-					j.CFrame = frames[i] * toEnd
+					table.insert(bulkParts, j)
+					table.insert(bulkFrames, frames[i] * toEnd)
 				end
 			end
 		end
+	end
+	if #bulkParts > 0 then
+		workspace:BulkMoveTo(bulkParts, bulkFrames, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 end
 
@@ -470,7 +558,16 @@ local function entranceCamera()
 end
 
 -- ===== per frame =====
+local PREDICT_RATE = 20
 local lastAim = 0
+local lastPredict = 0
+local predictLoaded = false
+local cachedLanding: Vector3? = nil
+local cachedPath: { Vector3 }? = nil
+local livePath: { Vector3 } = {}
+local function shipFrame(ship: Instance?): CFrame
+	return if ship and ship:IsA("Model") then ship:GetPivot() else CFrame.identity
+end
 RunService.RenderStepped:Connect(function()
 	local now = os.clock()
 	animateScenery(now)
@@ -479,6 +576,8 @@ RunService.RenderStepped:Connect(function()
 	if type(role) ~= "string" then
 		setBindings(false)
 		setHint(nil)
+		heldLanding = nil
+		lastLanding = nil
 		setMarker(nil, false)
 		setArc(nil, false)
 		return
@@ -516,11 +615,35 @@ RunService.RenderStepped:Connect(function()
 				)
 			end
 		end
-		local landing, path = predictLanding(muzzle, look, remote, ship)
-		setMarker(landing, loaded)
+		if now - lastPredict >= 1 / PREDICT_RATE or loaded ~= predictLoaded or not cachedPath then
+			lastPredict = now
+			predictLoaded = loaded
+			local frame = shipFrame(ship)
+			local landingNow, pathNow = predictLanding(muzzle, look, remote, ship)
+			cachedLanding = if landingNow then frame:PointToObjectSpace(landingNow) else nil
+			for i, point in ipairs(pathNow) do
+				pathNow[i] = frame:PointToObjectSpace(point)
+			end
+			cachedPath = pathNow
+		end
+		local frame = shipFrame(ship)
+		local landing = if cachedLanding then frame:PointToWorldSpace(cachedLanding) else nil
+		table.clear(livePath)
+		for i, point in ipairs(cachedPath :: { Vector3 }) do
+			livePath[i] = frame:PointToWorldSpace(point)
+		end
+		local path = livePath
+		lastLanding = landing
+		if holdingMarker(now) then
+			showHeldMarker(now)
+		else
+			setMarker(landing, loaded)
+		end
 		setArc(path, loaded)
 	else
-		setMarker(nil, false)
+		lastLanding = nil
+		cachedPath = nil
+		showHeldMarker(now)
 		setArc(nil, false)
 		local reloadEnd = player:GetAttribute("NavalReloadEnd")
 		if type(reloadEnd) == "number" then
@@ -821,8 +944,70 @@ local function flash(pos: Vector3, color: Color3, brightness: number, range: num
 	light.Parent = holder
 end
 
+local HIT_TEXT: { [string]: string } = {
+	hull = "HIT!",
+	mast = "MAST HIT!",
+	gun = "CANNON WRECKED!",
+	crew = "MAN OVERBOARD!",
+}
+local HIT_SHOW = 1.2
+local hitGui: ScreenGui? = nil
+local hitLabel: TextLabel? = nil
+local hitScale: UIScale? = nil
+local hitToken = 0
+
+local function showHit(what: any)
+	local text = if type(what) == "string" then HIT_TEXT[what] else nil
+	if not text then
+		return
+	end
+	if not hitGui then
+		local g = Instance.new("ScreenGui")
+		g.Name = "NavalHitConfirm"
+		g.ResetOnSpawn = false
+		g.IgnoreGuiInset = true
+		local l = Instance.new("TextLabel")
+		l.AnchorPoint = Vector2.new(0.5, 0.5)
+		l.Position = UDim2.fromScale(0.5, 0.4)
+		l.Size = UDim2.fromOffset(460, 60)
+		l.BackgroundTransparency = 1
+		l.TextColor3 = Color3.fromRGB(255, 225, 140)
+		l.TextStrokeTransparency = 0.3
+		l.Font = Enum.Font.GothamBlack
+		l.TextScaled = true
+		local scale = Instance.new("UIScale")
+		scale.Parent = l
+		l.Parent = g
+		g.Parent = player:WaitForChild("PlayerGui")
+		hitGui = g
+		hitLabel = l
+		hitScale = scale
+	end
+	local l, scale = hitLabel :: TextLabel, hitScale :: UIScale
+	hitToken += 1
+	local token = hitToken
+	l.Text = text
+	l.Visible = true
+	scale.Scale = 1.6
+	TweenService:Create(scale, TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
+		:Play()
+	local camera = workspace.CurrentCamera
+	if camera then
+		playSound("Hit", camera.CFrame.Position)
+	end
+	task.delay(HIT_SHOW, function()
+		if token == hitToken then
+			l.Visible = false
+		end
+	end)
+end
+
 local function onEffect(kind: any, pos: any, extra: any)
 	if type(kind) ~= "string" or typeof(pos) ~= "Vector3" then
+		return
+	end
+	if kind == "HitConfirm" then
+		showHit(extra)
 		return
 	end
 	playSound(kind, pos)
