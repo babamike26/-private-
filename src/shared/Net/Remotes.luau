@@ -84,6 +84,14 @@ Remotes.list = {
 		madeIn = "code",
 		toClient = { "Shove", "Injury", "Hit", "Parry" },
 	},
+	LionPit = {
+		owner = "src/minigames/LionPit.luau",
+		madeIn = "code",
+		toServer = {
+			Shove = { args = {}, gap = 0.1 },
+		},
+		toClient = { "Push" },
+	},
 	MedusaGaze = {
 		owner = "src/minigames/MedusaGaze.luau",
 		madeIn = "code",

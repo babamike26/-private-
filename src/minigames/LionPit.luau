@@ -1,12 +1,16 @@
 --!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
 
 local LionPit = {}
 LionPit.Name = "Lion Pit"
 LionPit.Description =
-	"The gates are opening and the lions are hungry! Climb the ruins and keep climbing: the lions learn to leap!"
+	"The gates are opening and the lions are hungry! Climb the ruins, keep climbing as the lions learn to leap, and shove your rivals off the temple roof!"
 
-local ROUND_TIME = 105
+local ROUND_TIME = 110
 local COUNTDOWN = 3
 local RISE_TIME = 6
 local GATES_OPEN_AT = 1.5
@@ -17,14 +21,22 @@ local LIONS_PER_PLAYER = 2
 local MIN_LIONS, MAX_LIONS = 6, 36
 local REACH_STAGES = {
 	{ at = 0, reach = 6, msg = "Climb the ruins! Lions reach the first step!" },
-	{ at = 30, reach = 11, msg = "The lions are leaping higher! Get above the second step!" },
-	{ at = 55, reach = 16, msg = "They leap higher still! Climb!" },
-	{ at = 80, reach = 21, msg = "Only the top of the temple is safe now!" },
+	{ at = 25, reach = 11, msg = "The lions are leaping higher! Get above the second step!" },
+	{ at = 45, reach = 16, msg = "They leap higher still! Climb the temple!" },
+	{ at = 60, reach = 21, msg = "Higher! The lions can reach the temple walkway!" },
+	{ at = 72, reach = 26, msg = "Keep climbing! Click to shove your rivals off!" },
+	{ at = 84, reach = 36, msg = "Only the temple roof is safe! Shove them off!" },
 }
-local TEMPLE_WARN = 38
-local TEMPLE_AT = 42
+local QUAKE_AT = 17
+local TEMPLE_WARN = 26
+local TEMPLE_AT = 30
 local TEMPLE_RISE = 6
-local OUTER_SINK_FROM, INNER_SINK_FROM, SINK_EVERY = 36, 68, 6
+local OUTER_SINK_FROM, OUTER_SINK_EVERY = 20, 5
+local INNER_SINK_FROM, INNER_SINK_EVERY = 55, 6
+local SHOVE_RANGE = 7.5
+local SHOVE_COOLDOWN = 1
+local SHOVE_PUSH = 46
+local SHOVE_LIFT = 24
 local SHAKE_TIME = 2.5
 local SINK_TIME = 1.6
 
@@ -50,7 +62,7 @@ local PIT_R = 109
 local PLAZA_R = 108.6
 local PIT_DROP = 70
 local OUTER_DROP = 30
-local TEMPLE_DROP = 42
+local TEMPLE_DROP = 52
 local GATE_LIFT = 14.5
 local HIP = 3
 
@@ -582,64 +594,57 @@ local function buildTemple(g: Group, parent: Instance)
 	local missing = { [2] = true, [8] = true }
 	local cols: { Vector3 } = {}
 	for k = 0, 11 do
-		cols[k + 1] = polar(15 + 30 * k, 34)
-		column(g, parent, cols[k + 1], 3, 12.5, MARBLE, true)
+		cols[k + 1] = polar(15 + 30 * k, 38)
+		column(g, parent, cols[k + 1], 3.2, 17.5, MARBLE, true)
 	end
 	for k = 0, 11 do
 		local a, b = cols[k + 1], cols[(k + 1) % 12 + 1]
 		if missing[k] then
-			local lying = polar(30 * (k + 1), 47)
-			local dir = polar(30 * (k + 1) + 70, 9)
+			local lying = polar(30 * (k + 1), 53)
+			local dir = polar(30 * (k + 1) + 70, 10)
 			local y = SAND_TOP + 1.2
 			local cf =
 				CFrame.lookAt(Vector3.new(lying.X, y, lying.Z), Vector3.new(lying.X + dir.X, y + 0.9, lying.Z + dir.Z))
-			stone(g, parent, "FallenBeam", Vector3.new(6.5, 2.5, 18), cf, MARBLE_OLD, MARBLE_MAT, true)
+			stone(g, parent, "FallenBeam", Vector3.new(6.5, 2.5, 20), cf, MARBLE_OLD, MARBLE_MAT, true)
 			addObstacle(g, lying - dir, lying + dir, 3.6)
 			rubble(g, parent, lying, 9, 6)
 		else
-			beam(g, parent, a, b, 6.5, 2.5, if k % 2 == 0 then 15 else 14.94, MARBLE)
+			beam(g, parent, a, b, 6.5, 2.5, if k % 2 == 0 then 20 else 19.94, MARBLE)
 		end
 	end
 	for _, k in ipairs({ 1, 4, 7, 10 }) do
 		local deg = 15 + 30 * k
-		pier(g, parent, polar(deg, 50), 8, 8, 5, deg, MARBLE_OLD)
-		pier(g, parent, polar(deg, 42.2), 7, 7, 10, deg, MARBLE_OLD)
+		pier(g, parent, polar(deg, 62), 8, 8, 5, deg, MARBLE_OLD)
+		pier(g, parent, polar(deg, 54), 8, 8, 10, deg, MARBLE_OLD)
+		pier(g, parent, polar(deg, 46), 8, 8, 15, deg, MARBLE_OLD)
+	end
+	for _, deg in ipairs({ 0, 120, 180, 300 }) do
+		pier(g, parent, polar(deg, 28.5), 7, 7, 25, deg, MARBLE_OLD)
 	end
 	local piers: { Vector3 } = {}
 	for k = 0, 5 do
-		piers[k + 1] = polar(60 * k, 17)
-		pier(g, parent, piers[k + 1], 6.5, 6.5, 19.9, 60 * k, MARBLE)
+		piers[k + 1] = polar(60 * k, 19)
+		pier(g, parent, piers[k + 1], 6.5, 6.5, if k == 1 or k == 4 then 35 else 29.9, 60 * k, MARBLE)
 	end
 	for k = 0, 5 do
-		if k ~= 4 then
-			beam(
-				g,
-				parent,
-				piers[k + 1],
-				piers[(k + 1) % 6 + 1],
-				5.5,
-				2.5,
-				if k % 2 == 0 then 20 else 19.94,
-				MARBLE_OLD
-			)
-		end
+		beam(g, parent, piers[k + 1], piers[(k + 1) % 6 + 1], 5.5, 2.5, if k % 2 == 0 then 30 else 29.94, MARBLE_OLD)
 	end
-	pier(g, parent, polar(0, 26), 7, 7, 20, 0, MARBLE_OLD)
-	pier(g, parent, polar(180, 26), 7, 7, 20, 180, MARBLE_OLD)
 	local function drum(name: string, r: number, y0: number, y1: number, color: Color3, collide: boolean)
 		local cf = CFrame.new(0, SAND_TOP + (y0 + y1) / 2, 0) * UPRIGHT
 		stone(g, parent, name, Vector3.new(y1 - y0, r * 2, r * 2), cf, color, MARBLE_MAT, collide, cyl)
 	end
 	drum("TowerStep", 10.5, 0, 2, MARBLE_DARK, true)
-	drum("Tower", 9, 2, 24, MARBLE, true)
-	drum("TowerBand", 9.15, 12, 12.6, MARBLE_DARK, false)
-	drum("TowerCap", 9.6, 24, 25, MARBLE_OLD, true)
-	drum("Pedestal", 4, 25, 30, MARBLE, true)
-	drum("PedestalBand", 4.15, 28.6, 29.4, GOLD, false)
-	addTop(g, Vector3.zero, 9.9, 25)
-	addTop(g, Vector3.zero, 4.3, 30)
+	drum("Tower", 9, 2, 37, MARBLE, true)
+	drum("TowerBand", 9.15, 14, 14.6, MARBLE_DARK, false)
+	drum("TowerBand", 9.15, 27, 27.6, MARBLE_DARK, false)
+	drum("RoofCorbel", 12, 37, 38.5, MARBLE_OLD, true)
+	drum("Roof", 15.5, 38.5, 40, MARBLE, true)
+	drum("RoofRing", 14.6, 39.98, 40.02, MARBLE_DARK, false)
+	drum("RoofFloor", 13.4, 40, 40.04, MARBLE_OLD, false)
+	drum("RoofEmblem", 4, 40.02, 40.06, GOLD, false)
+	addTop(g, Vector3.zero, 15.8, 40)
 	addObstacle(g, Vector3.zero, Vector3.zero, 10.5)
-	rubble(g, parent, Vector3.zero, 46, 26)
+	rubble(g, parent, Vector3.zero, 58, 30)
 end
 
 local function buildPlaza(g: Group, parent: Instance)
@@ -649,8 +654,8 @@ local function buildPlaza(g: Group, parent: Instance)
 	local rings = {
 		{ r = 105, color = PAVING_DARK },
 		{ r = 101, color = PAVING },
-		{ r = 58, color = PAVING_DARK },
-		{ r = 55, color = MARBLE_OLD },
+		{ r = 71, color = PAVING_DARK },
+		{ r = 68, color = MARBLE_OLD },
 		{ r = 13, color = PAVING_DARK },
 		{ r = 11, color = GOLD },
 	}
@@ -789,7 +794,7 @@ local function play(ctx: any, folder: Folder, undo: { () -> () }): { Player }
 
 	local plaza = newGroup("plaza", Vector3.zero, PIT_R + 2, 8)
 	buildPlaza(plaza, folder)
-	local temple = newGroup("temple", Vector3.zero, 62, 31)
+	local temple = newGroup("temple", Vector3.zero, 72, 41)
 	local templeFolder = Instance.new("Folder")
 	templeFolder.Name = "Temple"
 	templeFolder.Parent = folder
@@ -797,8 +802,8 @@ local function play(ctx: any, folder: Folder, undo: { () -> () }): { Player }
 	local inner: { Group } = {}
 	local outer: { Group } = {}
 	local groups: { Group } = { plaza, temple }
-	for _, deg in ipairs({ 45, 135, 225, 315 }) do
-		local g = newGroup("inner", polar(deg, 76), 20, 26)
+	for _, deg in ipairs({ 0, 90, 180, 270 }) do
+		local g = newGroup("inner", polar(deg, 86), 20, 26)
 		buildCluster(g, folder, 5, 8)
 		table.insert(inner, g)
 		table.insert(groups, g)
@@ -923,7 +928,7 @@ local function play(ctx: any, folder: Folder, undo: { () -> () }): { Player }
 	local function riseTemple()
 		temple.solid = true
 		for _, deg in ipairs({ 0, 60, 120, 180, 240, 300 }) do
-			dust(folder, polar(deg, 34), 30)
+			dust(folder, polar(deg, 38), 30)
 		end
 		local r0 = os.clock()
 		while not roundOver do
@@ -1183,6 +1188,66 @@ local function play(ctx: any, folder: Folder, undo: { () -> () }): { Player }
 		stepConn:Disconnect()
 	end)
 
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = "LionPit"
+	remote:SetAttribute("Phase", "Starting")
+	remote.Parent = ReplicatedStorage
+	table.insert(undo, function()
+		remote:Destroy()
+	end)
+	local lastShove: { [Player]: number } = {}
+	local gate = Remotes.gate("LionPit")
+	remote.OnServerEvent:Connect(function(player: Player, ...: any)
+		if not gate:check(player, ...) or roundOver or caught[player] or not ctx.IsAlive(player) then
+			return
+		end
+		if remote:GetAttribute("Phase") ~= "Fight" then
+			return
+		end
+		local now = os.clock()
+		if now - (lastShove[player] or 0) < SHOVE_COOLDOWN then
+			return
+		end
+		local root = ctx.GetRoot(player)
+		if not root then
+			return
+		end
+		lastShove[player] = now
+		local look = flat(root.CFrame.LookVector)
+		if look.Magnitude < 0.01 then
+			return
+		end
+		look = look.Unit
+		local best: Player? = nil
+		local bestD = math.huge
+		for _, other in ipairs(ctx.GetAlive()) do
+			if other ~= player and not caught[other] then
+				local r = ctx.GetRoot(other)
+				if r then
+					local d = flat(r.Position - root.Position)
+					local dist = d.Magnitude
+					local level = math.abs(r.Position.Y - root.Position.Y) < 5
+					if dist < SHOVE_RANGE and level and (dist < 2 or d.Unit:Dot(look) > 0.2) and dist < bestD then
+						best, bestD = other, dist
+					end
+				end
+			end
+		end
+		if best then
+			local r = ctx.GetRoot(best)
+			if r then
+				local d = flat(r.Position - root.Position)
+				local dir = if d.Magnitude > 0.1 then d.Unit else look
+				local vel = dir * SHOVE_PUSH + Vector3.new(0, SHOVE_LIFT, 0)
+				if TestBots.isBot(best) then
+					TestBots.push(best, vel)
+				else
+					remote:FireClient(best, "Push", vel)
+				end
+			end
+		end
+	end)
+
 	local function spawnPlayers()
 		local spots: { number } = {}
 		for deg = 4, 356, 8 do
@@ -1244,6 +1309,7 @@ local function play(ctx: any, folder: Folder, undo: { () -> () }): { Player }
 		task.wait(1)
 	end
 	t0 = os.clock()
+	remote:SetAttribute("Phase", "Fight")
 
 	local function shuffled(list: { Group }): { Group }
 		local out = table.clone(list)
@@ -1255,10 +1321,10 @@ local function play(ctx: any, folder: Folder, undo: { () -> () }): { Player }
 	end
 	local sinkPlan: { { at: number, group: Group } } = {}
 	for i, g in ipairs(shuffled(outer)) do
-		table.insert(sinkPlan, { at = OUTER_SINK_FROM + (i - 1) * SINK_EVERY, group = g })
+		table.insert(sinkPlan, { at = OUTER_SINK_FROM + (i - 1) * OUTER_SINK_EVERY, group = g })
 	end
 	for i, g in ipairs(shuffled(inner)) do
-		table.insert(sinkPlan, { at = INNER_SINK_FROM + (i - 1) * SINK_EVERY, group = g })
+		table.insert(sinkPlan, { at = INNER_SINK_FROM + (i - 1) * INNER_SINK_EVERY, group = g })
 	end
 
 	local n = math.max(1, #players)
@@ -1269,6 +1335,7 @@ local function play(ctx: any, folder: Folder, undo: { () -> () }): { Player }
 	local stage = 1
 	local sunk = 0
 	local templeWarned = false
+	local quaked = false
 	local templeUp = false
 	local nextStatus = 0
 	local msg = "The gates are opening..."
@@ -1309,6 +1376,14 @@ local function play(ctx: any, folder: Folder, undo: { () -> () }): { Player }
 			flashUntil = t + 4
 			task.spawn(sinkGroup, nextSink.group)
 		end
+		if not quaked and t >= QUAKE_AT then
+			quaked = true
+			flash = "The ground is shaking... the outer ruins are about to sink!"
+			flashUntil = t + 3
+			for _, g in ipairs(outer) do
+				dust(folder, g.center, 25)
+			end
+		end
 		if not templeWarned and t >= TEMPLE_WARN then
 			templeWarned = true
 			flash = "The ground shakes... something is rising in the middle!"
@@ -1317,7 +1392,7 @@ local function play(ctx: any, folder: Folder, undo: { () -> () }): { Player }
 		end
 		if not templeUp and t >= TEMPLE_AT then
 			templeUp = true
-			flash = "A temple rises! Its top is the highest ground!"
+			flash = "A temple rises! Its roof is the highest ground!"
 			flashUntil = t + 5
 			task.spawn(riseTemple)
 		end
@@ -1336,6 +1411,7 @@ local function play(ctx: any, folder: Folder, undo: { () -> () }): { Player }
 	end
 	roundOver = true
 	stepConn:Disconnect()
+	remote:SetAttribute("Phase", "Over")
 
 	local winners: { Player } = {}
 	for _, p in ipairs(ctx.GetAlive()) do
