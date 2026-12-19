@@ -1,7 +1,7 @@
 --!strict
 -- CannonSiege (ModuleScript in ServerStorage > MiniGames)
--- The arena floods and a big square stone tower stands in the middle (60 x 60 studs, five decks, ladders
--- between them, room for 20+). Eight cannons on pedestals around the arena fire at will at the tower, each on its own timer,
+-- The arena floods and a stepped stone lighthouse tower stands in the middle (60 x 60 studs at the base,
+-- seven decks that step in to a beacon at the top, ladders between them, room for 20+). Eight cannons on pedestals around the arena fire at will at the tower, each on its own timer,
 -- faster and faster as the round goes on. A cannonball hit blasts the stones around it loose (real physics
 -- pieces, pushed by the blast). Fall into the water and you're out. Last player standing wins; at the time
 -- limit everyone still on the tower wins.
@@ -16,7 +16,8 @@ local RunService = game:GetService("RunService")
 
 local CannonSiege = {}
 CannonSiege.Name = "Cannon Siege"
-CannonSiege.Description = "Cannons are firing at the tower! Stay on it as it gets blown apart, and don't fall in the water!"
+CannonSiege.Description =
+	"Cannons are firing at the tower! Stay on it as it gets blown apart, and don't fall in the water!"
 
 -- round
 local COUNTDOWN = 3
@@ -35,9 +36,19 @@ local WATER_R = 218
 
 -- tower (square, centred on the arena)
 local CELL = 6 -- floor tile size; walls are built in CELL-wide blocks
-local CELLS = 10 -- tiles per side (60 x 60 studs)
-local HALF = CELL * CELLS / 2
-local DECKS = { 42, 56, 70, 84, 98 } -- deck tops (the first deck sits above the water)
+local LEVELS = {
+	{ top = 42, cells = 10 },
+	{ top = 56, cells = 10 },
+	{ top = 70, cells = 8 },
+	{ top = 84, cells = 8 },
+	{ top = 98, cells = 6 },
+	{ top = 112, cells = 6 },
+	{ top = 126, cells = 4 },
+}
+local DEBRIS_LIFE = 2.5 -- a stone blasted loose crumbles away after this long, so rubble never makes a floor
+local FALL_LIFE = 4 -- a chunk cut off from the footing crumbles this long after it starts to fall
+local HUNT_CHANCE = 0.5 -- how often a cannon aims at the stones a player is standing on
+local HUNT_R = 9
 local DECK_T = 2
 local WALL_T = 1.5
 local WALL_ROW = 6 -- wall block height
@@ -59,7 +70,15 @@ local STONE_DARK = Color3.fromRGB(140, 124, 98)
 local WOOD = Color3.fromRGB(120, 84, 48)
 local IRON = Color3.fromRGB(45, 45, 50)
 
-local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+local function part(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	mat: Enum.Material,
+	shape: Enum.PartType?
+): Part
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Anchored = true
@@ -77,110 +96,161 @@ local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, c
 	return p
 end
 
-type Stone = { part: BasePart, welds: { WeldConstraint }, loose: boolean }
+type Stone = {
+	part: BasePart,
+	welds: { WeldConstraint },
+	links: { Stone },
+	grounded: boolean,
+	loose: boolean,
+	freedAt: number,
+	life: number,
+}
 
 local function buildTower(parent: Instance): ({ Stone }, { Vector3 })
 	local model = Instance.new("Model")
 	model.Name = "Tower"
 	model.Parent = parent
 	local stones: { Stone } = {}
-	local spots: { Vector3 } = {} -- where players start
+	local spots: { Vector3 } = {}
+	local function track(p: BasePart)
+		table.insert(
+			stones,
+			{ part = p, welds = {}, links = {}, grounded = false, loose = false, freedAt = 0, life = 0 }
+		)
+	end
 	local function stone(name: string, size: Vector3, pos: Vector3, color: Color3, mat: Enum.Material): Part
 		local p = part(model, name, size, CFrame.new(pos), color, mat)
-		table.insert(stones, { part = p, welds = {}, loose = false })
+		track(p)
 		return p
 	end
-	local function wallRing(y0: number, rows: number, windows: boolean, rowH: number?)
-		local h = rowH or WALL_ROW
-		for row = 1, rows do
-			local y = y0 + (row - 0.5) * h
-			for k = 0, CELLS - 1 do
-				local along = -HALF + (k + 0.5) * CELL
-				local skip = windows and row == WINDOW_ROW and k % 2 == 1
-				if not skip then
-					local c = if (k + row) % 2 == 0 then STONE else STONE_DARK
-					stone("Wall", Vector3.new(CELL, h, WALL_T), Vector3.new(along, y, -HALF + WALL_T / 2), c, Enum.Material.Cobblestone)
-					stone("Wall", Vector3.new(CELL, h, WALL_T), Vector3.new(along, y, HALF - WALL_T / 2), c, Enum.Material.Cobblestone)
-					stone("Wall", Vector3.new(WALL_T, h, CELL), Vector3.new(-HALF + WALL_T / 2, y, along), c, Enum.Material.Cobblestone)
-					stone("Wall", Vector3.new(WALL_T, h, CELL), Vector3.new(HALF - WALL_T / 2, y, along), c, Enum.Material.Cobblestone)
-				end
+	local function ring(cells: number, y: number, h: number, name: string, keep: (k: number) -> boolean)
+		local half = cells * CELL / 2
+		for k = 0, cells - 1 do
+			if keep(k) then
+				local along = -half + (k + 0.5) * CELL
+				local c = if (k + math.floor(y / h)) % 2 == 0 then STONE else STONE_DARK
+				local mat = Enum.Material.Cobblestone
+				stone(name, Vector3.new(CELL, h, WALL_T), Vector3.new(along, y, -half + WALL_T / 2), c, mat)
+				stone(name, Vector3.new(CELL, h, WALL_T), Vector3.new(along, y, half - WALL_T / 2), c, mat)
+				stone(name, Vector3.new(WALL_T, h, CELL), Vector3.new(-half + WALL_T / 2, y, along), c, mat)
+				stone(name, Vector3.new(WALL_T, h, CELL), Vector3.new(half - WALL_T / 2, y, along), c, mat)
 			end
 		end
 	end
-	-- the base: thick walls from the sand up to the first deck, and stone piers inside
-	local baseTop = DECKS[1] - DECK_T
+	local function every(_k: number): boolean
+		return true
+	end
+
+	local baseCells = LEVELS[1].cells
+	local baseHalf = baseCells * CELL / 2
+	local baseTop = LEVELS[1].top - DECK_T
 	local baseRows = math.max(1, math.floor((baseTop - SAND_TOP) / WALL_ROW))
-	wallRing(SAND_TOP, baseRows, false, (baseTop - SAND_TOP) / baseRows) -- rows stretched to meet the deck
-	for i = 1, CELLS - 2, 2 do
-		for j = 1, CELLS - 2, 2 do
-			local x = -HALF + (i + 1) * CELL
-			local z = -HALF + (j + 1) * CELL
-			stone("Pier", Vector3.new(4, baseTop - SAND_TOP, 4), Vector3.new(x, (SAND_TOP + baseTop) / 2, z), STONE_DARK, Enum.Material.Cobblestone)
+	local baseH = (baseTop - SAND_TOP) / baseRows
+	for row = 1, baseRows do
+		ring(baseCells, SAND_TOP + (row - 0.5) * baseH, baseH, "Wall", every)
+	end
+	for i = 1, baseCells - 2, 2 do
+		for j = 1, baseCells - 2, 2 do
+			local x = -baseHalf + (i + 1) * CELL
+			local z = -baseHalf + (j + 1) * CELL
+			local size = Vector3.new(4, baseTop - SAND_TOP, 4)
+			stone("Pier", size, Vector3.new(x, (SAND_TOP + baseTop) / 2, z), STONE_DARK, Enum.Material.Cobblestone)
 		end
 	end
-	-- decks: floor tiles, walls with windows between decks, battlements on top
-	for d, top in ipairs(DECKS) do
-		for i = 0, CELLS - 1 do
-			for j = 0, CELLS - 1 do
-				local x = -HALF + (i + 0.5) * CELL
-				local z = -HALF + (j + 0.5) * CELL
-				local c = if (i + j) % 2 == 0 then Color3.fromRGB(150, 110, 70) else Color3.fromRGB(135, 98, 62)
-				stone("Deck", Vector3.new(CELL, DECK_T, CELL), Vector3.new(x, top - DECK_T / 2, z), c, Enum.Material.WoodPlanks)
-				-- start spots: an inner ring of tiles on every deck
-				if i >= 1 and i <= CELLS - 2 and j >= 1 and j <= CELLS - 2 and (i + j) % 2 == 0 then
-					table.insert(spots, Vector3.new(x, top + 3.5, z))
+
+	for d, level in ipairs(LEVELS) do
+		local cells, top = level.cells, level.top
+		local half = cells * CELL / 2
+		local above = LEVELS[d + 1]
+		local hole: Vector3? = nil
+		if d > 1 then
+			local s = if d % 2 == 0 then 1 else -1
+			hole = Vector3.new(s * (half - CELL * 1.5), 0, s * (half - CELL * 1.5))
+		end
+		for i = 0, cells - 1 do
+			for j = 0, cells - 1 do
+				local x = -half + (i + 0.5) * CELL
+				local z = -half + (j + 0.5) * CELL
+				local open = hole ~= nil and (Vector3.new(x, 0, z) - hole).Magnitude < CELL * 0.75
+				if not open then
+					local c = if (i + j) % 2 == 0 then Color3.fromRGB(150, 110, 70) else Color3.fromRGB(135, 98, 62)
+					stone(
+						"Deck",
+						Vector3.new(CELL, DECK_T, CELL),
+						Vector3.new(x, top - DECK_T / 2, z),
+						c,
+						Enum.Material.WoodPlanks
+					)
+					local inside = i >= 1 and i <= cells - 2 and j >= 1 and j <= cells - 2
+					if inside and (i + j) % 2 == 0 and above then
+						table.insert(spots, Vector3.new(x, top + 3.5, z))
+					end
 				end
 			end
 		end
-		if d < #DECKS then
-			local gap = DECKS[d + 1] - DECK_T - top
-			wallRing(top, math.max(1, math.floor(gap / WALL_ROW)), true)
-			-- a ladder up to the next deck in one corner (alternating corners), through a hole in the deck above
+		if above then
+			local inner = above.cells
+			local gap = above.top - DECK_T - top
+			local rows = math.max(1, math.floor(gap / WALL_ROW))
+			local rowH = gap / rows
+			local terrace = inner < cells
+			for row = 1, rows do
+				ring(inner, top + (row - 0.5) * rowH, rowH, "Wall", function(k: number): boolean
+					if terrace and row == 1 then
+						return k ~= inner / 2 - 1 and k ~= inner / 2
+					end
+					return not (row == WINDOW_ROW and k % 2 == 1)
+				end)
+			end
+			if terrace then
+				ring(cells, top + 2, 4, "Merlon", function(k: number): boolean
+					return k % 2 == 0
+				end)
+			end
 			local s = if d % 2 == 1 then 1 else -1
-			local lx, lz = s * (HALF - CELL * 1.5), s * (HALF - CELL * 1.5)
+			local innerHalf = inner * CELL / 2
+			local lx, lz = s * (innerHalf - CELL * 1.5), s * (innerHalf - CELL * 1.5)
 			local ladder = Instance.new("TrussPart")
 			ladder.Name = "Ladder"
 			ladder.Anchored = true
-			ladder.Size = Vector3.new(2, DECKS[d + 1] - top + 4, 2)
+			ladder.Size = Vector3.new(2, above.top - top + 4, 2)
 			ladder.CFrame = CFrame.new(lx, top + ladder.Size.Y / 2, lz)
 			ladder.Color = WOOD
 			ladder.Material = Enum.Material.Wood
 			ladder.Parent = model
-			table.insert(stones, { part = ladder, welds = {}, loose = false })
+			track(ladder)
 		else
-			-- battlements: every other block on the top edge
-			for k = 0, CELLS - 1, 2 do
-				local along = -HALF + (k + 0.5) * CELL
-				local y = top + 2
-				stone("Merlon", Vector3.new(CELL, 4, WALL_T), Vector3.new(along, y, -HALF + WALL_T / 2), STONE, Enum.Material.Cobblestone)
-				stone("Merlon", Vector3.new(CELL, 4, WALL_T), Vector3.new(along, y, HALF - WALL_T / 2), STONE, Enum.Material.Cobblestone)
-				stone("Merlon", Vector3.new(WALL_T, 4, CELL), Vector3.new(-HALF + WALL_T / 2, y, along), STONE, Enum.Material.Cobblestone)
-				stone("Merlon", Vector3.new(WALL_T, 4, CELL), Vector3.new(HALF - WALL_T / 2, y, along), STONE, Enum.Material.Cobblestone)
-			end
+			ring(cells, top + 2, 4, "Merlon", function(k: number): boolean
+				return k % 2 == 0
+			end)
+			stone(
+				"BeaconBase",
+				Vector3.new(5, 5, 5),
+				Vector3.new(5, top + 2.5, 5),
+				STONE_DARK,
+				Enum.Material.Cobblestone
+			)
+			local bowl = stone(
+				"BeaconBowl",
+				Vector3.new(6.5, 1.5, 6.5),
+				Vector3.new(5, top + 5.75, 5),
+				IRON,
+				Enum.Material.Metal
+			)
+			local fire = Instance.new("Fire")
+			fire.Size = 16
+			fire.Heat = 18
+			fire.Parent = bowl
+			local light = Instance.new("PointLight")
+			light.Color = Color3.fromRGB(255, 170, 90)
+			light.Range = 60
+			light.Brightness = 2
+			light.Parent = bowl
 		end
 	end
-	-- holes in every deck above the first, over each ladder, so players can climb through
-	for d = 2, #DECKS do
-		local s = if (d - 1) % 2 == 1 then 1 else -1
-		local hole = Vector3.new(s * (HALF - CELL * 1.5), DECKS[d] - DECK_T / 2, s * (HALF - CELL * 1.5))
-		for i = #stones, 1, -1 do
-			local st = stones[i]
-			if st.part.Name == "Deck" and (st.part.Position - hole).Magnitude < CELL * 0.75 then
-				st.part:Destroy()
-				table.remove(stones, i)
-			end
-		end
-		for i = #spots, 1, -1 do
-			local sp = spots[i]
-			if math.abs(sp.Y - 3.5 - DECKS[d]) < 0.1 and Vector3.new(sp.X - hole.X, 0, sp.Z - hole.Z).Magnitude < CELL * 0.75 then
-				table.remove(spots, i)
-			end
-		end
-	end
-	-- the footing: an anchored slab under the tower that holds it all up
-	part(model, "Footing", Vector3.new(HALF * 2, 1, HALF * 2), CFrame.new(0, SAND_TOP - 0.5, 0), STONE_DARK, Enum.Material.Cobblestone)
-	-- weld every stone to every stone (or the footing) it touches, then let the stones go: the tower now stands
-	-- only because it is joined to the footing
+
+	local footing = Vector3.new(baseHalf * 2, 1, baseHalf * 2)
+	part(model, "Footing", footing, CFrame.new(0, SAND_TOP - 0.5, 0), STONE_DARK, Enum.Material.Cobblestone)
 	local byPart: { [BasePart]: Stone } = {}
 	for _, st in ipairs(stones) do
 		byPart[st.part] = st
@@ -203,6 +273,10 @@ local function buildTower(parent: Instance): ({ Stone }, { Vector3 })
 				local other = byPart[q]
 				if other then
 					table.insert(other.welds, w)
+					table.insert(st.links, other)
+					table.insert(other.links, st)
+				else
+					st.grounded = true
 				end
 			end
 		end
@@ -224,17 +298,36 @@ local function buildCannons(parent: Instance): { Cannon }
 		model.Name = "Cannon" .. i
 		model.Parent = parent
 		local h = PEDESTAL_TOP - SAND_TOP
-		part(model, "Pedestal", Vector3.new(12, h, 12), CFrame.new(pos.X, SAND_TOP + h / 2, pos.Z), STONE_DARK, Enum.Material.Cobblestone)
+		part(
+			model,
+			"Pedestal",
+			Vector3.new(12, h, 12),
+			CFrame.new(pos.X, SAND_TOP + h / 2, pos.Z),
+			STONE_DARK,
+			Enum.Material.Cobblestone
+		)
 		local look = CFrame.lookAt(Vector3.new(pos.X, PEDESTAL_TOP, pos.Z), Vector3.new(0, PEDESTAL_TOP, 0))
-		local carriage = part(model, "Carriage", Vector3.new(4, 2.5, 7), look * CFrame.new(0, 1.25, 0), WOOD, Enum.Material.Wood)
+		local carriage =
+			part(model, "Carriage", Vector3.new(4, 2.5, 7), look * CFrame.new(0, 1.25, 0), WOOD, Enum.Material.Wood)
 		for _, s in ipairs({ -1, 1 }) do
-			local w = part(model, "Wheel", Vector3.new(0.8, 4, 4), look * CFrame.new(s * 2.4, 2, 1.5), WOOD, Enum.Material.Wood, Enum.PartType.Cylinder)
+			local w = part(
+				model,
+				"Wheel",
+				Vector3.new(0.8, 4, 4),
+				look * CFrame.new(s * 2.4, 2, 1.5),
+				WOOD,
+				Enum.Material.Wood,
+				Enum.PartType.Cylinder
+			)
 			w.CanCollide = false
 		end
 		local barrelCF = look * CFrame.new(0, 3.6, -1.5) * CFrame.Angles(math.rad(12), 0, 0)
 		local barrel = part(model, "Barrel", Vector3.new(2.2, 2.2, 9), barrelCF, IRON, Enum.Material.Metal)
 		carriage.CanCollide = false
-		table.insert(list, { model = model, muzzle = (barrelCF * CFrame.new(0, 0, -5)).Position, barrel = barrel, base = barrelCF })
+		table.insert(
+			list,
+			{ model = model, muzzle = (barrelCF * CFrame.new(0, 0, -5)).Position, barrel = barrel, base = barrelCF }
+		)
 	end
 	return list
 end
@@ -256,7 +349,15 @@ function CannonSiege.Run(ctx: any): { Player }
 	local cannons = buildCannons(folder)
 
 	-- the water
-	local water = part(folder, "FloodWater", Vector3.new(0.2, WATER_R * 2, WATER_R * 2), CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(40, 110, 150), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+	local water = part(
+		folder,
+		"FloodWater",
+		Vector3.new(0.2, WATER_R * 2, WATER_R * 2),
+		CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(40, 110, 150),
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Cylinder
+	)
 	water.CanCollide = false
 	water.CanQuery = false
 	water.Reflectance = 0.08
@@ -286,6 +387,8 @@ function CannonSiege.Run(ctx: any): { Player }
 			return
 		end
 		st.loose = true
+		st.freedAt = os.clock()
+		st.life = DEBRIS_LIFE
 		for _, w in ipairs(st.welds) do
 			w:Destroy()
 		end
@@ -297,6 +400,32 @@ function CannonSiege.Run(ctx: any): { Player }
 		for _, st in ipairs(stones) do
 			if not st.loose and st.part.Parent and (st.part.Position - at).Magnitude < BLAST_R then
 				loosen(st)
+			end
+		end
+		local reached: { [Stone]: boolean } = {}
+		local queue: { Stone } = {}
+		for _, st in ipairs(stones) do
+			if st.grounded and not st.loose and st.part.Parent then
+				reached[st] = true
+				table.insert(queue, st)
+			end
+		end
+		local head = 1
+		while head <= #queue do
+			local st = queue[head]
+			head += 1
+			for _, other in ipairs(st.links) do
+				if not reached[other] and not other.loose and other.part.Parent then
+					reached[other] = true
+					table.insert(queue, other)
+				end
+			end
+		end
+		for _, st in ipairs(stones) do
+			if not st.loose and st.part.Parent and not reached[st] then
+				st.loose = true
+				st.freedAt = os.clock()
+				st.life = FALL_LIFE
 			end
 		end
 		-- a real explosion throws the loose stones (and anyone standing there) outwards; it hurts nobody
@@ -317,7 +446,12 @@ function CannonSiege.Run(ctx: any): { Player }
 	local function fire(cannon: Cannon)
 		local standing: { Stone } = {}
 		for _, st in ipairs(stones) do
-			if not st.loose and st.part.Parent and st.part.Name ~= "Ladder" and st.part.Position.Y > WATER_LEVEL + 2 then
+			if
+				not st.loose
+				and st.part.Parent
+				and st.part.Name ~= "Ladder"
+				and st.part.Position.Y > WATER_LEVEL + 2
+			then
 				table.insert(standing, st)
 			end
 		end
@@ -325,10 +459,33 @@ function CannonSiege.Run(ctx: any): { Player }
 			return
 		end
 		local aim = standing[math.random(1, #standing)].part.Position
+		local alive = ctx.GetAlive()
+		if #alive > 0 and math.random() < HUNT_CHANCE then
+			local root = ctx.GetRoot(alive[math.random(1, #alive)])
+			if root then
+				local near: { Stone } = {}
+				for _, st in ipairs(standing) do
+					if (st.part.Position - root.Position).Magnitude < HUNT_R then
+						table.insert(near, st)
+					end
+				end
+				if #near > 0 then
+					aim = near[math.random(1, #near)].part.Position
+				end
+			end
+		end
 		local from = cannon.muzzle
 		local flight = (aim - from).Magnitude / BALL_SPEED
 		local vel = (aim - from).Unit * BALL_SPEED + Vector3.new(0, 0.5 * BALL_GRAVITY * flight, 0)
-		local ball = part(ballFolder, "Cannonball", Vector3.one * BALL_SIZE, CFrame.new(from), IRON, Enum.Material.Metal, Enum.PartType.Ball)
+		local ball = part(
+			ballFolder,
+			"Cannonball",
+			Vector3.one * BALL_SIZE,
+			CFrame.new(from),
+			IRON,
+			Enum.Material.Metal,
+			Enum.PartType.Ball
+		)
 		ball.CanCollide = false
 		ball.CanQuery = false
 		table.insert(balls, { part = ball, pos = from, vel = vel, born = os.clock() })
@@ -409,6 +566,14 @@ function CannonSiege.Run(ctx: any): { Player }
 					nextShot[i] = t + reload + math.random() * RELOAD_JITTER
 				end
 			end
+			local now = os.clock()
+			for _, st in ipairs(stones) do
+				if st.loose and st.part.Parent then
+					if now - st.freedAt > st.life or st.part.Position.Y < waterLevel - 3 then
+						st.part:Destroy()
+					end
+				end
+			end
 			local left = 0
 			for _, player in ipairs(ctx.GetAlive()) do
 				local root = ctx.GetRoot(player)
@@ -423,7 +588,13 @@ function CannonSiege.Run(ctx: any): { Player }
 			if left < need then
 				break
 			end
-			ctx.SetStatus(string.format("Cannons firing! Hold on to the tower | %d left | %ds", left, math.max(0, math.ceil(ROUND_LIMIT - t))))
+			ctx.SetStatus(
+				string.format(
+					"Cannons firing! Hold on to the tower | %d left | %ds",
+					left,
+					math.max(0, math.ceil(ROUND_LIMIT - t))
+				)
+			)
 			task.wait(1 / CHECK_RATE)
 		end
 		for _, p in ipairs(ctx.GetAlive()) do
