@@ -12,6 +12,35 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 18, 2026 (22:50 PT) - JROSE + Claude
+
+### Naval Battle: fair winner, hit feedback, fairer kraken, bot aim by skill (repo change, branch claude/project-thread-hslarh, #75)
+
+Files: src/minigames/NavalBattle (init, Combat, Kraken, Bots, new Scoring), src/client/NavalCombatClient.client.luau,
+src/shared/Net/Remotes.luau (NavalCombat toClient list), tests/NavalBattle/Scoring.spec.luau. No Studio change.
+
+- Winner: a player held by the kraken no longer counts as alive or wins. Timeout score is now the share of the crew
+  still alive plus hull dryness (was head count, so a crew of 2 always beat a crew of 1). Exact tie with players
+  left: "Neither fleet gave way. No winner!". Scoring is a pure module with tests.
+- Pacing: FILL_TIME 24 -> 16 s (first shot about 8 s sooner). The flood stops early if the round ends.
+- Swimmers: while their ship is afloat the current is capped (strength <= 1.0), so a swimmer can still reach a
+  ladder late in the round. A crew whose ship sank keeps the full pull.
+- Cannon feedback: the shooter gets "HIT!", "MAST HIT!", "CANNON WRECKED!" or "MAN OVERBOARD!" with a sound on
+  every hit (new NavalCombat kind HitConfirm, sent only to the shooter). The landing marker stays and fades for 3 s
+  after a shot.
+- A shot that touches a crewmate or a knocked-out player flies on instead of vanishing.
+- A knocked-out gunner's screen goes idle (role, gun and reload attributes cleared).
+- Patching needs the player within 12 studs of a hole (server check; it used only the prompt's own distance).
+- Kraken: the first close-range strike waits for FIRST_STRIKE; a random strike picks the ship struck least
+  recently (no ship struck three times in a row).
+- Bots: aim error by skill (yaw Easy 3, Medium 1.5, Hard 0.4 degrees; pitch half).
+- Cleanup steps after the battle each run in their own pcall. Studio reload-step prints removed. Client builds one
+  RaycastParams per seat change and keeps the arc parts (hidden, not destroyed).
+- QA on BabaAI: stylua, selene (changed files 0/0), 47 Lune tests (5 new), log check, rojo build. Two Studio rounds with
+  1 player and 5 bots (Hard): no script errors, hit confirm shown, kraken alternated ships, round loop under 1 ms
+  average.
+
+
 ## Dec 18, 2026 (22:15 PT) - JROSE + Claude
 
 ### Shield Wall: Blender models for the shields and props (repo change, branch claude/project-thread-i6nuwk, #66)
