@@ -25,6 +25,7 @@ local DRIFT = 5 -- studs per second along the current at the rim (faster further
 local INWARD = 0.6 -- studs per second toward the centre
 local BOB = 0.2
 local WALKABLE = 4 -- a piece with its longest side at least this long can be stood on
+local VEL_EPSILON = 0.05
 
 type Item = {
 	inst: Instance, -- a BasePart or a Model
@@ -41,6 +42,10 @@ type Item = {
 	settled: boolean,
 	walkable: boolean, -- big enough to stand on: solid once it has settled (never while it still flies)
 	base: CFrame,
+	parts: { BasePart },
+	offsets: { CFrame },
+	pivot: CFrame,
+	vel: Vector3,
 }
 
 -- floating pieces never collide with the ships (a ship must not snag on a plank), only with players
@@ -63,20 +68,14 @@ end
 
 local items: { Item } = {}
 local conn: RBXScriptConnection? = nil
+local moveParts: { BasePart } = {}
+local moveCFs: { CFrame } = {}
 
 local function pivotOf(inst: Instance): CFrame
 	if inst:IsA("Model") then
 		return inst:GetPivot()
 	end
 	return (inst :: BasePart).CFrame
-end
-
-local function setPivot(inst: Instance, cf: CFrame)
-	if inst:IsA("Model") then
-		inst:PivotTo(cf)
-	else
-		(inst :: BasePart).CFrame = cf
-	end
 end
 
 local function eachPart(inst: Instance, fn: (BasePart) -> ())
@@ -98,6 +97,7 @@ end
 local function step(dt: number)
 	local now = os.clock()
 	local i = 1
+	local n = 0
 	while i <= #items do
 		local item = items[i]
 		if not item.inst.Parent then
@@ -114,14 +114,17 @@ local function step(dt: number)
 			local yaw = select(2, pivotOf(item.inst):ToEulerAnglesYXZ())
 			item.yaw = yaw
 			local solid = item.walkable
-			eachPart(item.inst, function(p: BasePart)
+			item.pivot = pivotOf(item.inst)
+			local inv = item.pivot:Inverse()
+			for k, p in ipairs(item.parts) do
 				p.Anchored = true
 				p.CanCollide = solid
 				p.AssemblyLinearVelocity = Vector3.zero
 				p.AssemblyAngularVelocity = Vector3.zero
-			end)
+				item.offsets[k] = inv * p.CFrame
+			end
 		end
-		local cf = pivotOf(item.inst)
+		local cf = item.pivot
 		local p = cf.Position
 		local flat = Vector3.new(p.X - item.center.X, 0, p.Z - item.center.Z)
 		local r = math.max(flat.Magnitude, 1)
@@ -146,16 +149,34 @@ local function step(dt: number)
 			item.tilt.Z + math.cos(now * 1.1 + item.phase) * 0.06
 		)
 		local before = cf.Position
-		setPivot(item.inst, CFrame.new(p.X, y, p.Z) * CFrame.Angles(0, item.yaw, 0) * rock * item.base)
+		local newPivot = CFrame.new(p.X, y, p.Z) * CFrame.Angles(0, item.yaw, 0) * rock * item.base
+		item.pivot = newPivot
+		for k, part in ipairs(item.parts) do
+			if part.Parent then
+				n += 1
+				moveParts[n] = part
+				moveCFs[n] = newPivot * item.offsets[k]
+			end
+		end
 		if item.walkable and dt > 0 then
-			-- An anchored part that is moved by PivotTo does not carry a player who stands on it. A velocity on an
+			-- An anchored part that is moved by CFrame does not carry a player who stands on it. A velocity on an
 			-- anchored part does (conveyor rule), so the piece gets the velocity of its own drift.
-			local vel = (pivotOf(item.inst).Position - before) / dt
-			eachPart(item.inst, function(part: BasePart)
-				part.AssemblyLinearVelocity = vel
-			end)
+			local vel = (Vector3.new(p.X, y, p.Z) - before) / dt
+			if (vel - item.vel).Magnitude > VEL_EPSILON then
+				item.vel = vel
+				for _, part in ipairs(item.parts) do
+					part.AssemblyLinearVelocity = vel
+				end
+			end
 		end
 		i += 1
+	end
+	for k = #moveParts, n + 1, -1 do
+		moveParts[k] = nil
+		moveCFs[k] = nil
+	end
+	if n > 0 then
+		workspace:BulkMoveTo(moveParts, moveCFs, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 	if #items == 0 and conn then
 		conn:Disconnect()
@@ -200,6 +221,10 @@ function Flotsam.add(inst: Instance, owner: number, center: Vector3, waterY: num
 		p.CollisionGroup = FLOTSAM_GROUP
 	end)
 
+	local parts: { BasePart } = {}
+	eachPart(inst, function(p: BasePart)
+		table.insert(parts, p)
+	end)
 	local rng = Random.new()
 	local now = os.clock()
 	table.insert(items, {
@@ -217,6 +242,10 @@ function Flotsam.add(inst: Instance, owner: number, center: Vector3, waterY: num
 		tilt = Vector3.new(rng:NextNumber(-0.12, 0.12), 0, rng:NextNumber(-0.12, 0.12)),
 		settled = false,
 		walkable = walkable,
+		parts = parts,
+		offsets = {},
+		pivot = pivotOf(inst),
+		vel = Vector3.zero,
 	})
 	if not conn then
 		conn = RunService.Heartbeat:Connect(step)
