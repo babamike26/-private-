@@ -312,11 +312,11 @@ local function terrainIsClear(region: Region3): boolean
 	return true
 end
 
-local function fillTerrainWater(center: Vector3, radius: number, bottom: number, level: number)
-	local height = level - bottom
+local function fillTerrainWater(center: Vector3, radius: number, from: number, level: number)
+	local height = level - from
 	if height > 0 then
 		workspace.Terrain:FillCylinder(
-			CFrame.new(center.X, bottom + height / 2, center.Z),
+			CFrame.new(center.X, from + height / 2, center.Z),
 			height,
 			radius,
 			Enum.Material.Water
@@ -1096,6 +1096,7 @@ function NavalBattle.Run(ctx: any): { Player }
 	end
 	local fillCalls, fillTotal, fillMax = 0, 0, 0
 	local lastFill = 0
+	local filledTo = terrainBottom
 	local function setWaterLevel(y: number)
 		level = y
 		-- the FloodWater part is the visible surface and rises smoothly every update (10 per second);
@@ -1107,7 +1108,9 @@ function NavalBattle.Run(ctx: any): { Player }
 		local now = os.clock()
 		if now - lastFill >= 1 / TERRAIN_RATE or y >= maxLevel then
 			lastFill = now
-			fillTerrainWater(center, terrainRadius, terrainBottom, if y >= maxLevel then y else y - SURFACE_LEAD)
+			local target = if y >= maxLevel then y else y - SURFACE_LEAD
+			fillTerrainWater(center, terrainRadius, math.max(terrainBottom, filledTo - 1), target)
+			filledTo = math.max(filledTo, target)
 			local ms = (os.clock() - now) * 1000
 			fillCalls += 1
 			fillTotal += ms

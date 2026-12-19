@@ -334,23 +334,66 @@ end
 -- prompts: only this ship's holes can be patched
 -- (Enabled set here stays on this client; the server still checks every prompt use)
 local nextPromptCheck = 0
+local promptBattle: Instance? = nil
+local promptList: { ProximityPrompt } = {}
+local promptConns: { RBXScriptConnection } = {}
+local function watchPrompts(battle: Instance?)
+	if battle == promptBattle then
+		return
+	end
+	for _, c in ipairs(promptConns) do
+		c:Disconnect()
+	end
+	table.clear(promptConns)
+	table.clear(promptList)
+	promptBattle = battle
+	if not battle then
+		return
+	end
+	for _, d in ipairs(battle:GetDescendants()) do
+		if d:IsA("ProximityPrompt") and d.Name == "PatchPrompt" then
+			table.insert(promptList, d)
+		end
+	end
+	table.insert(
+		promptConns,
+		battle.DescendantAdded:Connect(function(d)
+			if d:IsA("ProximityPrompt") and d.Name == "PatchPrompt" then
+				table.insert(promptList, d)
+			end
+		end)
+	)
+	table.insert(
+		promptConns,
+		battle.DescendantRemoving:Connect(function(d)
+			local i = table.find(promptList, d :: any)
+			if i then
+				table.remove(promptList, i)
+			end
+		end)
+	)
+end
+
 local function updatePrompts(now: number)
 	if now < nextPromptCheck then
 		return
 	end
 	nextPromptCheck = now + 0.3
 	local battle = battleFolder()
+	watchPrompts(battle)
 	if not battle then
 		return
 	end
 	local myShip = player:GetAttribute("NavalShip")
-	for _, ship in ipairs(battle:GetChildren()) do
-		local index = ship:GetAttribute("NavalShip")
-		if index ~= nil then
-			for _, d in ipairs(ship:GetDescendants()) do
-				if d:IsA("ProximityPrompt") and d.Name == "PatchPrompt" then
-					d.Enabled = index == myShip
-				end
+	for _, prompt in ipairs(promptList) do
+		local ship = prompt.Parent
+		while ship and ship.Parent ~= battle do
+			ship = ship.Parent
+		end
+		if ship then
+			local index = ship:GetAttribute("NavalShip")
+			if index ~= nil then
+				prompt.Enabled = index == myShip
 			end
 		end
 	end
@@ -442,6 +485,8 @@ local function findScenery(now: number)
 	end
 end
 
+local bulkParts: { BasePart } = {}
+local bulkFrames: { CFrame } = {}
 local ringZero: number? = nil
 local function animateScenery(now: number)
 	findScenery(now)
@@ -462,18 +507,25 @@ local function animateScenery(now: number)
 	-- during its entrance the kraken (and the roots of its arms) is lower or higher than at rest
 	local riseValue = krakenModel and krakenModel:GetAttribute("Rise")
 	local lift = Vector3.new(0, if type(riseValue) == "number" then riseValue else 0, 0)
+	table.clear(bulkParts)
+	table.clear(bulkFrames)
 	for _, limb in ipairs(limbs) do
 		if limb.parts[1].Parent then
 			local frames = KrakenPose.sway(limb.base + lift, limb.angle, #limb.parts, limb.segLen, limb.phase, t)
 			local toEnd = CFrame.new(limb.segLen / 2, 0, 0)
 			for i, part in ipairs(limb.parts) do
-				part.CFrame = frames[i]
+				table.insert(bulkParts, part)
+				table.insert(bulkFrames, frames[i])
 				local j = limb.joints[i]
 				if j then
-					j.CFrame = frames[i] * toEnd
+					table.insert(bulkParts, j)
+					table.insert(bulkFrames, frames[i] * toEnd)
 				end
 			end
 		end
+	end
+	if #bulkParts > 0 then
+		workspace:BulkMoveTo(bulkParts, bulkFrames, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 end
 
@@ -506,7 +558,16 @@ local function entranceCamera()
 end
 
 -- ===== per frame =====
+local PREDICT_RATE = 20
 local lastAim = 0
+local lastPredict = 0
+local predictLoaded = false
+local cachedLanding: Vector3? = nil
+local cachedPath: { Vector3 }? = nil
+local livePath: { Vector3 } = {}
+local function shipFrame(ship: Instance?): CFrame
+	return if ship and ship:IsA("Model") then ship:GetPivot() else CFrame.identity
+end
 RunService.RenderStepped:Connect(function()
 	local now = os.clock()
 	animateScenery(now)
@@ -554,7 +615,24 @@ RunService.RenderStepped:Connect(function()
 				)
 			end
 		end
-		local landing, path = predictLanding(muzzle, look, remote, ship)
+		if now - lastPredict >= 1 / PREDICT_RATE or loaded ~= predictLoaded or not cachedPath then
+			lastPredict = now
+			predictLoaded = loaded
+			local frame = shipFrame(ship)
+			local landingNow, pathNow = predictLanding(muzzle, look, remote, ship)
+			cachedLanding = if landingNow then frame:PointToObjectSpace(landingNow) else nil
+			for i, point in ipairs(pathNow) do
+				pathNow[i] = frame:PointToObjectSpace(point)
+			end
+			cachedPath = pathNow
+		end
+		local frame = shipFrame(ship)
+		local landing = if cachedLanding then frame:PointToWorldSpace(cachedLanding) else nil
+		table.clear(livePath)
+		for i, point in ipairs(cachedPath :: { Vector3 }) do
+			livePath[i] = frame:PointToWorldSpace(point)
+		end
+		local path = livePath
 		lastLanding = landing
 		if holdingMarker(now) then
 			showHeldMarker(now)
@@ -564,6 +642,7 @@ RunService.RenderStepped:Connect(function()
 		setArc(path, loaded)
 	else
 		lastLanding = nil
+		cachedPath = nil
 		showHeldMarker(now)
 		setArc(nil, false)
 		local reloadEnd = player:GetAttribute("NavalReloadEnd")

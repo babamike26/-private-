@@ -12,6 +12,25 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 18, 2026 (23:20 PT) - JROSE + Claude
+
+### Naval Battle: performance pass for phones (repo change, branch claude/project-thread-hslarh)
+
+Files: src/client/NavalCombatClient.client.luau, src/minigames/NavalBattle/Flotsam.luau,
+src/minigames/NavalBattle/init.luau. No change to how anything looks or plays; the kraken model and its sway are
+unchanged (same CFrames, applied in one batch). No Studio change.
+
+- Client: kraken arm sway (208 parts) moves with one workspace:BulkMoveTo per frame (0.057 -> 0.036 ms per frame
+  on BabaAI). The shot arc and landing point are worked out 20 times a second instead of every frame (a 150-step
+  raycast path, 0.15 ms each) and stay fixed to the moving ship in between. Patch prompts come from a cached list
+  instead of a scan of the whole battle folder (about 2,300 objects, 0.4 ms) every 0.3 s.
+- Server: floating wreckage moves with one BulkMoveTo per frame and keeps its own pivot (no GetDescendants per
+  frame); the conveyor velocity on walkable pieces is written only when it changes. Terrain water fills only the
+  new layer each write: fill total 52-58 ms -> 20 ms, max 2.1-2.8 -> 1.6 ms.
+- QA on BabaAI: stylua, selene (changed files 0/0), 47 Lune tests, log check, rojo build. Studio rounds with
+  1 player and 5 bots: no script errors, terrain water full to the surface (occupancy 1.0) and fully drained
+  after the round, wreckage drifts, arc and marker shown.
+
 ## Dec 18, 2026 (22:50 PT) - JROSE + Claude
 
 ### Naval Battle: fair winner, hit feedback, fairer kraken, bot aim by skill (repo change, branch claude/project-thread-hslarh, #75)
