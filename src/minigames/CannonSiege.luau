@@ -11,7 +11,9 @@
 -- weight, so walls, decks and whole corners can cave in. Everything is built by this script and removed after
 -- the round. The water is this script's own part (the map's flood system is not touched).
 
+local AssetService = game:GetService("AssetService")
 local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local CannonSiege = {}
@@ -21,6 +23,12 @@ CannonSiege.Description =
 
 -- round
 local COUNTDOWN = 3
+local DOOR_TIME = 3
+local RISE_TIME = 7
+local RISE_DEPTH = 142 -- the tower starts this far down, wholly under the closed floor
+local PIT_R = 109
+local PIT_FLOOR = -40 -- where the lava surface is: the dark cover and the bottom of the water
+local CANNON_SCALE = 1.7
 local WATER_RISE = 8
 local ROUND_LIMIT = 120
 local FIRST_SHOT = 3 -- seconds after GO before the first cannon can fire
@@ -106,7 +114,7 @@ type Stone = {
 	life: number,
 }
 
-local function buildTower(parent: Instance): ({ Stone }, { Vector3 })
+local function buildTower(parent: Instance): ({ Stone }, { Vector3 }, { BasePart })
 	local model = Instance.new("Model")
 	model.Name = "Tower"
 	model.Parent = parent
@@ -250,7 +258,9 @@ local function buildTower(parent: Instance): ({ Stone }, { Vector3 })
 	end
 
 	local footing = Vector3.new(baseHalf * 2, 1, baseHalf * 2)
-	part(model, "Footing", footing, CFrame.new(0, SAND_TOP - 0.5, 0), STONE_DARK, Enum.Material.Cobblestone)
+	local fixedParts: { BasePart } = {
+		part(model, "Footing", footing, CFrame.new(0, SAND_TOP - 0.5, 0), STONE_DARK, Enum.Material.Cobblestone),
+	}
 	local byPart: { [BasePart]: Stone } = {}
 	for _, st in ipairs(stones) do
 		byPart[st.part] = st
@@ -281,15 +291,165 @@ local function buildTower(parent: Instance): ({ Stone }, { Vector3 })
 			end
 		end
 	end
-	for _, st in ipairs(stones) do
-		st.part.Anchored = false
-	end
-	return stones, spots
+	local plinthH = SAND_TOP - 1 - PIT_FLOOR + 12
+	local plinth = Vector3.new(baseHalf * 2 - 4, plinthH, baseHalf * 2 - 4)
+	local plinthCF = CFrame.new(0, SAND_TOP - 1 - plinthH / 2, 0)
+	table.insert(fixedParts, part(model, "Plinth", plinth, plinthCF, STONE_DARK, Enum.Material.Slate))
+	return stones, spots, fixedParts
 end
 
-type Cannon = { model: Model, muzzle: Vector3, barrel: BasePart, base: CFrame }
+type Cannon = { model: Model, muzzle: Vector3, barrel: BasePart, base: CFrame, back: Vector3 }
+
+local MESH_NAMES = { "CannonBase", "CannonCarriage", "CannonBarrel" }
+local meshCache: { [string]: MeshPart } = {}
+local meshTried = false
+
+local function loadMeshes()
+	if meshTried then
+		return
+	end
+	meshTried = true
+	local module = ReplicatedStorage:FindFirstChild("ModelAssets")
+	if not (module and module:IsA("ModuleScript")) then
+		return
+	end
+	local ok, assets = pcall(require, module)
+	local set = if ok and type(assets) == "table" then (assets :: any).naval_v01 else nil
+	if type(set) ~= "table" then
+		return
+	end
+	for _, name in ipairs(MESH_NAMES) do
+		local entry = set[name]
+		if type(entry) == "table" and type(entry.mesh) == "string" then
+			task.spawn(function()
+				local options = { CollisionFidelity = Enum.CollisionFidelity.Box }
+				local okMesh, made = pcall(function()
+					return (AssetService :: any):CreateMeshPartAsync(Content.fromUri(entry.mesh), options)
+				end)
+				if not okMesh then
+					okMesh, made = pcall(function()
+						return (AssetService :: any):CreateMeshPartAsync(entry.mesh, options)
+					end)
+				end
+				if okMesh and made then
+					made.Name = name
+					made.Anchored = true
+					if typeof(entry.size) == "Vector3" then
+						made.Size = entry.size
+					end
+					if type(entry.texture) == "string" then
+						made.TextureID = entry.texture
+					end
+					meshCache[name] = made
+				else
+					warn("[CannonSiege] could not load mesh " .. name .. ": " .. tostring(made))
+				end
+			end)
+		end
+	end
+end
+
+local function meshesReady(): boolean
+	for _, name in ipairs(MESH_NAMES) do
+		if not meshCache[name] then
+			return false
+		end
+	end
+	return true
+end
+
+local function buildTurret(model: Model, pos: Vector3, look: CFrame)
+	local cyl = Enum.PartType.Cylinder
+	local up = CFrame.Angles(0, 0, math.rad(90))
+	local stoneMat = Enum.Material.Cobblestone
+	local h = PEDESTAL_TOP - SAND_TOP
+	local function drum(name: string, r: number, y0: number, y1: number, color: Color3, mat: Enum.Material)
+		local cf = CFrame.new(pos.X, SAND_TOP + (y0 + y1) / 2, pos.Z) * up
+		part(model, name, Vector3.new(y1 - y0, r * 2, r * 2), cf, color, mat, cyl)
+	end
+	drum("Foot", 9.5, 0, 3, STONE_DARK, stoneMat)
+	drum("FootStep", 8.5, 3, 5, STONE, stoneMat)
+	drum("Shaft", 7, 5, h - 4, STONE, stoneMat)
+	drum("Band", 7.25, h * 0.4, h * 0.4 + 1, STONE_DARK, Enum.Material.Slate)
+	drum("Band", 7.25, h * 0.7, h * 0.7 + 1, STONE_DARK, Enum.Material.Slate)
+	drum("Corbel", 8.6, h - 4, h - 2.5, STONE_DARK, stoneMat)
+	drum("Corbel", 9.6, h - 2.5, h - 1.2, STONE, stoneMat)
+	drum("Platform", 10.5, h - 1.2, h, STONE_DARK, Enum.Material.Slate)
+	local centre = CFrame.new(pos.X, PEDESTAL_TOP, pos.Z) * (look - look.Position)
+	for k = 0, 11 do
+		local deg = k * 30
+		if deg > 45 and deg < 315 then
+			local cf = centre * CFrame.Angles(0, math.rad(deg), 0) * CFrame.new(0, 1.4, -9.6)
+			part(model, "Merlon", Vector3.new(3.2, 2.8, 1.6), cf, STONE, stoneMat)
+		end
+	end
+	for _, side in ipairs({ -1, 1 }) do
+		local slit = centre * CFrame.Angles(0, math.rad(side * 40), 0) * CFrame.new(0, -h * 0.45, -7)
+		local s =
+			part(model, "ArrowSlit", Vector3.new(0.8, 4.5, 0.3), slit, Color3.fromRGB(20, 18, 16), Enum.Material.Slate)
+		s.CanCollide = false
+		local post = centre * CFrame.Angles(0, math.rad(180 + side * 28), 0) * CFrame.new(0, 2.5, -8.6)
+		part(model, "TorchPost", Vector3.new(0.6, 5, 0.6), post, WOOD, Enum.Material.Wood)
+		local bowl = part(
+			model,
+			"TorchBowl",
+			Vector3.new(1.6, 0.8, 1.6),
+			post * CFrame.new(0, 2.9, 0),
+			IRON,
+			Enum.Material.Metal
+		)
+		local fire = Instance.new("Fire")
+		fire.Size = 5
+		fire.Heat = 9
+		fire.Parent = bowl
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 170, 90)
+		light.Range = 24
+		light.Parent = bowl
+	end
+	local red = Color3.fromRGB(150, 28, 28)
+	local gold = Color3.fromRGB(212, 170, 70)
+	local banner =
+		part(model, "Banner", Vector3.new(5, 11, 0.2), centre * CFrame.new(0, -9.5, -7.2), red, Enum.Material.Fabric)
+	banner.CanCollide = false
+	local trim = part(
+		model,
+		"BannerTrim",
+		Vector3.new(5.4, 0.7, 0.3),
+		centre * CFrame.new(0, -4.2, -7.25),
+		gold,
+		Enum.Material.Metal
+	)
+	trim.CanCollide = false
+	local hem = part(
+		model,
+		"BannerHem",
+		Vector3.new(5, 0.7, 0.25),
+		centre * CFrame.new(0, -14.6, -7.22),
+		gold,
+		Enum.Material.Fabric
+	)
+	hem.CanCollide = false
+	local crest = part(
+		model,
+		"BannerCrest",
+		Vector3.new(0.3, 2.6, 2.6),
+		centre * CFrame.new(0, -9, -7.35) * CFrame.Angles(0, math.rad(90), 0),
+		gold,
+		Enum.Material.Metal,
+		cyl
+	)
+	crest.CanCollide = false
+end
 
 local function buildCannons(parent: Instance): { Cannon }
+	loadMeshes()
+	local w0 = os.clock()
+	while not meshesReady() and os.clock() - w0 < 6 do
+		task.wait(0.1)
+	end
+	local useMeshes = meshesReady()
+	local S = CANNON_SCALE
 	local list: { Cannon } = {}
 	for i = 1, CANNONS do
 		local a = (i - 0.5) / CANNONS * 2 * math.pi
@@ -297,37 +457,56 @@ local function buildCannons(parent: Instance): { Cannon }
 		local model = Instance.new("Model")
 		model.Name = "Cannon" .. i
 		model.Parent = parent
-		local h = PEDESTAL_TOP - SAND_TOP
-		part(
-			model,
-			"Pedestal",
-			Vector3.new(12, h, 12),
-			CFrame.new(pos.X, SAND_TOP + h / 2, pos.Z),
-			STONE_DARK,
-			Enum.Material.Cobblestone
-		)
 		local look = CFrame.lookAt(Vector3.new(pos.X, PEDESTAL_TOP, pos.Z), Vector3.new(0, PEDESTAL_TOP, 0))
-		local carriage =
-			part(model, "Carriage", Vector3.new(4, 2.5, 7), look * CFrame.new(0, 1.25, 0), WOOD, Enum.Material.Wood)
-		for _, s in ipairs({ -1, 1 }) do
-			local w = part(
-				model,
-				"Wheel",
-				Vector3.new(0.8, 4, 4),
-				look * CFrame.new(s * 2.4, 2, 1.5),
-				WOOD,
-				Enum.Material.Wood,
-				Enum.PartType.Cylinder
-			)
-			w.CanCollide = false
+		buildTurret(model, pos, look)
+		if useMeshes then
+			local function mesh(name: string, cf: CFrame): MeshPart
+				local m = meshCache[name]:Clone()
+				m.Size = m.Size * S
+				m.CFrame = cf * CFrame.Angles(0, math.pi, 0)
+				m.CanCollide = false
+				m.CanQuery = false
+				m.Parent = model
+				return m
+			end
+			mesh("CannonBase", look * CFrame.new(Vector3.new(1.3, 0.9, 0.3) * S))
+			mesh("CannonCarriage", look * CFrame.new(Vector3.new(0, 1.34, 0.7) * S))
+			local pivot = look * CFrame.new(Vector3.new(0, 2.2, -0.4) * S) * CFrame.Angles(math.rad(12), 0, 0)
+			local barrel = mesh("CannonBarrel", pivot * CFrame.new(Vector3.new(0, 0.08, -0.65) * S))
+			table.insert(list, {
+				model = model,
+				muzzle = (pivot * CFrame.new(0, 0, -4.3 * S)).Position,
+				barrel = barrel,
+				base = barrel.CFrame,
+				back = -pivot.LookVector * 1.4,
+			})
+		else
+			local carriage =
+				part(model, "Carriage", Vector3.new(4, 2.5, 7), look * CFrame.new(0, 1.25, 0), WOOD, Enum.Material.Wood)
+			carriage.CanCollide = false
+			for _, s in ipairs({ -1, 1 }) do
+				local wheelCF = look * CFrame.new(s * 2.4, 2, 1.5)
+				local w = part(
+					model,
+					"Wheel",
+					Vector3.new(0.8, 4, 4),
+					wheelCF,
+					WOOD,
+					Enum.Material.Wood,
+					Enum.PartType.Cylinder
+				)
+				w.CanCollide = false
+			end
+			local barrelCF = look * CFrame.new(0, 3.6, -1.5) * CFrame.Angles(math.rad(12), 0, 0)
+			local barrel = part(model, "Barrel", Vector3.new(2.2, 2.2, 9), barrelCF, IRON, Enum.Material.Metal)
+			table.insert(list, {
+				model = model,
+				muzzle = (barrelCF * CFrame.new(0, 0, -5)).Position,
+				barrel = barrel,
+				base = barrelCF,
+				back = -barrelCF.LookVector * 1.2,
+			})
 		end
-		local barrelCF = look * CFrame.new(0, 3.6, -1.5) * CFrame.Angles(math.rad(12), 0, 0)
-		local barrel = part(model, "Barrel", Vector3.new(2.2, 2.2, 9), barrelCF, IRON, Enum.Material.Metal)
-		carriage.CanCollide = false
-		table.insert(
-			list,
-			{ model = model, muzzle = (barrelCF * CFrame.new(0, 0, -5)).Position, barrel = barrel, base = barrelCF }
-		)
 	end
 	return list
 end
@@ -345,8 +524,131 @@ function CannonSiege.Run(ctx: any): { Player }
 	ballFolder.Name = "Cannonballs"
 	ballFolder.Parent = folder
 
-	local stones, spots = buildTower(folder)
+	local players = ctx.Players :: { Player }
+	local lobby = workspace:FindFirstChild("Lobby")
+	local viewer = lobby and lobby:FindFirstChild("ViewerSpot", true)
+	local boxSpot: CFrame? = if viewer and viewer:IsA("BasePart") then viewer.CFrame else nil
+	local function toBox(player: Player)
+		if boxSpot then
+			ctx.Teleport(player, boxSpot * CFrame.new(math.random(-16, 16), 3, math.random(-3, 2)))
+		end
+	end
+	for _, player in ipairs(players) do
+		toBox(player)
+	end
+	ctx.SetStatus("The cannons are being rolled out...")
+
+	local stones, spots, fixedParts = buildTower(folder)
+	local risers: { BasePart } = {}
+	local riserCFs: { CFrame } = {}
+	for _, st in ipairs(stones) do
+		table.insert(risers, st.part)
+		table.insert(riserCFs, st.part.CFrame)
+	end
+	for _, p in ipairs(fixedParts) do
+		table.insert(risers, p)
+		table.insert(riserCFs, p.CFrame)
+	end
+	local function setRise(down: number)
+		local off = Vector3.new(0, -down, 0)
+		local out = table.create(#risers)
+		for i, cf in ipairs(riserCFs) do
+			out[i] = cf + off
+		end
+		workspace:BulkMoveTo(risers, out, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+	setRise(RISE_DEPTH)
 	local cannons = buildCannons(folder)
+
+	local colosseum = lobby and lobby:FindFirstChild("Colosseum")
+	local floor = colosseum and colosseum:FindFirstChild("Floor")
+	local doors: { Model } = {}
+	if floor then
+		for _, name in ipairs({ "PitDoorA", "PitDoorB" }) do
+			local door = floor:FindFirstChild(name)
+			if door and door:IsA("Model") and door:GetAttribute("ClosedPivot") then
+				table.insert(doors, door)
+			end
+		end
+	end
+	local function placeDoors(amount: number)
+		for _, door in ipairs(doors) do
+			local closed = door:GetAttribute("ClosedPivot") :: CFrame
+			local dir = (door:GetAttribute("SlideX") :: number?) or 1
+			local dist = (door:GetAttribute("SlideDist") :: number?) or 113
+			local drop = math.min(1, amount * 3) * 3.2
+			local slide = math.max(0, (amount - 1 / 3) * 1.5) * dist
+			door:PivotTo(closed + Vector3.new(dir * slide, -drop, 0))
+		end
+	end
+	local function moveDoors(from: number, to: number, seconds: number)
+		local steps = math.max(1, math.floor(seconds * 30))
+		for i = 1, steps do
+			local k = i / steps
+			placeDoors(from + (to - from) * k * k * (3 - 2 * k))
+			task.wait(1 / 30)
+		end
+	end
+	type Hidden = { inst: BasePart, transparency: number, collide: boolean }
+	local hidden: { Hidden } = {}
+	local effectsOff: { Instance } = {}
+	local function hide(d: BasePart)
+		table.insert(hidden, { inst = d, transparency = d.Transparency, collide = d.CanCollide })
+		d.Transparency = 1
+	end
+	local decor = colosseum and colosseum:FindFirstChild("FloorDecor")
+	if decor and #doors > 0 then
+		for _, d in ipairs(decor:GetDescendants()) do
+			if d:IsA("BasePart") and Vector3.new(d.Position.X, 0, d.Position.Z).Magnitude < PIT_R + 2 then
+				hide(d)
+				d.CanCollide = false
+			end
+		end
+	end
+	local lavaPit = floor and floor:FindFirstChild("LavaPit")
+	if lavaPit and #doors > 0 then
+		for _, d in ipairs(lavaPit:GetDescendants()) do
+			if d:IsA("BasePart") then
+				local lava = d.Material == Enum.Material.Neon or string.find(string.lower(d.Name), "lava") ~= nil
+				if lava and d.Transparency < 1 then
+					hide(d)
+				end
+			elseif d:IsA("ParticleEmitter") or d:IsA("Light") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Beam") then
+				local effect = d :: any
+				if effect.Enabled then
+					table.insert(effectsOff, d)
+					effect.Enabled = false
+				end
+			end
+		end
+	end
+	local function restoreFloor()
+		for _, h in ipairs(hidden) do
+			if h.inst.Parent then
+				h.inst.Transparency = h.transparency
+				h.inst.CanCollide = h.collide
+			end
+		end
+		for _, d in ipairs(effectsOff) do
+			if d.Parent then
+				(d :: any).Enabled = true
+			end
+		end
+		placeDoors(0)
+	end
+	local darkCF = CFrame.new(0, PIT_FLOOR + 0.5, 0) * CFrame.Angles(0, 0, math.rad(90))
+	local dark = part(
+		folder,
+		"PitDark",
+		Vector3.new(1, PIT_R * 2 + 6, PIT_R * 2 + 6),
+		darkCF,
+		Color3.new(0, 0, 0),
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Cylinder
+	)
+	dark.CanCollide = false
+	dark.CanQuery = false
+	dark.CastShadow = false
 
 	-- the water
 	local water = part(
@@ -362,23 +664,28 @@ function CannonSiege.Run(ctx: any): { Player }
 	water.CanQuery = false
 	water.Reflectance = 0.08
 	water.Transparency = 0.15
-	local waterLevel = SAND_TOP
+	local waterBottom = if #doors > 0 then PIT_FLOOR + 1 else SAND_TOP - 0.1
+	local waterLevel = waterBottom
 	local function setWater(level: number)
 		waterLevel = level
-		local h = math.max(0.2, level - (SAND_TOP - 0.1))
+		local h = math.max(0.2, level - waterBottom)
 		water.Size = Vector3.new(h, WATER_R * 2, WATER_R * 2)
-		water.CFrame = CFrame.new(0, SAND_TOP - 0.1 + h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
+		water.CFrame = CFrame.new(0, waterBottom + h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
 	end
+	setWater(waterBottom)
 
 	-- players onto the decks, spread out (top deck first)
-	local players = ctx.Players :: { Player }
 	local order = {}
 	for i = #spots, 1, -1 do
 		table.insert(order, spots[i])
 	end
-	for i, player in ipairs(players) do
-		local spot = order[(i - 1) % #order + 1]
-		ctx.Teleport(player, CFrame.new(spot) * CFrame.Angles(0, math.random() * 2 * math.pi, 0))
+	local function boardTower()
+		for i, player in ipairs(players) do
+			if ctx.IsAlive(player) then
+				local spot = order[(i - 1) % #order + 1]
+				ctx.Teleport(player, CFrame.new(spot) * CFrame.Angles(0, math.random() * 2 * math.pi, 0))
+			end
+		end
 	end
 
 	-- ===== breaking the tower =====
@@ -504,7 +811,7 @@ function CannonSiege.Run(ctx: any): { Player }
 		smoke.Parent = puff
 		smoke:Emit(20)
 		Debris:AddItem(puff, 2)
-		cannon.barrel.CFrame = cannon.base * CFrame.new(0, 0, 1.2)
+		cannon.barrel.CFrame = cannon.base + cannon.back
 		task.delay(0.25, function()
 			if cannon.barrel.Parent then
 				cannon.barrel.CFrame = cannon.base
@@ -542,6 +849,27 @@ function CannonSiege.Run(ctx: any): { Player }
 	-- ===== the round =====
 	local winners: { Player } = {}
 	local ok, err = pcall(function()
+		ctx.SetStatus("The floor opens...")
+		if #doors > 0 then
+			moveDoors(0, 1, DOOR_TIME)
+		end
+		ctx.SetStatus("A tower rises out of the dark!")
+		local r0 = os.clock()
+		while true do
+			local k = math.clamp((os.clock() - r0) / RISE_TIME, 0, 1)
+			setRise(RISE_DEPTH * (1 - k * k * (3 - 2 * k)))
+			setWater(waterBottom + (SAND_TOP - waterBottom) * k)
+			if k >= 1 then
+				break
+			end
+			task.wait()
+		end
+		setRise(0)
+		task.wait(0.5)
+		for _, st in ipairs(stones) do
+			st.part.Anchored = false
+		end
+		boardTower()
 		for i = COUNTDOWN, 1, -1 do
 			ctx.SetStatus("Hold the tower! The cannons are loading... " .. i)
 			setWater(SAND_TOP + (WATER_LEVEL - SAND_TOP) * (COUNTDOWN - i + 1) / (COUNTDOWN + WATER_RISE))
@@ -605,17 +933,39 @@ function CannonSiege.Run(ctx: any): { Player }
 		warn("Cannon Siege error: " .. tostring(err))
 	end
 
-	-- after everyone has been moved out: drain the water, clear the tower, cannons and rubble
-	task.delay(0.5, function()
-		stepConn:Disconnect()
-		local from = waterLevel
-		local d0 = os.clock()
-		while os.clock() - d0 < 3 do
-			setWater(from + (SAND_TOP - from) * ((os.clock() - d0) / 3))
-			task.wait()
+	stepConn:Disconnect()
+	for _, player in ipairs(players) do
+		if player.Parent and ctx.GetRoot(player) then
+			toBox(player)
 		end
-		folder:Destroy()
-	end)
+	end
+	local endParts: { BasePart } = {}
+	local endCFs: { CFrame } = {}
+	for _, p in ipairs(risers) do
+		if p.Parent then
+			p.Anchored = true
+			table.insert(endParts, p)
+			table.insert(endCFs, p.CFrame)
+		end
+	end
+	local sinkFrom = waterLevel
+	local steps = 3 * 20
+	for i = 1, steps do
+		local k = i / steps
+		setWater(sinkFrom + (waterBottom - sinkFrom) * k)
+		local off = Vector3.new(0, -RISE_DEPTH * k * k, 0)
+		local out = table.create(#endParts)
+		for j, cf in ipairs(endCFs) do
+			out[j] = cf + off
+		end
+		workspace:BulkMoveTo(endParts, out, Enum.BulkMoveMode.FireCFrameChanged)
+		task.wait(1 / 20)
+	end
+	folder:Destroy()
+	if #doors > 0 and ok then
+		moveDoors(1, 0, 2)
+	end
+	restoreFloor()
 	return winners
 end
 
