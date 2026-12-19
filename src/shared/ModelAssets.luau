@@ -1791,6 +1791,48 @@ local ModelAssets: { [string]: { [string]: MeshAsset } } = {
 			size = Vector3.new(2.4, 0.99, 3.1),
 		},
 	},
+	shieldwall_v01 = {
+		ArcherTower = {
+			mesh = "rbxassetid://93271852713888",
+			texture = "rbxassetid://113189379495234",
+			size = Vector3.new(8.525, 14.100, 24.000),
+		},
+		Archer = {
+			mesh = "rbxassetid://131333276047525",
+			texture = "rbxassetid://103513130993225",
+			size = Vector3.new(2.101, 4.765, 1.543),
+		},
+		Arrow = {
+			mesh = "rbxassetid://112157600940766",
+			texture = "rbxassetid://92217906473851",
+			size = Vector3.new(0.205, 0.223, 2.975),
+		},
+		Gate = {
+			mesh = "rbxassetid://72044658088855",
+			texture = "rbxassetid://121574473611812",
+			size = Vector3.new(4.600, 21.000, 28.000),
+		},
+		Scutum_Azure = {
+			mesh = "rbxassetid://108809555716367",
+			texture = "rbxassetid://112505061793852",
+			size = Vector3.new(0.680, 4.500, 3.100),
+		},
+		Scutum_Crimson = {
+			mesh = "rbxassetid://77233737594663",
+			texture = "rbxassetid://81734425480859",
+			size = Vector3.new(0.680, 4.500, 3.100),
+		},
+		Standard_Azure = {
+			mesh = "rbxassetid://127883616850472",
+			texture = "rbxassetid://138412172912359",
+			size = Vector3.new(0.651, 12.007, 3.900),
+		},
+		Standard_Crimson = {
+			mesh = "rbxassetid://96116389577009",
+			texture = "rbxassetid://97248132285149",
+			size = Vector3.new(0.651, 12.007, 3.900),
+		},
+	},
 }
 
 return ModelAssets

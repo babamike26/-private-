@@ -534,7 +534,8 @@ function ShieldWall.Run(ctx: any): { Player }
 	end
 
 	local function arrow(from: Vector3, to: Vector3)
-		local a: BasePart = Looks.place("Arrow", arrows, CFrame.lookAt(from, to))
+		local look = Looks.place("Arrow", arrows, CFrame.lookAt(from, to))
+		local a: BasePart = look
 			or part(
 				arrows,
 				"Arrow",
@@ -544,9 +545,11 @@ function ShieldWall.Run(ctx: any): { Player }
 				Enum.Material.Wood
 			)
 		a.CanQuery = false
-		TweenService
-			:Create(a, TweenInfo.new(FLIGHT, Enum.EasingStyle.Linear), { CFrame = CFrame.lookAt(to, to + (to - from)) })
-			:Play()
+		TweenService:Create(
+			a,
+			TweenInfo.new(FLIGHT, Enum.EasingStyle.Linear),
+			{ CFrame = CFrame.lookAt(to, to + (to - from)) * (if look then Looks.TURN else CFrame.identity) }
+		):Play()
 		Debris:AddItem(a, FLIGHT + 0.25)
 	end
 

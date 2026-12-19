@@ -17,6 +17,9 @@ local OFFSET: { [string]: Vector3 } = {
 
 local Looks = {}
 
+-- Studio's 3D importer turns every mesh of this set half a turn about Y.
+Looks.TURN = CFrame.Angles(0, math.pi, 0)
+
 local assets: { [string]: any }? = nil
 local loaded = false
 local cache: { [string]: MeshPart | false } = {}
@@ -76,7 +79,7 @@ function Looks.place(name: string, parent: Instance, pivot: CFrame): MeshPart?
 		return nil
 	end
 	look.Name = name
-	look.CFrame = pivot * CFrame.new(OFFSET[name] or Vector3.zero)
+	look.CFrame = pivot * CFrame.new(OFFSET[name] or Vector3.zero) * Looks.TURN
 	look.Parent = parent
 	return look
 end
