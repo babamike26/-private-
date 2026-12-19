@@ -216,7 +216,7 @@ function Bots.start(opts: Options): Handle
 		folders[index] = crewFolder
 		local root = ship.root
 
-		local function spawn(role: string, gunIndex: number, home: CFrame)
+		local function addBot(role: string, gunIndex: number, home: CFrame)
 			local model, torso = buildRig(crew.team, role, index, root.CFrame * home, crewFolder)
 			local weld = Instance.new("Weld")
 			weld.Part0 = root
@@ -253,15 +253,15 @@ function Bots.start(opts: Options): Handle
 			return root.CFrame:ToObjectSpace(seat.CFrame) * CFrame.new(0, SEAT_Y, 0)
 		end
 		if crew.helm then
-			spawn("Helmsman", 0, seatHome(ship.helm))
+			addBot("Helmsman", 0, seatHome(ship.helm))
 		end
 		for gunIndex, seat in ipairs(ship.gunSeats) do
 			if crew.guns[gunIndex] then
-				spawn("Gunner", gunIndex, seatHome(seat))
+				addBot("Gunner", gunIndex, seatHome(seat))
 			end
 		end
 		if crew.carpenter then
-			spawn("Carpenter", 0, CARPENTER_HOME)
+			addBot("Carpenter", 0, CARPENTER_HOME)
 		end
 	end
 
