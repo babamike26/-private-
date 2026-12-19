@@ -516,7 +516,13 @@ function Bots.start(opts: Options): Handle
 		if not bot or not bot.alive then
 			return
 		end
-		bot.downUntil = os.clock() + STUN_TIME
+		local now = os.clock()
+		local from, to = bot.walkFrom, bot.walkTo
+		if from and to and now < bot.walkEnd then
+			local t = (now - bot.walkStart) / math.max(bot.walkEnd - bot.walkStart, 0.01)
+			bot.home = from:Lerp(to, math.clamp(t, 0, 1))
+		end
+		bot.downUntil = now + STUN_TIME
 		bot.aim = nil
 		if bot.job then
 			dropJob(bot)
