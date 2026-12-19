@@ -31,6 +31,7 @@ J-Rose's playtest ask: real art for Shield Wall, which had plain parts only.
 
 Tested on BabaAI in a test copy: 3 bot rounds, all 8 meshes load, shields face the archers in Front and up in
 Overhead, 0 new errors. The plain-part fallback was tested before the upload.
+
 ## Dec 18, 2026 (01:10 PT) - ohBabamiki + Claude
 
 ### Shark Platform: full rework (repo change, branch babamiki/shark-rework, #69)
