@@ -300,7 +300,148 @@ local function buildTower(parent: Instance): ({ Stone }, { Vector3 }, { BasePart
 	return stones, spots, fixedParts
 end
 
-type Cannon = { model: Model, muzzle: Vector3, barrel: BasePart, base: CFrame, back: Vector3 }
+type Cannon = {
+	model: Model,
+	muzzle: Vector3,
+	aim: Vector3,
+	barrel: { BasePart },
+	base: { CFrame },
+	back: Vector3,
+}
+
+local BOOM_SOUND = "rbxassetid://3149249837"
+local BRONZE = Color3.fromRGB(150, 112, 60)
+local GUNMETAL = Color3.fromRGB(52, 54, 60)
+local DARK_WOOD = Color3.fromRGB(84, 58, 36)
+
+local function buildGun(model: Model, look: CFrame): ({ BasePart }, CFrame)
+	local cyl = Enum.PartType.Cylinder
+	local metal = Enum.Material.Metal
+	local wood = Enum.Material.Wood
+	local function fixed(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		local p = part(model, name, size, look * cf, color, mat, shape)
+		p.CanCollide = false
+		p.CanQuery = false
+		return p
+	end
+	local acrossX = CFrame.new()
+	fixed("Bed", Vector3.new(4.4, 0.7, 8.4), CFrame.new(0, 1.25, 0.6), DARK_WOOD, wood)
+	fixed("Transom", Vector3.new(4.4, 1.2, 0.8), CFrame.new(0, 2.1, -2.9), WOOD, wood)
+	for _, sx in ipairs({ -1, 1 }) do
+		fixed("Cheek", Vector3.new(0.75, 2.7, 4.6), CFrame.new(sx * 1.85, 2.9, -1.1), WOOD, wood)
+		fixed("CheekStep", Vector3.new(0.75, 1.8, 2), CFrame.new(sx * 1.85, 2.45, 2.2), WOOD, wood)
+		fixed("CheekStep", Vector3.new(0.75, 0.95, 1.6), CFrame.new(sx * 1.85, 2.02, 4), WOOD, wood)
+		fixed("CapSquare", Vector3.new(0.85, 0.22, 1.5), CFrame.new(sx * 1.85, 4.36, -0.6), GUNMETAL, metal)
+		fixed("Strap", Vector3.new(0.8, 0.16, 4.7), CFrame.new(sx * 1.85, 1.62, -1.1), GUNMETAL, metal)
+		for _, z in ipairs({ -2.9, -1.2, 0.6 }) do
+			fixed("Bolt", Vector3.new(0.2, 0.34, 0.34), CFrame.new(sx * 2.26, 3.2, z) * acrossX, GUNMETAL, metal, cyl)
+		end
+		fixed("Ring", Vector3.new(0.16, 0.9, 0.9), CFrame.new(sx * 2.3, 2.4, 2.2), GUNMETAL, metal, cyl)
+		for _, z in ipairs({ -2.4, 3 }) do
+			fixed("Wheel", Vector3.new(0.9, 2.7, 2.7), CFrame.new(sx * 2.75, 1.35, z), DARK_WOOD, wood, cyl)
+			fixed("Tyre", Vector3.new(0.5, 2.9, 2.9), CFrame.new(sx * 2.75, 1.35, z), GUNMETAL, metal, cyl)
+			fixed("Hub", Vector3.new(1.2, 0.9, 0.9), CFrame.new(sx * 2.8, 1.35, z), GUNMETAL, metal, cyl)
+		end
+	end
+	for _, z in ipairs({ -2.4, 3 }) do
+		fixed("Axle", Vector3.new(5.4, 0.6, 0.6), CFrame.new(0, 1.35, z), DARK_WOOD, wood, cyl)
+	end
+	local quoin = Instance.new("WedgePart")
+	quoin.Name = "Quoin"
+	quoin.Anchored = true
+	quoin.CanCollide = false
+	quoin.CanQuery = false
+	quoin.Size = Vector3.new(1.4, 0.9, 2.6)
+	quoin.CFrame = look * CFrame.new(0, 2.05, 2.6)
+	quoin.Color = WOOD
+	quoin.Material = wood
+	quoin.Parent = model
+	fixed(
+		"Rope",
+		Vector3.new(5, 0.3, 0.3),
+		CFrame.new(0, 2.6, 4.9),
+		Color3.fromRGB(170, 140, 96),
+		Enum.Material.Fabric,
+		cyl
+	)
+
+	local pivot = look * CFrame.new(0, 3.95, -0.6) * CFrame.Angles(math.rad(12), 0, 0)
+	local alongZ = CFrame.Angles(0, math.rad(90), 0)
+	local barrel: { BasePart } = {}
+	local function tube(name: string, z0: number, z1: number, dia: number, color: Color3)
+		local cf = pivot * CFrame.new(0, 0, (z0 + z1) / 2) * alongZ
+		local p = part(model, name, Vector3.new(math.abs(z1 - z0), dia, dia), cf, color, metal, cyl)
+		p.CanCollide = false
+		p.CanQuery = false
+		table.insert(barrel, p)
+	end
+	tube("Breech", 3, 1.4, 2.6, GUNMETAL)
+	tube("Reinforce", 1.4, -2, 2.35, GUNMETAL)
+	tube("Chase", -2, -6.4, 1.95, GUNMETAL)
+	tube("MuzzleSwell", -6.4, -7.2, 2.5, GUNMETAL)
+	tube("MuzzleLip", -7.2, -7.5, 2.2, BRONZE)
+	tube("Bore", -7.5, -7.56, 1.3, Color3.new(0, 0, 0))
+	for _, z in ipairs({ 2.9, 1.4, -0.3, -2, -4.2, -6.3 }) do
+		tube("Band", z + 0.2, z - 0.2, 2.75 - math.max(0, -z) * 0.07, BRONZE)
+	end
+	tube("CascabelNeck", 3.5, 3, 1, GUNMETAL)
+	local knob = part(
+		model,
+		"Cascabel",
+		Vector3.new(1.3, 1.3, 1.3),
+		pivot * CFrame.new(0, 0, 3.9),
+		BRONZE,
+		metal,
+		Enum.PartType.Ball
+	)
+	knob.CanCollide = false
+	knob.CanQuery = false
+	table.insert(barrel, knob)
+	local trunnion = part(model, "Trunnions", Vector3.new(4.6, 0.95, 0.95), pivot, GUNMETAL, metal, cyl)
+	trunnion.CanCollide = false
+	trunnion.CanQuery = false
+	table.insert(barrel, trunnion)
+	local vent = part(model, "Vent", Vector3.new(0.4, 0.3, 0.4), pivot * CFrame.new(0, 1.3, 2.2), BRONZE, metal)
+	vent.CanCollide = false
+	vent.CanQuery = false
+	table.insert(barrel, vent)
+	for _, sx in ipairs({ -1, 1 }) do
+		local handle =
+			part(model, "Dolphin", Vector3.new(0.25, 0.5, 1.3), pivot * CFrame.new(sx * 0.45, 1.3, -0.6), BRONZE, metal)
+		handle.CanCollide = false
+		handle.CanQuery = false
+		table.insert(barrel, handle)
+	end
+
+	local ball = Enum.PartType.Ball
+	for i, o in ipairs({ { 0, 0 }, { 1.5, 0 }, { 0.75, 1.3 }, { 0.75, 0.45 } }) do
+		local y = if i == 4 then 1.85 else 0.75
+		fixed("Shot", Vector3.new(1.5, 1.5, 1.5), CFrame.new(5.4 + o[1], y, 1 + o[2]), GUNMETAL, metal, ball)
+	end
+	local keg = CFrame.new(-6, 1.6, 2.2) * CFrame.Angles(0, 0, math.rad(90))
+	fixed("Keg", Vector3.new(3.2, 2.4, 2.4), keg, WOOD, wood, cyl)
+	for _, dy in ipairs({ -1, 1 }) do
+		fixed("KegHoop", Vector3.new(0.25, 2.55, 2.55), keg * CFrame.new(dy, 0, 0), GUNMETAL, metal, cyl)
+	end
+	local rod = CFrame.new(-5.2, 3, -1.5) * CFrame.Angles(math.rad(-68), math.rad(20), 0)
+	fixed("Ramrod", Vector3.new(0.3, 0.3, 8), rod, WOOD, wood)
+	fixed(
+		"RamHead",
+		Vector3.new(1.2, 0.9, 0.9),
+		rod * CFrame.new(0, 0, -4.2) * alongZ,
+		Color3.fromRGB(190, 176, 150),
+		Enum.Material.Fabric,
+		cyl
+	)
+	return barrel, pivot
+end
 
 local MESH_NAMES = { "CannonBase", "CannonCarriage", "CannonBarrel" }
 local meshCache: { [string]: MeshPart } = {}
@@ -478,35 +619,24 @@ local function buildCannons(parent: Instance): { Cannon }
 			table.insert(list, {
 				model = model,
 				muzzle = (pivot * CFrame.new(0, 0, -4.3 * S)).Position,
-				barrel = barrel,
-				base = barrel.CFrame,
-				back = -pivot.LookVector * 1.4,
+				aim = pivot.LookVector,
+				barrel = { barrel },
+				base = { barrel.CFrame },
+				back = -pivot.LookVector * 1.6,
 			})
 		else
-			local carriage =
-				part(model, "Carriage", Vector3.new(4, 2.5, 7), look * CFrame.new(0, 1.25, 0), WOOD, Enum.Material.Wood)
-			carriage.CanCollide = false
-			for _, s in ipairs({ -1, 1 }) do
-				local wheelCF = look * CFrame.new(s * 2.4, 2, 1.5)
-				local w = part(
-					model,
-					"Wheel",
-					Vector3.new(0.8, 4, 4),
-					wheelCF,
-					WOOD,
-					Enum.Material.Wood,
-					Enum.PartType.Cylinder
-				)
-				w.CanCollide = false
+			local barrel, pivot = buildGun(model, look)
+			local base: { CFrame } = {}
+			for j, p in ipairs(barrel) do
+				base[j] = p.CFrame
 			end
-			local barrelCF = look * CFrame.new(0, 3.6, -1.5) * CFrame.Angles(math.rad(12), 0, 0)
-			local barrel = part(model, "Barrel", Vector3.new(2.2, 2.2, 9), barrelCF, IRON, Enum.Material.Metal)
 			table.insert(list, {
 				model = model,
-				muzzle = (barrelCF * CFrame.new(0, 0, -5)).Position,
+				muzzle = (pivot * CFrame.new(0, 0, -7.8)).Position,
+				aim = pivot.LookVector,
 				barrel = barrel,
-				base = barrelCF,
-				back = -barrelCF.LookVector * 1.2,
+				base = base,
+				back = -pivot.LookVector * 1.6,
 			})
 		end
 	end
@@ -816,26 +946,129 @@ function CannonSiege.Run(ctx: any): { Player }
 		ball.CanCollide = false
 		ball.CanQuery = false
 		table.insert(balls, { part = ball, pos = from, vel = vel, born = os.clock() })
-		-- muzzle smoke and a kick of the barrel
+		local holder =
+			part(ballFolder, "MuzzleFx", Vector3.one, CFrame.lookAt(from, from + cannon.aim), IRON, Enum.Material.Metal)
+		holder.Transparency = 1
+		holder.CanCollide = false
+		holder.CanQuery = false
+		Debris:AddItem(holder, 5)
+		local boom = Instance.new("Sound")
+		boom.SoundId = BOOM_SOUND
+		boom.Volume = 1.6
+		boom.PlaybackSpeed = 0.85 + math.random() * 0.2
+		boom.RollOffMinDistance = 60
+		boom.RollOffMaxDistance = 700
+		boom.Parent = holder
+		boom:Play()
+		local flame = Instance.new("ParticleEmitter")
+		flame.Color = ColorSequence.new(Color3.fromRGB(255, 240, 170), Color3.fromRGB(255, 110, 20))
+		flame.LightEmission = 1
+		flame.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 3.5), NumberSequenceKeypoint.new(1, 0.5) })
+		flame.Transparency = NumberSequence.new(0, 1)
+		flame.Lifetime = NumberRange.new(0.12, 0.3)
+		flame.Speed = NumberRange.new(50, 110)
+		flame.SpreadAngle = Vector2.new(13, 13)
+		flame.EmissionDirection = Enum.NormalId.Front
+		flame.Rate = 0
+		flame.Parent = holder
+		flame:Emit(40)
 		local smoke = Instance.new("ParticleEmitter")
-		smoke.Color = ColorSequence.new(Color3.fromRGB(210, 210, 210))
-		smoke.Size = NumberSequence.new(3, 8)
-		smoke.Transparency = NumberSequence.new(0.2, 1)
-		smoke.Lifetime = NumberRange.new(0.8, 1.5)
-		smoke.Speed = NumberRange.new(6, 12)
+		smoke.Color = ColorSequence.new(Color3.fromRGB(235, 232, 225), Color3.fromRGB(120, 118, 115))
+		smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 3), NumberSequenceKeypoint.new(1, 15) })
+		smoke.Transparency =
+			NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 1) })
+		smoke.Lifetime = NumberRange.new(2, 3.6)
+		smoke.Speed = NumberRange.new(10, 34)
+		smoke.Drag = 2.2
+		smoke.Acceleration = Vector3.new(0, 3, 0)
+		smoke.SpreadAngle = Vector2.new(24, 24)
+		smoke.EmissionDirection = Enum.NormalId.Front
+		smoke.RotSpeed = NumberRange.new(-40, 40)
 		smoke.Rate = 0
-		local puff = part(ballFolder, "Smoke", Vector3.one, CFrame.new(from), IRON, Enum.Material.Metal)
-		puff.Transparency = 1
-		puff.CanCollide = false
-		puff.CanQuery = false
-		smoke.Parent = puff
-		smoke:Emit(20)
-		Debris:AddItem(puff, 2)
-		cannon.barrel.CFrame = cannon.base + cannon.back
-		task.delay(0.25, function()
-			if cannon.barrel.Parent then
-				cannon.barrel.CFrame = cannon.base
+		smoke.Parent = holder
+		smoke:Emit(45)
+		local glow = Instance.new("PointLight")
+		glow.Color = Color3.fromRGB(255, 180, 90)
+		glow.Range = 60
+		glow.Brightness = 8
+		glow.Parent = holder
+		local flash = part(
+			ballFolder,
+			"MuzzleFlash",
+			Vector3.one * 3,
+			CFrame.new(from + cannon.aim * 2),
+			Color3.fromRGB(255, 220, 140),
+			Enum.Material.Neon,
+			Enum.PartType.Ball
+		)
+		flash.CanCollide = false
+		flash.CanQuery = false
+		flash.CastShadow = false
+		local ringCF = CFrame.lookAt(from + cannon.aim * 3, from + cannon.aim * 4) * CFrame.Angles(0, math.rad(90), 0)
+		local ring = part(
+			ballFolder,
+			"Shockwave",
+			Vector3.new(0.4, 4, 4),
+			ringCF,
+			Color3.new(1, 1, 1),
+			Enum.Material.Neon,
+			Enum.PartType.Cylinder
+		)
+		ring.CanCollide = false
+		ring.CanQuery = false
+		ring.CastShadow = false
+		ring.Transparency = 0.55
+		local rippleCF = CFrame.new(from.X, waterLevel + 0.15, from.Z) * CFrame.Angles(0, 0, math.rad(90))
+		local ripple = part(
+			ballFolder,
+			"Ripple",
+			Vector3.new(0.1, 8, 8),
+			rippleCF,
+			Color3.new(1, 1, 1),
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Cylinder
+		)
+		ripple.CanCollide = false
+		ripple.CanQuery = false
+		ripple.CastShadow = false
+		ripple.Transparency = 0.6
+		task.spawn(function()
+			local f0 = os.clock()
+			while true do
+				local t = os.clock() - f0
+				local kick = math.clamp(t / 0.08, 0, 1) * (1 - math.clamp((t - 0.08) / 0.6, 0, 1))
+				for j, p in ipairs(cannon.barrel) do
+					if p.Parent then
+						p.CFrame = cannon.base[j] + cannon.back * kick
+					end
+				end
+				if flash.Parent then
+					local k = math.clamp(t / 0.14, 0, 1)
+					flash.Size = Vector3.one * (3 + 9 * k)
+					flash.Transparency = k
+					glow.Brightness = 8 * (1 - k)
+				end
+				if ring.Parent then
+					local k = math.clamp(t / 0.4, 0, 1)
+					local d = 4 + 50 * k
+					ring.Size = Vector3.new(0.4, d, d)
+					ring.Transparency = 0.55 + 0.45 * k
+				end
+				if ripple.Parent then
+					local k = math.clamp(t / 0.9, 0, 1)
+					local d = 8 + 70 * k
+					ripple.Size = Vector3.new(0.1, d, d)
+					ripple.Transparency = 0.6 + 0.4 * k
+				end
+				if t > 0.9 then
+					break
+				end
+				RunService.Heartbeat:Wait()
 			end
+			flash:Destroy()
+			ring:Destroy()
+			ripple:Destroy()
+			glow:Destroy()
 		end)
 	end
 
