@@ -581,7 +581,8 @@ local function runBattle(ctx: any, center: Vector3, waterY: number, radius: numb
 					end
 				end
 			end
-			local slots: Bots.CrewSlots = { ship = ship, team = crew.team, helm = false, guns = {} }
+			local slots: Bots.CrewSlots =
+				{ ship = ship, team = crew.team, helm = false, guns = {}, carpenter = #crew.players > 0 }
 			for g in ipairs(ship.guns) do
 				slots.guns[g] = true
 			end
