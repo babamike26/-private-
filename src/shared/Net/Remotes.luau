@@ -62,6 +62,7 @@ Remotes.list = {
 			Aim = { args = { Guard.direction(0.01, 1e5) }, gap = 0.04 },
 			Fire = { args = {}, gap = 0.2 },
 		},
+		toClient = { "Boom", "Splash", "Crack", "Hit", "Crunch", "Roar", "Thunder", "HitConfirm" },
 	},
 	ShieldWall = {
 		owner = "src/minigames/ShieldWall/init.luau",

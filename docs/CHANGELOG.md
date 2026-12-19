@@ -12,6 +12,74 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 18, 2026 (23:20 PT) - JROSE + Claude
+
+### Naval Battle: performance pass for phones (repo change, branch claude/project-thread-hslarh)
+
+Files: src/client/NavalCombatClient.client.luau, src/minigames/NavalBattle/Flotsam.luau,
+src/minigames/NavalBattle/init.luau. No change to how anything looks or plays; the kraken model and its sway are
+unchanged (same CFrames, applied in one batch). No Studio change.
+
+- Client: kraken arm sway (208 parts) moves with one workspace:BulkMoveTo per frame (0.057 -> 0.036 ms per frame
+  on BabaAI). The shot arc and landing point are worked out 20 times a second instead of every frame (a 150-step
+  raycast path, 0.15 ms each) and stay fixed to the moving ship in between. Patch prompts come from a cached list
+  instead of a scan of the whole battle folder (about 2,300 objects, 0.4 ms) every 0.3 s.
+- Server: floating wreckage moves with one BulkMoveTo per frame and keeps its own pivot (no GetDescendants per
+  frame); the conveyor velocity on walkable pieces is written only when it changes. Terrain water fills only the
+  new layer each write: fill total 52-58 ms -> 20 ms, max 2.1-2.8 -> 1.6 ms.
+- QA on BabaAI: stylua, selene (changed files 0/0), 47 Lune tests, log check, rojo build. Studio rounds with
+  1 player and 5 bots: no script errors, terrain water full to the surface (occupancy 1.0) and fully drained
+  after the round, wreckage drifts, arc and marker shown.
+
+## Dec 18, 2026 (22:50 PT) - JROSE + Claude
+
+### Naval Battle: fair winner, hit feedback, fairer kraken, bot aim by skill (repo change, branch claude/project-thread-hslarh, #75)
+
+Files: src/minigames/NavalBattle (init, Combat, Kraken, Bots, new Scoring), src/client/NavalCombatClient.client.luau,
+src/shared/Net/Remotes.luau (NavalCombat toClient list), tests/NavalBattle/Scoring.spec.luau. No Studio change.
+
+- Winner: a player held by the kraken no longer counts as alive or wins. Timeout score is now the share of the crew
+  still alive plus hull dryness (was head count, so a crew of 2 always beat a crew of 1). Exact tie with players
+  left: "Neither fleet gave way. No winner!". Scoring is a pure module with tests.
+- Pacing: FILL_TIME 24 -> 16 s (first shot about 8 s sooner). The flood stops early if the round ends.
+- Swimmers: while their ship is afloat the current is capped (strength <= 1.0), so a swimmer can still reach a
+  ladder late in the round. A crew whose ship sank keeps the full pull.
+- Cannon feedback: the shooter gets "HIT!", "MAST HIT!", "CANNON WRECKED!" or "MAN OVERBOARD!" with a sound on
+  every hit (new NavalCombat kind HitConfirm, sent only to the shooter). The landing marker stays and fades for 3 s
+  after a shot.
+- A shot that touches a crewmate or a knocked-out player flies on instead of vanishing.
+- A knocked-out gunner's screen goes idle (role, gun and reload attributes cleared).
+- Patching needs the player within 12 studs of a hole (server check; it used only the prompt's own distance).
+- Kraken: the first close-range strike waits for FIRST_STRIKE; a random strike picks the ship struck least
+  recently (no ship struck three times in a row).
+- Bots: aim error by skill (yaw Easy 3, Medium 1.5, Hard 0.4 degrees; pitch half).
+- Cleanup steps after the battle each run in their own pcall. Studio reload-step prints removed. Client builds one
+  RaycastParams per seat change and keeps the arc parts (hidden, not destroyed).
+- QA on BabaAI: stylua, selene (changed files 0/0), 47 Lune tests (5 new), log check, rojo build. Two Studio rounds with
+  1 player and 5 bots (Hard): no script errors, hit confirm shown, kraken alternated ships, round loop under 1 ms
+  average.
+
+
+## Dec 18, 2026 (22:15 PT) - JROSE + Claude
+
+### Shield Wall: Blender models for the shields and props (repo change, branch claude/project-thread-i6nuwk, #66)
+
+J-Rose's playtest ask: real art for Shield Wall, which had plain parts only.
+
+- New set shieldwall_v01 in src/shared/ModelAssets.luau, 8 meshes: Scutum_Crimson, Scutum_Azure (look A "Wings
+  and bolts", picked by J-Rose from 3 concepts), Standard_Crimson, Standard_Azure (vexillum with an eagle on a pole
+  to the ground), Gate (two columns, arch and lintel), ArcherTower (deck, bracing, palisade, ladder), Archer, Arrow.
+  Uploaded from J-Rose's account with the Studio 3D importer (Stud, factor 1); sizes match the export manifest.
+- New src/minigames/ShieldWall/Looks.luau loads each mesh once (AssetService) and puts it over the plain parts,
+  which stay as the colliders and hit shapes. If a mesh fails to load, that prop keeps its plain parts.
+- The importer turned every mesh half a turn about Y, so Looks adds CFrame.Angles(0, pi, 0). Other sets uploaded
+  the same way (naval_v01, duel_weapons_v01) may have the same turn; their code was not changed.
+- Generators: tools/models/shieldwall/make_shields.py (DESIGN=ALL renders the concept sheet; DESIGN=A EXPORT=1
+  exports) and make_props.py (EXPORT=1). They write to %SHIELDWALL_OUT%, not the repo.
+
+Tested on BabaAI in a test copy: 3 bot rounds, all 8 meshes load, shields face the archers in Front and up in
+Overhead, 0 new errors. The plain-part fallback was tested before the upload.
+
 ## Dec 18, 2026 (01:10 PT) - ohBabamiki + Claude
 
 ### Shark Platform: full rework (repo change, branch babamiki/shark-rework, #69)
