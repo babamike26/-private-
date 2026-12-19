@@ -87,7 +87,7 @@ export type Ship = {
 	bilgeWeld: Weld,
 	nextBilge: number,
 	-- set by the round loop: may this player patch a hole on this ship?
-	canPatch: ((player: Player) -> boolean)?,
+	canPatch: ((player: Player, anchor: BasePart) -> boolean)?,
 	onPatched: ((player: Player) -> ())?,
 	-- set by Bots.luau when a bot steers this ship (used only while no player sits at the helm)
 	botThrottle: number?,
@@ -1131,7 +1131,7 @@ local function addBreach(ship: Ship, part: BasePart, row: number, side: number)
 	prompt:SetAttribute("NavalFor", "Patch")
 	prompt.Parent = anchor
 	prompt.Triggered:Connect(function(player: Player)
-		if ship.canPatch and ship.canPatch(player) then
+		if ship.canPatch and ship.canPatch(player, anchor) then
 			Ship.patch(ship, breach)
 			if ship.onPatched then
 				ship.onPatched(player)

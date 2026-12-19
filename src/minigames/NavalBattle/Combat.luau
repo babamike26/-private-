@@ -344,13 +344,29 @@ function Combat.start(opts: Options): Handle
 			if not crew or index == p.crewIndex or not inst:IsA("BasePart") then
 				return true
 			end
+			local enemy = crew.ship
 			local breakKind = inst:GetAttribute("NavalBreak")
-			local outcome = Ship.hitPart(crew.ship, inst, p.vel)
-			confirm(
-				p,
-				result.Position,
-				if breakKind == "Mast" then "mast" elseif breakKind == "Gun" then "gun" else "hull"
-			)
+			local live = not (enemy.sinking or enemy.sunk)
+			local mastUp = false
+			if breakKind == "Mast" then
+				local mastIndex = inst:GetAttribute("NavalMast")
+				local mast = if type(mastIndex) == "number" then enemy.masts[mastIndex] else nil
+				mastUp = mast ~= nil and not mast.down
+			end
+			local outcome = Ship.hitPart(enemy, inst, p.vel)
+			if live then
+				if breakKind == "Gun" then
+					if outcome ~= "stop" then
+						confirm(p, result.Position, "gun")
+					end
+				elseif breakKind == "Mast" then
+					if mastUp then
+						confirm(p, result.Position, "mast")
+					end
+				else
+					confirm(p, result.Position, "hull")
+				end
+			end
 			if outcome == "sunk" or outcome == "mast" or outcome == "gun" then
 				opts.onEvent(outcome, index, p.crewIndex)
 			end
@@ -535,20 +551,12 @@ function Combat.start(opts: Options): Handle
 			table.insert(piecesByCrew[index], piece)
 		end
 		-- holes are patched by the ship's own living crew only
-		ship.canPatch = function(player: Player): boolean
+		ship.canPatch = function(player: Player, anchor: BasePart): boolean
 			if locked or crewOf[player] ~= index or not opts.isAlive(player) then
 				return false
 			end
 			local root = getRoot(player)
-			if not root then
-				return false
-			end
-			for _, breach in ipairs(ship.breaches) do
-				if (breach.anchor.Position - root.Position).Magnitude <= PATCH_REACH then
-					return true
-				end
-			end
-			return false
+			return root ~= nil and anchor.Parent ~= nil and (anchor.Position - root.Position).Magnitude <= PATCH_REACH
 		end
 	end
 

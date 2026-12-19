@@ -141,6 +141,15 @@ local marker: BasePart? = nil
 local lastLanding: Vector3? = nil
 local heldLanding: Vector3? = nil
 local heldStart = 0
+local pendingLanding: Vector3? = nil
+local pendingAt = 0
+player:GetAttributeChangedSignal("NavalLoaded"):Connect(function()
+	if player:GetAttribute("NavalLoaded") ~= true and pendingLanding and os.clock() - pendingAt < 1 then
+		heldLanding = pendingLanding
+		heldStart = os.clock()
+	end
+	pendingLanding = nil
+end)
 local function setMarker(pos: Vector3?, ready: boolean)
 	if pos then
 		if not marker then
@@ -302,8 +311,8 @@ local function fire(_name: string, state: Enum.UserInputState, _input: InputObje
 	local remote = getRemote()
 	if remote then
 		if lastLanding and player:GetAttribute("NavalLoaded") == true then
-			heldLanding = lastLanding
-			heldStart = os.clock()
+			pendingLanding = lastLanding
+			pendingAt = os.clock()
 		end
 		remote:FireServer("Fire")
 	end

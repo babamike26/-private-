@@ -1130,7 +1130,7 @@ function NavalBattle.Run(ctx: any): { Player }
 
 		-- 1. water arrives from the aqueduct and runs down the stands
 		for _, chute in ipairs(chutes) do
-			if not ctx.ShouldContinue() then
+			if #ctx.GetAlive() == 0 then
 				return
 			end
 			showPart(chute)
@@ -1150,7 +1150,7 @@ function NavalBattle.Run(ctx: any): { Player }
 				:Play()
 		end
 		task.wait(GATE_TIME * 0.6)
-		if not ctx.ShouldContinue() then
+		if #ctx.GetAlive() == 0 then
 			return
 		end
 		for _, stream in ipairs(streams) do
@@ -1164,9 +1164,9 @@ function NavalBattle.Run(ctx: any): { Player }
 		showPart(flood)
 		animateLevel(setWaterLevel, startLevel, maxLevel, FILL_TIME, function(t)
 			ctx.SetStatus(string.format("The Colosseum is flooding... %d%%", math.floor(t * 100)))
-			return not ctx.ShouldContinue()
+			return #ctx.GetAlive() == 0
 		end)
-		if not ctx.ShouldContinue() then
+		if #ctx.GetAlive() == 0 then
 			hidePart(flood)
 			return
 		end
