@@ -8,6 +8,7 @@
 -- Bot gunners use the same cannon rules as players (Combat.luau bot API): the cannon turns at its swivel speed and
 -- reloads in its own time; the bot's figure walks the reload drill (Cannon.luau moves it through gun.crewWeld).
 -- A bot steps aside when a player sits down at its cannon, and stays aside while that player reloads.
+-- A ship with players aboard also gets a bot carpenter in the lower deck, with a few planks for the holes.
 -- A cannonball knocks a bot flat for a few seconds. The kraken's arm throws it overboard and it is out.
 -- Bots never count as players.
 --
@@ -18,6 +19,7 @@
 local Debris = game:GetService("Debris")
 local ServerStorage = game:GetService("ServerStorage")
 
+local Carpentry = require(script.Parent.Carpentry)
 local Combat = require(script.Parent.Combat)
 local Ship = require(script.Parent.Ship)
 
@@ -31,6 +33,8 @@ local HOLD_FIRE = 8 -- bot gunners don't fire for this long after the battle sta
 local STEP_ASIDE = CFrame.new(0, 0, 3) -- where a bot stands while a player uses its cannon
 local STUN_TIME = 7 -- seconds a bot lies flat after a cannonball hit
 local FLAT = CFrame.new(0, -1.4, 1.6) * CFrame.Angles(math.rad(80), 0, 0)
+local WALK_SPEED = 8
+local CARPENTER_HOME = CFrame.new(0, Ship.LOWER_Y + 3, -4)
 
 local SKIN = Color3.fromRGB(234, 184, 146)
 local LEGS = Color3.fromRGB(60, 50, 40)
@@ -41,12 +45,13 @@ type Skill = {
 	reactMax: number,
 	lead: number, -- how much of a moving ship's travel the gunner allows for (0..1)
 	noise: number,
+	work: number, -- seconds a carpenter needs to nail a plank over a hole
 }
 
 local SKILLS: { [string]: Skill } = {
-	Easy = { miss = 9, reactMin = 3, reactMax = 7, lead = 0.3, noise = 3 },
-	Medium = { miss = 5, reactMin = 1.5, reactMax = 4, lead = 0.7, noise = 1.5 },
-	Hard = { miss = 1.5, reactMin = 0.3, reactMax = 1, lead = 1, noise = 0.4 },
+	Easy = { miss = 9, reactMin = 3, reactMax = 7, lead = 0.3, noise = 3, work = 9 },
+	Medium = { miss = 5, reactMin = 1.5, reactMax = 4, lead = 0.7, noise = 1.5, work = 6 },
+	Hard = { miss = 1.5, reactMin = 0.3, reactMax = 1, lead = 1, noise = 0.4, work = 4 },
 }
 
 export type CrewSlots = {
@@ -54,6 +59,7 @@ export type CrewSlots = {
 	team: Ship.Team,
 	helm: boolean, -- a bot stands at the helm
 	guns: { [number]: boolean }, -- cannon numbers a bot crews
+	carpenter: boolean,
 }
 
 export type Options = {
@@ -63,7 +69,7 @@ export type Options = {
 
 type Bot = {
 	crew: number,
-	role: string, -- "Helmsman" | "Gunner"
+	role: string, -- "Helmsman" | "Gunner" | "Carpenter"
 	gunIndex: number,
 	model: Model,
 	torso: BasePart,
@@ -75,6 +81,13 @@ type Bot = {
 	noise: Vector2?,
 	aim: Vector3?, -- the point on the enemy ship (in its hull space) this gunner is laying on
 	downUntil: number?, -- knocked flat by a cannonball until this time
+	job: Ship.Breach?,
+	walkFrom: CFrame?,
+	walkTo: CFrame?,
+	walkStart: number,
+	walkEnd: number,
+	workEnd: number?,
+	planks: number,
 }
 
 export type Handle = {
@@ -203,8 +216,7 @@ function Bots.start(opts: Options): Handle
 		folders[index] = crewFolder
 		local root = ship.root
 
-		local function spawn(role: string, gunIndex: number, seat: BasePart)
-			local home = root.CFrame:ToObjectSpace(seat.CFrame) * CFrame.new(0, SEAT_Y, 0)
+		local function spawn(role: string, gunIndex: number, home: CFrame)
 			local model, torso = buildRig(crew.team, role, index, root.CFrame * home, crewFolder)
 			local weld = Instance.new("Weld")
 			weld.Part0 = root
@@ -229,18 +241,27 @@ function Bots.start(opts: Options): Handle
 				nextAct = 0,
 				aim = nil,
 				downUntil = nil,
+				walkStart = 0,
+				walkEnd = 0,
+				planks = if role == "Carpenter" then Carpentry.PLANKS else 0,
 			}
 			table.insert(bots, bot)
 			byModel[model] = bot
 		end
 
+		local function seatHome(seat: BasePart): CFrame
+			return root.CFrame:ToObjectSpace(seat.CFrame) * CFrame.new(0, SEAT_Y, 0)
+		end
 		if crew.helm then
-			spawn("Helmsman", 0, ship.helm)
+			spawn("Helmsman", 0, seatHome(ship.helm))
 		end
 		for gunIndex, seat in ipairs(ship.gunSeats) do
 			if crew.guns[gunIndex] then
-				spawn("Gunner", gunIndex, seat)
+				spawn("Gunner", gunIndex, seatHome(seat))
 			end
+		end
+		if crew.carpenter then
+			spawn("Carpenter", 0, CARPENTER_HOME)
 		end
 	end
 
@@ -357,8 +378,80 @@ function Bots.start(opts: Options): Handle
 		end
 	end
 
+	local function dropJob(bot: Bot)
+		bot.job = nil
+		bot.walkTo = nil
+		bot.workEnd = nil
+	end
+
+	local function carpenterThink(bot: Bot, ship: Ship.Ship, now: number)
+		local job = bot.job
+		if job and not table.find(ship.breaches, job) then
+			dropJob(bot)
+			bot.weld.C0 = bot.home
+			job = nil
+		end
+		if job then
+			if bot.workEnd and now >= bot.workEnd then
+				Ship.patch(ship, job)
+				bot.planks -= 1
+				dropJob(bot)
+				bot.weld.C0 = bot.home
+				bot.nextAct = now + rng:NextNumber(skill.reactMin, skill.reactMax)
+			end
+			return
+		end
+		if bot.planks <= 0 or #ship.breaches == 0 then
+			bot.nextAct = math.max(bot.nextAct, now + rng:NextNumber(skill.reactMin, skill.reactMax))
+			return
+		end
+		if now < bot.nextAct then
+			return
+		end
+		local holes: { Carpentry.Hole } = {}
+		local spots: { CFrame } = {}
+		for i, breach in ipairs(ship.breaches) do
+			local anchor = ship.root.CFrame:ToObjectSpace(breach.anchor.CFrame)
+			local inward = flat(anchor.LookVector)
+			inward = if inward.Magnitude > 0.1 then inward.Unit else Vector3.zAxis
+			local stand = Vector3.new(anchor.X, CARPENTER_HOME.Y, anchor.Z) + inward * 1.5
+			spots[i] = CFrame.lookAt(stand, Vector3.new(anchor.X, stand.Y, anchor.Z))
+			holes[i] = { row = breach.row, x = anchor.X, z = anchor.Z }
+		end
+		local i = Carpentry.pick(holes, bot.home.X, bot.home.Z)
+		if not i then
+			return
+		end
+		local to = spots[i]
+		bot.job = ship.breaches[i]
+		bot.walkFrom = bot.weld.C0
+		bot.walkTo = to
+		bot.walkStart = now
+		bot.walkEnd = now + (to.Position - bot.home.Position).Magnitude / WALK_SPEED
+		bot.workEnd = bot.walkEnd + skill.work
+		bot.home = to
+	end
+
+	local function moveCarpenter(bot: Bot, now: number)
+		local from, to = bot.walkFrom, bot.walkTo
+		if not from or not to or bot.downUntil then
+			return
+		end
+		if now < bot.walkEnd then
+			local t = (now - bot.walkStart) / math.max(bot.walkEnd - bot.walkStart, 0.01)
+			bot.weld.C0 = from:Lerp(to, math.clamp(t, 0, 1)) * CFrame.new(0, math.abs(math.sin(now * 9)) * 0.3, 0)
+		else
+			bot.weld.C0 = to * CFrame.Angles(-math.rad(15 + 12 * math.abs(math.sin(now * 7))), 0, 0)
+		end
+	end
+
 	-- ===== handle =====
 	local function step(now: number)
+		for _, bot in ipairs(bots) do
+			if bot.alive and bot.role == "Carpenter" then
+				moveCarpenter(bot, now)
+			end
+		end
 		if now < nextTick then
 			return
 		end
@@ -382,6 +475,10 @@ function Bots.start(opts: Options): Handle
 				elseif not ship.sinking then
 					if bot.role == "Helmsman" then
 						standBy(bot, ship.helm)
+					elseif bot.role == "Carpenter" then
+						if a and not a.isLocked() then
+							carpenterThink(bot, ship, now)
+						end
 					elseif a and not a.isLocked() then
 						gunnerThink(bot, a, now)
 					end
@@ -421,6 +518,9 @@ function Bots.start(opts: Options): Handle
 		end
 		bot.downUntil = os.clock() + STUN_TIME
 		bot.aim = nil
+		if bot.job then
+			dropJob(bot)
+		end
 		setDrill(bot, false)
 		bot.weld.C0 = bot.home * FLAT
 	end

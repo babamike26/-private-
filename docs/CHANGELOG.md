@@ -12,6 +12,24 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 18, 2026 (23:15 PT) - JROSE + Claude
+
+### Naval Battle: bot carpenter patches holes (repo change, branch claude/project-thread-zjprsa)
+
+Files: src/minigames/NavalBattle/Bots.luau, src/minigames/NavalBattle/Carpentry.luau (new),
+src/minigames/NavalBattle/init.luau, tests/NavalBattle/Carpentry.spec.luau (new). No Studio change. Kraken unchanged.
+
+- Why: in a bot playtest a ship with one player (busy at a cannon) flooded from 0 to 100 in about 60 s, because only
+  players patch holes. Bot-only ships were fine to sink, but small lobbies lost their own ship too fast.
+- A ship with at least one player now gets one "Bot Carpenter" in the lower deck. It walks to an open hole
+  (waterline row first, then the nearest), works for a while (Easy 9 s, Medium 6 s, Hard 4 s), and nails a plank
+  over it, the same as a player's patch. 6 planks per battle. A pause of the skill's reaction time (Medium 1.5-4 s)
+  before each job. A cannonball knocks it flat and it drops the job; the kraken can throw it overboard.
+- Bot-only ships get no carpenter, so they still sink on time.
+- QA on BabaAI: stylua, selene (no new warnings), 50 Lune tests, log check, rojo build. Studio round with bots (test
+  copy, 1 player idle): carpenter made 3 patches; the player's ship ended at water 38 and won; the bot-only ship sank
+  at about 120 s. Round loop 0.3-0.5 ms avg per frame, unchanged.
+
 ## Dec 18, 2026 (23:20 PT) - JROSE + Claude
 
 ### Naval Battle: performance pass for phones (repo change, branch claude/project-thread-hslarh)
