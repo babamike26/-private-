@@ -12,6 +12,20 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 19, 2026 (13:00 PT) - ohBabamiki + Claude
+
+### Cannon Siege: tower rises from the pit, rubble crumbles, new cannons (repo change)
+
+File: `src/minigames/CannonSiege.luau`.
+
+- Tower: five 60 x 60 decks -> seven decks that step in (two at 10 cells, two at 8, two at 6, one at 4 with a beacon), tops 42 to 126. Terraces have merlons and doorways. It stands on a plinth and rises 142 studs out of the open pit in 9 s; players wait in the Emperor's Box and board after the rise.
+- Pit: doors open and close in 4 s (per frame, eased). Lava parts and effects in Floor.LavaPit are hidden for the round and a black disc covers the pit floor. Water fills from the pit floor; a solid DeepWater layer 8 studs under the surface shows through the box glass.
+- Rubble: a stone blasted loose is destroyed after 2.5 s, a chunk cut off from the footing after 4 s, anything 3 studs under the water at once. When half of the first deck is gone the foundation walls and piers let go from the top row down (4 stones per check).
+- Cannons: same 8 positions and timing. Half the shots aim at stones within 9 studs of a player. Round stone turrets replace the block pedestals. Part-built guns (banded barrel, carriage, wheels, shot, keg, ramrod); the naval_v01 CannonBase, CannonCarriage and CannonBarrel meshes are used at scale 1.7 if they load (they did not in Mike's test copy). Firing: boom sound rbxassetid://3149249837, flame burst, flash ball, shockwave disc, water ripple, smoke, eased recoil.
+- End: players go to the box, the tower and water sink in 5 s, the doors close, lava and FloorDecor are restored before the round returns.
+
+Tested in Studio: opening, tower rise, a round with the tower blown down and no rubble left, water seen from the box, the new gun. Not seen: firing effects close up, the foundation collapse, the ending.
+
 ## Dec 18, 2026 (23:20 PT) - JROSE + Claude
 
 ### Naval Battle: performance pass for phones (repo change, branch claude/project-thread-hslarh)
