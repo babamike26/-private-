@@ -23,8 +23,10 @@ CannonSiege.Description =
 
 -- round
 local COUNTDOWN = 3
-local DOOR_TIME = 3
-local RISE_TIME = 7
+local DOOR_TIME = 4
+local RISE_TIME = 9
+local SINK_TIME = 5
+local DEEP_GAP = 8 -- the solid deep-water layer sits this far under the surface (see-through parts vanish behind the box glass)
 local RISE_DEPTH = 142 -- the tower starts this far down, wholly under the closed floor
 local PIT_R = 109
 local PIT_FLOOR = -40 -- where the lava surface is: the dark cover and the bottom of the water
@@ -582,11 +584,14 @@ function CannonSiege.Run(ctx: any): { Player }
 		end
 	end
 	local function moveDoors(from: number, to: number, seconds: number)
-		local steps = math.max(1, math.floor(seconds * 30))
-		for i = 1, steps do
-			local k = i / steps
+		local m0 = os.clock()
+		while true do
+			local k = math.clamp((os.clock() - m0) / seconds, 0, 1)
 			placeDoors(from + (to - from) * k * k * (3 - 2 * k))
-			task.wait(1 / 30)
+			if k >= 1 then
+				break
+			end
+			RunService.Heartbeat:Wait()
 		end
 	end
 	type Hidden = { inst: BasePart, transparency: number, collide: boolean }
@@ -664,6 +669,18 @@ function CannonSiege.Run(ctx: any): { Player }
 	water.CanQuery = false
 	water.Reflectance = 0.08
 	water.Transparency = 0.15
+	local deep = part(
+		folder,
+		"DeepWater",
+		Vector3.new(0.2, WATER_R * 2, WATER_R * 2),
+		CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(24, 74, 110),
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Cylinder
+	)
+	deep.CanCollide = false
+	deep.CanQuery = false
+	deep.CastShadow = false
 	local waterBottom = if #doors > 0 then PIT_FLOOR + 1 else SAND_TOP - 0.1
 	local waterLevel = waterBottom
 	local function setWater(level: number)
@@ -671,6 +688,9 @@ function CannonSiege.Run(ctx: any): { Player }
 		local h = math.max(0.2, level - waterBottom)
 		water.Size = Vector3.new(h, WATER_R * 2, WATER_R * 2)
 		water.CFrame = CFrame.new(0, waterBottom + h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
+		local dh = math.max(0.2, level - DEEP_GAP - waterBottom)
+		deep.Size = Vector3.new(dh, WATER_R * 2, WATER_R * 2)
+		deep.CFrame = CFrame.new(0, waterBottom + dh / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
 	end
 	setWater(waterBottom)
 
@@ -862,7 +882,7 @@ function CannonSiege.Run(ctx: any): { Player }
 			if k >= 1 then
 				break
 			end
-			task.wait()
+			RunService.Heartbeat:Wait()
 		end
 		setRise(0)
 		task.wait(0.5)
@@ -949,21 +969,25 @@ function CannonSiege.Run(ctx: any): { Player }
 		end
 	end
 	local sinkFrom = waterLevel
-	local steps = 3 * 20
-	for i = 1, steps do
-		local k = i / steps
-		setWater(sinkFrom + (waterBottom - sinkFrom) * k)
-		local off = Vector3.new(0, -RISE_DEPTH * k * k, 0)
+	local s0 = os.clock()
+	while true do
+		local k = math.clamp((os.clock() - s0) / SINK_TIME, 0, 1)
+		local e = k * k * (3 - 2 * k)
+		setWater(sinkFrom + (waterBottom - sinkFrom) * e)
+		local off = Vector3.new(0, -RISE_DEPTH * e, 0)
 		local out = table.create(#endParts)
 		for j, cf in ipairs(endCFs) do
 			out[j] = cf + off
 		end
 		workspace:BulkMoveTo(endParts, out, Enum.BulkMoveMode.FireCFrameChanged)
-		task.wait(1 / 20)
+		if k >= 1 then
+			break
+		end
+		RunService.Heartbeat:Wait()
 	end
 	folder:Destroy()
 	if #doors > 0 and ok then
-		moveDoors(1, 0, 2)
+		moveDoors(1, 0, DOOR_TIME)
 	end
 	restoreFloor()
 	return winners
