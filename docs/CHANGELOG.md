@@ -40,6 +40,27 @@ src/shared/Net/Remotes.luau (NavalCombat toClient list), tests/NavalBattle/Scori
   1 player and 5 bots (Hard): no script errors, hit confirm shown, kraken alternated ships, round loop under 1 ms
   average.
 
+
+## Dec 18, 2026 (22:15 PT) - JROSE + Claude
+
+### Shield Wall: Blender models for the shields and props (repo change, branch claude/project-thread-i6nuwk, #66)
+
+J-Rose's playtest ask: real art for Shield Wall, which had plain parts only.
+
+- New set shieldwall_v01 in src/shared/ModelAssets.luau, 8 meshes: Scutum_Crimson, Scutum_Azure (look A "Wings
+  and bolts", picked by J-Rose from 3 concepts), Standard_Crimson, Standard_Azure (vexillum with an eagle on a pole
+  to the ground), Gate (two columns, arch and lintel), ArcherTower (deck, bracing, palisade, ladder), Archer, Arrow.
+  Uploaded from J-Rose's account with the Studio 3D importer (Stud, factor 1); sizes match the export manifest.
+- New src/minigames/ShieldWall/Looks.luau loads each mesh once (AssetService) and puts it over the plain parts,
+  which stay as the colliders and hit shapes. If a mesh fails to load, that prop keeps its plain parts.
+- The importer turned every mesh half a turn about Y, so Looks adds CFrame.Angles(0, pi, 0). Other sets uploaded
+  the same way (naval_v01, duel_weapons_v01) may have the same turn; their code was not changed.
+- Generators: tools/models/shieldwall/make_shields.py (DESIGN=ALL renders the concept sheet; DESIGN=A EXPORT=1
+  exports) and make_props.py (EXPORT=1). They write to %SHIELDWALL_OUT%, not the repo.
+
+Tested on BabaAI in a test copy: 3 bot rounds, all 8 meshes load, shields face the archers in Front and up in
+Overhead, 0 new errors. The plain-part fallback was tested before the upload.
+
 ## Dec 18, 2026 (01:10 PT) - ohBabamiki + Claude
 
 ### Shark Platform: full rework (repo change, branch babamiki/shark-rework, #69)
