@@ -427,6 +427,7 @@ function Kraken.start(opts: Options): Handle
 	local battleStart: number? = nil
 	local nextStrike = math.huge
 	local lastDanger = 0
+	local lastStruck: { [Ship.Ship]: number } = {}
 	local cameraFocus = ReplicatedStorage:FindFirstChild("CameraFocus")
 
 	-- ===== seizing swimmers =====
@@ -705,6 +706,7 @@ function Kraken.start(opts: Options): Handle
 		if not battleStart then
 			battleStart = now
 			nextStrike = now + FIRST_STRIKE
+			lastDanger = now + FIRST_STRIKE - DANGER_GAP
 		end
 		local current = strike
 		if current then
@@ -723,9 +725,21 @@ function Kraken.start(opts: Options): Handle
 		end
 		if not target and now >= nextStrike and #ships > 0 then
 			-- otherwise: either ship (the danger zone is what punishes the nearer one)
-			target = ships[rng:NextInteger(1, #ships)]
+			local oldest = math.huge
+			local pool: { Ship.Ship } = {}
+			for _, ship in ipairs(ships) do
+				local t = lastStruck[ship] or -math.huge
+				if t < oldest then
+					oldest = t
+					pool = { ship }
+				elseif t == oldest then
+					table.insert(pool, ship)
+				end
+			end
+			target = pool[rng:NextInteger(1, #pool)]
 		end
 		if target then
+			lastStruck[target] = now
 			nextStrike = now + rng:NextNumber(STRIKE_GAP_MIN, STRIKE_GAP_MAX)
 			startStrike(target, now)
 		end

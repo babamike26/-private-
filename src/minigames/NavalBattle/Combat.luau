@@ -23,7 +23,6 @@
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
-local RunService = game:GetService("RunService")
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 
 local Cannon = require(script.Parent.Cannon)
@@ -57,6 +56,9 @@ local PROJECTILE_LIFE = 6 -- seconds before a projectile that hit nothing is rem
 local MAX_PROJECTILES = 24 -- oldest is removed past this (keeps phones happy)
 
 local IRON = Color3.fromRGB(40, 40, 45)
+
+local IDLE_ATTRIBUTES = { "NavalRole", "NavalGun", "NavalLoaded", "NavalReloadEnd" }
+local PATCH_REACH = 12
 
 local ATTRIBUTES = { "NavalRole", "NavalShip", "NavalGun", "NavalLoaded", "NavalReloadEnd" }
 
@@ -124,6 +126,7 @@ type Projectile = {
 	pierced: number,
 	wet: boolean,
 	params: RaycastParams,
+	shooter: Player?,
 }
 
 local function getHumanoid(player: Player): Humanoid?
@@ -199,7 +202,7 @@ function Combat.start(opts: Options): Handle
 		end
 	end
 
-	local function launch(from: Vector3, dir: Vector3, crewIndex: number, exclude: { Instance })
+	local function launch(from: Vector3, dir: Vector3, crewIndex: number, exclude: { Instance }, shooter: Player?)
 		if #projectiles >= MAX_PROJECTILES then
 			removeProjectile(1)
 		end
@@ -252,6 +255,7 @@ function Combat.start(opts: Options): Handle
 			pierced = 0,
 			wet = false,
 			params = params,
+			shooter = shooter,
 		})
 	end
 
@@ -302,21 +306,35 @@ function Combat.start(opts: Options): Handle
 		return nil, nil
 	end
 
+	local function confirm(p: Projectile, pos: Vector3, what: string)
+		if p.shooter and p.shooter.Parent then
+			remote:FireClient(p.shooter, "HitConfirm", pos, what)
+		end
+	end
+
 	-- returns true if the ball is spent
 	local function onHit(p: Projectile, result: RaycastResult): boolean
 		local inst = result.Instance
 		local kind, who = ownerOf(inst)
 		if kind == "player" then
-			if opts.isAlive(who) and crewOf[who] ~= p.crewIndex then
-				knockback(who, p.vel, CANNON_KNOCK, CANNON_LIFT)
-				fx("Hit", result.Position)
+			local character = who.Character
+			if crewOf[who] == p.crewIndex or not opts.isAlive(who) then
+				if character then
+					p.params:AddToFilter(character)
+				end
+				p.pos = result.Position
+				return false
 			end
+			knockback(who, p.vel, CANNON_KNOCK, CANNON_LIFT)
+			fx("Hit", result.Position)
+			confirm(p, result.Position, "crew")
 			return true
 		elseif kind == "bot" then
 			local model = who :: Model
 			if model:GetAttribute("NavalBotCrew") ~= p.crewIndex and opts.onBotHit then
 				opts.onBotHit(model, p.vel, CANNON_KNOCK, CANNON_LIFT)
 				fx("Hit", result.Position)
+				confirm(p, result.Position, "crew")
 			end
 			return true
 		elseif kind == "ship" then
@@ -326,7 +344,13 @@ function Combat.start(opts: Options): Handle
 			if not crew or index == p.crewIndex or not inst:IsA("BasePart") then
 				return true
 			end
+			local breakKind = inst:GetAttribute("NavalBreak")
 			local outcome = Ship.hitPart(crew.ship, inst, p.vel)
+			confirm(
+				p,
+				result.Position,
+				if breakKind == "Mast" then "mast" elseif breakKind == "Gun" then "gun" else "hull"
+			)
 			if outcome == "sunk" or outcome == "mast" or outcome == "gun" then
 				opts.onEvent(outcome, index, p.crewIndex)
 			end
@@ -419,7 +443,7 @@ function Combat.start(opts: Options): Handle
 		if character then
 			table.insert(exclude, character)
 		end
-		launch(from, dir, piece.crewIndex, exclude)
+		launch(from, dir, piece.crewIndex, exclude, shooter)
 		fx("Boom", from, dir)
 		if shooter then
 			-- the gunner gets up and reloads; the seat is kept for them
@@ -512,7 +536,19 @@ function Combat.start(opts: Options): Handle
 		end
 		-- holes are patched by the ship's own living crew only
 		ship.canPatch = function(player: Player): boolean
-			return not locked and crewOf[player] == index and opts.isAlive(player)
+			if locked or crewOf[player] ~= index or not opts.isAlive(player) then
+				return false
+			end
+			local root = getRoot(player)
+			if not root then
+				return false
+			end
+			for _, breach in ipairs(ship.breaches) do
+				if (breach.anchor.Position - root.Position).Magnitude <= PATCH_REACH then
+					return true
+				end
+			end
+			return false
 		end
 	end
 
@@ -548,18 +584,6 @@ function Combat.start(opts: Options): Handle
 						Cannon.reloadPose(gun, t, body)
 						if body and humanoid then
 							local stepIndex, spot = Cannon.drillTarget(t)
-							if stepIndex ~= piece.drillStep and RunService:IsStudio() then
-								print(
-									string.format(
-										"Naval Battle: reload step %d at %.1f s, gunner at (%.1f, %.1f, %.1f) in gun space",
-										stepIndex,
-										t,
-										body.Position.X,
-										body.Position.Y,
-										body.Position.Z
-									)
-								)
-							end
 							-- Walk to the step's place. The deck moves, so the goal (a world point) is renewed a few
 							-- times a second; a goal is dropped once the gunner is there, so they stand still to work.
 							local away = Vector3.new(spot.X - body.Position.X, 0, spot.Z - body.Position.Z).Magnitude
@@ -601,6 +625,10 @@ function Combat.start(opts: Options): Handle
 						setAttr(player, "NavalGun", if piece then piece.gun.index else nil)
 						setAttr(player, "NavalLoaded", if piece then piece.loaded else nil)
 						setAttr(player, "NavalReloadEnd", if piece then piece.reloadEnd else nil)
+					else
+						for _, name in ipairs(IDLE_ATTRIBUTES) do
+							setAttr(player, name, nil)
+						end
 					end
 				end
 			end
