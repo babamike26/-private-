@@ -46,6 +46,8 @@ Test switches (ServerStorage attributes, Studio only), set with `-Attr Name=Valu
 12a. A player who walks away during the reload gives up the cannon. The reload still ends; the bot returns.
 12b. A bot gunner's figure walks the same drill at its cannon.
 13. Nobody has to carry cannonballs. The arc and the marker are grey until the cannon is loaded.
+13a. After a shot the red marker stays where you aimed and fades over 3 s. A hit shows "HIT!" (or "MAST HIT!",
+     "CANNON WRECKED!", "MAN OVERBOARD!") in the middle of the screen with a sound, only for the shooter.
 
 ## Damage
 
