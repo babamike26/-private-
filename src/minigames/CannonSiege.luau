@@ -59,6 +59,8 @@ local DEBRIS_LIFE = 2.5 -- a stone blasted loose crumbles away after this long, 
 local FALL_LIFE = 4 -- a chunk cut off from the footing crumbles this long after it starts to fall
 local HUNT_CHANCE = 0.5 -- how often a cannon aims at the stones a player is standing on
 local HUNT_R = 9
+local BASE_FAILS_AT = 0.5 -- the foundation starts to go when this much of the first deck is gone
+local BASE_RATE = 4 -- foundation stones let go per check (10 checks a second), top row first
 local DECK_T = 2
 local WALL_T = 1.5
 local WALL_ROW = 6 -- wall block height
@@ -681,6 +683,22 @@ function CannonSiege.Run(ctx: any): { Player }
 		table.insert(risers, p)
 		table.insert(riserCFs, p.CFrame)
 	end
+	local deckOne: { Stone } = {}
+	local baseStones: { Stone } = {}
+	local firstTop = LEVELS[1].top
+	for _, st in ipairs(stones) do
+		local y = st.part.Position.Y
+		if st.part.Name == "Deck" and math.abs(y - (firstTop - DECK_T / 2)) < 0.1 then
+			table.insert(deckOne, st)
+		elseif (st.part.Name == "Wall" or st.part.Name == "Pier") and y < firstTop - DECK_T then
+			table.insert(baseStones, st)
+		end
+	end
+	table.sort(baseStones, function(a: Stone, b: Stone): boolean
+		return a.part.Position.Y + a.part.Size.Y / 2 > b.part.Position.Y + b.part.Size.Y / 2
+	end)
+	local baseNext = 1
+	local baseFailing = false
 	local function setRise(down: number)
 		local off = Vector3.new(0, -down, 0)
 		local out = table.create(#risers)
@@ -907,7 +925,7 @@ function CannonSiege.Run(ctx: any): { Player }
 				not st.loose
 				and st.part.Parent
 				and st.part.Name ~= "Ladder"
-				and st.part.Position.Y > WATER_LEVEL + 2
+				and st.part.Position.Y + st.part.Size.Y / 2 > WATER_LEVEL + 1
 			then
 				table.insert(standing, st)
 			end
@@ -1152,6 +1170,27 @@ function CannonSiege.Run(ctx: any): { Player }
 				if st.loose and st.part.Parent then
 					if now - st.freedAt > st.life or st.part.Position.Y < waterLevel - 3 then
 						st.part:Destroy()
+					end
+				end
+			end
+			if not baseFailing then
+				local gone = 0
+				for _, st in ipairs(deckOne) do
+					if st.loose or not st.part.Parent then
+						gone += 1
+					end
+				end
+				baseFailing = #deckOne > 0 and gone / #deckOne >= BASE_FAILS_AT
+			else
+				local freed = 0
+				while freed < BASE_RATE and baseNext <= #baseStones do
+					local st = baseStones[baseNext]
+					baseNext += 1
+					if not st.loose and st.part.Parent then
+						loosen(st)
+						st.part.AssemblyLinearVelocity = Vector3.new(st.part.Position.X, 0, st.part.Position.Z).Unit
+							* 14
+						freed += 1
 					end
 				end
 			end
