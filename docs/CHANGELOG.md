@@ -14,6 +14,14 @@ Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games -
 
 ## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
 
+### Emperor's Box glass: effects show through (repo change)
+
+File: `src/server/BoxGlass.server.luau` (new). At server start, parts of material Glass with Transparency above 0 within 90 studs of `Lobby.ViewerSpot` become SmoothPlastic (attribute `WasGlass`), because Glass hides neon and particles behind it. A part with the attribute `ShowMaterial` is left alone.
+
+Not tested: it is not confirmed that the box panes are Glass or that explosions now show from the box.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
 ### Hot Potato Torch overhaul (repo change)
 
 Files: `src/minigames/HotPotatoTorch.luau`, `src/client/TorchThrowClient.client.luau`, `src/shared/Net/Remotes.luau` (`TorchThrow` takes a charge, `Guard.number(0, 1)`).
