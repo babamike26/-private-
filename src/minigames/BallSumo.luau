@@ -58,8 +58,9 @@ local KNOCK_MAX = 70
 local KNOCK_KEEP = 0.18 -- the share of the knock the faster ball feels, backwards
 local EVEN_RATIO = 1.3 -- one ball counts as the faster when it was closing this many times quicker than the other
 local KNOCK_LIFT = 0.2 -- upward speed for the loser, as a share of the knock
-local TILT_MAX = 11 -- degrees the floor tips when every ball is on one edge
-local TILT_RATE = 0.7 -- how quickly it follows the crowd (higher = snappier)
+local TILT_MAX = 6 -- degrees the floor tips when every ball is on one edge
+local TILT_RATE = 0.22 -- how quickly it follows the crowd (higher = snappier); slow, or it throws the balls
+local TILT_DEAD = 0.22 -- a crowd this close to balanced does not tip the floor at all
 local GEYSER_FIRST, GEYSER_EVERY = 10, 6 -- seconds: the first lava geyser, then roughly this often
 local GEYSER_WARM = 1.1 -- seconds the spot steams and glows before the jet
 local GEYSER_R = 6 -- a ball this close to the middle of the jet is thrown
@@ -778,9 +779,9 @@ function BallSumo.Run(ctx: any): { Player }
 			end
 		end
 		local lean = if count > 0 then sum / count / math.max(radius, 1) else Vector3.zero -- 0 = balanced, 1 = all on the edge
-		if lean.Magnitude > 1 then
-			lean = lean.Unit
-		end
+		-- nothing while the crowd is near enough balanced, then more and more
+		local amount = math.clamp((lean.Magnitude - TILT_DEAD) / (1 - TILT_DEAD), 0, 1)
+		lean = if lean.Magnitude > 0.01 then lean.Unit * amount else Vector3.zero
 		local angle = math.rad(TILT_MAX)
 		-- the side the balls are on goes down: +X down is a turn about -Z, +Z down is a turn about +X
 		local wantX, wantZ = lean.Z * angle, -lean.X * angle
