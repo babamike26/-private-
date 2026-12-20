@@ -4,10 +4,10 @@
 -- out of it on a column. Everyone is shrunk into a shield ball on the platform, in a ring, facing the
 -- middle: a clear ball with a painted round shield and bronze boss on each side and bronze studs round it
 -- (the same rolling balls as Mount Olympus Ball Roll). Roll into the others to knock them off.
--- Collisions: when two balls meet, each is thrown back along the line between them. How hard depends on
--- how fast they were closing, and who gets the worst of it depends on who was doing the hitting: ram a
--- ball that is standing still and it flies while you only rock back; meet head-on at the same speed and
--- both bounce the same. A hard hit also lifts the loser off the floor. Every hit rings and throws sparks.
+-- Collisions: how hard a hit is depends on how fast the two balls were closing. When one was clearly the
+-- faster, the slower ball is knocked back the way it was hit (along the faster ball's path) and lifted off
+-- the floor, and the faster one only loses a little speed; when they were evenly matched both bounce
+-- straight back. Every hit throws sparks; only hard hits make a sound, and not more than one at a time.
 -- The platform is built in rings of stone blocks. Every SHRINK_EVERY seconds the outermost ring breaks up:
 -- its blocks drop into the lava one after another round the ring. Nothing warns of it but the blocks
 -- starting to go. Fall into the lava and you're out. Last ball on the platform wins; at the time limit
@@ -47,12 +47,15 @@ local PIT_LAVA_Y = -40
 local HIT_RANGE = 0.5 -- balls this much further apart than touching still count as touching
 local HIT_MIN_SPEED = 7 -- closing speed (studs per second) below which it is just a nudge
 local HIT_COOLDOWN = 0.35 -- seconds before the same two balls can hit again
-local KNOCK_BASE = 9 -- studs per second every real hit gives
-local KNOCK_GAIN = 0.85 -- plus this share of the closing speed
+local KNOCK_BASE = 13 -- studs per second every real hit gives
+local KNOCK_GAIN = 0.95 -- plus this share of the closing speed
 local KNOCK_MAX = 70
-local KNOCK_KEEP = 0.3 -- the share of a hit the one doing the hitting still feels
-local KNOCK_LIFT = 0.16 -- upward speed for the loser, as a share of the knock
+local KNOCK_KEEP = 0.18 -- the share of the knock the faster ball feels, backwards
+local EVEN_RATIO = 1.3 -- one ball counts as the faster when it was closing this many times quicker than the other
+local KNOCK_LIFT = 0.2 -- upward speed for the loser, as a share of the knock
 local BIG_HIT = 38 -- closing speed for the big ring and flash
+local SOUND_HIT = 22 -- only hits at least this hard make a sound
+local SOUND_GAP = 0.6 -- and no more often than this, however many balls are hitting
 
 -- balls (same as Mount Olympus)
 local SHRINK = 0.35
@@ -644,6 +647,7 @@ function BallSumo.Run(ctx: any): { Player }
 	local hitStep: RBXScriptConnection? = nil
 
 	-- ===== effects =====
+	local lastSound = 0
 	local function sparks(at: Vector3, power: number)
 		local holder = block(folder, "Hit", Vector3.one, CFrame.new(at), GOLD, Enum.Material.SmoothPlastic)
 		holder.Transparency = 1
@@ -659,14 +663,17 @@ function BallSumo.Run(ctx: any): { Player }
 		e.SpreadAngle = Vector2.new(180, 180)
 		e.Rate = 0
 		e.Parent = holder
-		e:Emit(math.floor(10 + power * 0.6))
-		local clang = Instance.new("Sound")
-		clang.SoundId = "rbxasset://sounds/collide.wav"
-		clang.Volume = math.clamp(0.4 + power / 60, 0.4, 1.6)
-		clang.PlaybackSpeed = 1.5 - math.clamp(power / 90, 0, 0.6)
-		clang.RollOffMaxDistance = 300
-		clang.Parent = holder
-		clang:Play()
+		e:Emit(math.floor(4 + power * 0.5))
+		if power >= SOUND_HIT and os.clock() - lastSound >= SOUND_GAP then
+			lastSound = os.clock()
+			local clang = Instance.new("Sound")
+			clang.SoundId = "rbxasset://sounds/collide.wav"
+			clang.Volume = math.clamp(0.3 + power / 90, 0.3, 1)
+			clang.PlaybackSpeed = 1.5 - math.clamp(power / 90, 0, 0.6)
+			clang.RollOffMaxDistance = 300
+			clang.Parent = holder
+			clang:Play()
+		end
 		if power >= BIG_HIT then
 			-- a big hit: a ring of light bursts out along the floor
 			local ring = cylinder(folder, "HitRing", 1.5, 0.3, at, Color3.fromRGB(255, 225, 150), Enum.Material.Neon)
@@ -762,20 +769,26 @@ function BallSumo.Run(ctx: any): { Player }
 				-- who was doing the hitting: each ball's own speed toward the other
 				local towardB = math.max(0, va:Dot(n))
 				local towardA = math.max(0, -vb:Dot(n))
-				local total = math.max(0.01, towardA + towardB)
-				local onB = towardB / total -- the share of the blow that lands on B
-				local onA = towardA / total
 				local power = math.min(KNOCK_MAX, KNOCK_BASE + closing * KNOCK_GAIN)
 				local flat = Vector3.new(n.X, 0, n.Z)
 				flat = if flat.Magnitude > 0.1 then flat.Unit else n
-				knock(
-					b,
-					flat * power * (KNOCK_KEEP + (1 - KNOCK_KEEP) * onB) + Vector3.new(0, power * KNOCK_LIFT * onB, 0)
-				)
-				knock(
-					a,
-					-flat * power * (KNOCK_KEEP + (1 - KNOCK_KEEP) * onA) + Vector3.new(0, power * KNOCK_LIFT * onA, 0)
-				)
+				local fast, slow, fastV, away = a, b, va, flat
+				if towardA > towardB then
+					fast, slow, fastV, away = b, a, vb, -flat
+				end
+				if math.max(towardA, towardB) >= math.min(towardA, towardB) * EVEN_RATIO + 2 then
+					-- one ball was clearly the faster: the slower one is knocked back the way it was hit (mostly
+					-- along the faster ball's own path, a little along the line between them), and lifted;
+					-- the faster one only loses some of its speed
+					local travel = Vector3.new(fastV.X, 0, fastV.Z)
+					local dir = if travel.Magnitude > 1 then (travel.Unit * 0.7 + away * 0.3).Unit else away
+					knock(slow, dir * power + Vector3.new(0, power * KNOCK_LIFT, 0))
+					knock(fast, -dir * power * KNOCK_KEEP)
+				else
+					-- evenly matched: both bounce straight back off each other
+					knock(b, flat * power * 0.6 + Vector3.new(0, power * KNOCK_LIFT * 0.4, 0))
+					knock(a, -flat * power * 0.6 + Vector3.new(0, power * KNOCK_LIFT * 0.4, 0))
+				end
 				sparks(a.ball.Position + d / 2, closing)
 			end
 		end
