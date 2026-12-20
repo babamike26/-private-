@@ -11,6 +11,8 @@
 -- walls, glowing shutters, flames and smoke on the walls); when the
 -- last wall goes the whole house tips over that way and breaks apart as it falls, and the fire jumps to
 -- the houses next door. Houses also catch fire on their own through the round.
+-- Plank bridges join the roofs of neighbouring houses and long rope bridges cross some of the streets; a
+-- bridge burns through and drops when a house at either end catches fire.
 -- Touch the lava and you're out. Last player standing wins.
 -- Nothing on the ground warns where a bomb will land: you see it coming through the air.
 -- Everything is made by this script and removed after the round: the lava drains, the volcano sinks back
@@ -85,6 +87,7 @@ local STUCCO = {
 }
 local POMPEII_RED = Color3.fromRGB(150, 52, 40)
 local TIMBER = Color3.fromRGB(92, 62, 38)
+local ROPE = Color3.fromRGB(170, 140, 96)
 local SHUTTER = Color3.fromRGB(74, 52, 36)
 local LAMP = Color3.fromRGB(255, 200, 110)
 local STONE_DARK = Color3.fromRGB(128, 120, 108)
@@ -616,11 +619,15 @@ function BurningVillage.Run(ctx: any): { Player }
 		local out = Vector3.new(math.cos(a), 0, math.sin(a))
 		local side = Vector3.new(-out.Z, 0, out.X)
 		local centre = out * CLUSTER_R + Vector3.new(0, floorY, 0)
+		-- the two houses side by side in a row are the same height, so a plank bridge can join their roofs
+		local rowStoreys = {
+			[-0.5] = rng:NextInteger(MIN_STOREYS, MAX_STOREYS),
+			[0.5] = rng:NextInteger(MIN_STOREYS, MAX_STOREYS),
+		}
 		for _, ox in ipairs({ -0.5, 0.5 }) do
 			for _, oy in ipairs({ -0.5, 0.5 }) do
 				local pos = centre + side * (ox * CLUSTER_PITCH) + out * (oy * CLUSTER_PITCH)
-				local h =
-					buildHouse(folder, CFrame.lookAt(pos, pos - out), rng:NextInteger(MIN_STOREYS, MAX_STOREYS), rng)
+				local h = buildHouse(folder, CFrame.lookAt(pos, pos - out), rowStoreys[oy], rng)
 				h.fireAt = FIRST_FIRE + rng:NextNumber() * (LAST_FIRE - FIRST_FIRE)
 				h.step = WALL_STEP_MIN + rng:NextNumber() * (WALL_STEP_MAX - WALL_STEP_MIN)
 				table.insert(houses, h)
@@ -630,6 +637,103 @@ function BurningVillage.Run(ctx: any): { Player }
 		table.insert(spots, centre - out * (CLUSTER_PITCH + 3) + Vector3.new(0, 3.5, 0))
 		local between = math.rad(firstDeg - 180 / CLUSTERS + c * 360 / CLUSTERS)
 		table.insert(spots, Vector3.new(math.cos(between) * CLUSTER_R, floorY + 3.5, math.sin(between) * CLUSTER_R))
+	end
+
+	-- ===== bridges between the roofs =====
+	-- A short plank bridge joins the two roofs in every row of a block, and a long rope bridge crosses the
+	-- street from one block to the next (every other street). A bridge burns away, plank by plank, as
+	-- soon as a house at either end catches fire.
+	type Bridge = { planks: { BasePart }, a: House, b: House, state: string }
+	local bridges: { Bridge } = {}
+	local function buildBridge(a: House, b: House, zOffset: number, lift: number)
+		local flat = Vector3.new(b.centre.X - a.centre.X, 0, b.centre.Z - a.centre.Z)
+		local dir = flat.Unit
+		local function roofPoint(h: House, toward: Vector3): Vector3
+			local inward = -Vector3.new(h.centre.X, 0, h.centre.Z).Unit -- the front of every house faces the middle
+			return h.centre + toward * (HOUSE_W / 2 - 1.2) + inward * zOffset + Vector3.new(0, h.height + lift, 0)
+		end
+		local from, to = roofPoint(a, dir), roofPoint(b, -dir)
+		local length = (to - from).Magnitude
+		local count = math.max(1, math.ceil(length / 6))
+		local sag = if count > 1 then length * 0.04 else 0
+		local planks: { BasePart } = {}
+		local function point(k: number): Vector3
+			return from:Lerp(to, k) - Vector3.new(0, sag * 4 * k * (1 - k), 0)
+		end
+		for i = 1, count do
+			local p0, p1 = point((i - 1) / count), point(i / count)
+			local mid = (p0 + p1) / 2
+			local seg = (p1 - p0).Magnitude
+			local cf = CFrame.lookAt(mid, p1)
+			local plank =
+				part(folder, "BridgePlank", Vector3.new(4.5, 0.5, seg + 0.3), cf, TIMBER, Enum.Material.WoodPlanks)
+			table.insert(planks, plank)
+			for _, x in ipairs({ -1, 1 }) do
+				local rope = part(
+					plank,
+					"Rope",
+					Vector3.new(0.25, 0.25, seg + 0.3),
+					cf * CFrame.new(x * 2.2, 2.6, 0),
+					ROPE,
+					Enum.Material.Fabric
+				)
+				rope.CanCollide = false
+				rope.CanQuery = false
+				weld(rope, plank)
+				rope.Anchored = false
+				if i % 2 == 1 then
+					local post = part(
+						plank,
+						"Post",
+						Vector3.new(0.3, 2.6, 0.3),
+						cf * CFrame.new(x * 2.2, 1.3, 0),
+						TIMBER,
+						Enum.Material.Wood
+					)
+					post.CanCollide = false
+					post.CanQuery = false
+					weld(post, plank)
+					post.Anchored = false
+				end
+			end
+		end
+		table.insert(bridges, { planks = planks, a = a, b = b, state = "up" })
+	end
+	for c = 0, CLUSTERS - 1 do
+		local first = c * 4 -- this block's houses: +1 inner left, +2 outer left, +3 inner right, +4 outer right
+		buildBridge(houses[first + 1], houses[first + 3], 5.5, 1.5)
+		buildBridge(houses[first + 2], houses[first + 4], 5.5, 1.5)
+		if c % 2 == 0 then
+			local nextFirst = ((c + 1) % CLUSTERS) * 4
+			buildBridge(houses[first + 4], houses[nextFirst + 2], 4, 2.2)
+		end
+	end
+	-- a bridge with a burning house at one end burns through from that end and drops
+	local function burnBridge(br: Bridge)
+		br.state = "burning"
+		local fromB = br.a.state == "standing"
+		local n = #br.planks
+		for i = 1, n do
+			local plank = br.planks[if fromB then n - i + 1 else i]
+			task.delay(1 + i * (if n > 3 then 0.35 else 0.8), function()
+				if not plank.Parent then
+					return
+				end
+				plank.Color = CHARRED
+				for _, child in ipairs(plank:GetChildren()) do
+					if child:IsA("BasePart") then
+						child.Color = CHARRED
+					end
+				end
+				local flame = Instance.new("Fire")
+				flame.Size = 6
+				flame.Heat = 8
+				flame.Parent = plank
+				plank.Anchored = false
+				plank.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 3
+				Debris:AddItem(plank, 6)
+			end)
+		end
 	end
 
 	-- the lava that floods the arena (the map's own lava is not touched)
@@ -1278,6 +1382,11 @@ function BurningVillage.Run(ctx: any): { Player }
 				nextBomb = t
 					+ (BOMB_EVERY_START + (BOMB_EVERY_END - BOMB_EVERY_START) * k) * (0.7 + math.random() * 0.6)
 				launchBomb()
+			end
+			for _, br in ipairs(bridges) do
+				if br.state == "up" and (br.a.state ~= "standing" or br.b.state ~= "standing") then
+					burnBridge(br)
+				end
 			end
 			-- burning houses
 			for _, h in ipairs(houses) do
