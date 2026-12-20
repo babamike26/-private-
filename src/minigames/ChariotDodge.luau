@@ -1062,35 +1062,45 @@ function ChariotDodge.Run(ctx: any): { Player }
 	local nextDive: { [Player]: number } = {}
 
 	-- limp for a moment: the character's joints are swapped for ball sockets, then put back
+	-- every joint but the root turns into a loose ball socket for a while (works on R15 and R6 bodies)
 	local function ragdoll(character: Model, seconds: number)
+		local hum = character:FindFirstChildOfClass("Humanoid")
+		if not hum or character:GetAttribute("ChariotRagdoll") then
+			return
+		end
+		character:SetAttribute("ChariotRagdoll", true)
+		local needsNeck = hum.RequiresNeck
+		hum.RequiresNeck = false -- a switched-off neck joint would count as a lost head
 		local motors: { Motor6D } = {}
-		local sockets: { Instance } = {}
+		local made: { Instance } = {}
 		for _, m in ipairs(character:GetDescendants()) do
-			if
-				m:IsA("Motor6D")
-				and m.Enabled
-				and m.Part0
-				and m.Part1
-				and m.Name ~= "Root"
-				and m.Name ~= "RootJoint"
-			then
-				local a0 = m.Part0:FindFirstChild(m.Name .. "RigAttachment")
-				local a1 = m.Part1:FindFirstChild(m.Name .. "RigAttachment")
-				if a0 and a1 and a0:IsA("Attachment") and a1:IsA("Attachment") then
-					local socket = Instance.new("BallSocketConstraint")
-					socket.Name = "ChariotRagdoll"
-					socket.Attachment0 = a0
-					socket.Attachment1 = a1
-					socket.LimitsEnabled = true
-					socket.UpperAngle = 55
-					socket.TwistLimitsEnabled = true
-					socket.TwistLowerAngle = -40
-					socket.TwistUpperAngle = 40
-					socket.Parent = m.Part0
-					m.Enabled = false
-					table.insert(motors, m)
-					table.insert(sockets, socket)
+			if m:IsA("Motor6D") and m.Enabled and m.Part0 and m.Part1 and m.Part1.Name ~= "HumanoidRootPart" then
+				if m.Part0.Name == "HumanoidRootPart" then
+					continue
 				end
+				local a0 = Instance.new("Attachment")
+				a0.Name = "ChariotRagdollA"
+				a0.CFrame = m.C0
+				a0.Parent = m.Part0
+				local a1 = Instance.new("Attachment")
+				a1.Name = "ChariotRagdollB"
+				a1.CFrame = m.C1
+				a1.Parent = m.Part1
+				local socket = Instance.new("BallSocketConstraint")
+				socket.Name = "ChariotRagdoll"
+				socket.Attachment0 = a0
+				socket.Attachment1 = a1
+				socket.LimitsEnabled = true
+				socket.UpperAngle = if m.Name == "Neck" then 35 else 70
+				socket.TwistLimitsEnabled = true
+				socket.TwistLowerAngle = -45
+				socket.TwistUpperAngle = 45
+				socket.Parent = m.Part0
+				m.Enabled = false
+				table.insert(motors, m)
+				table.insert(made, socket)
+				table.insert(made, a0)
+				table.insert(made, a1)
 			end
 		end
 		task.delay(seconds, function()
@@ -1099,8 +1109,14 @@ function ChariotDodge.Run(ctx: any): { Player }
 					m.Enabled = true
 				end
 			end
-			for _, socket in ipairs(sockets) do
-				socket:Destroy()
+			for _, inst in ipairs(made) do
+				inst:Destroy()
+			end
+			if hum.Parent then
+				hum.RequiresNeck = needsNeck
+			end
+			if character.Parent then
+				character:SetAttribute("ChariotRagdoll", nil)
 			end
 		end)
 	end
@@ -1115,13 +1131,28 @@ function ChariotDodge.Run(ctx: any): { Player }
 		local power = math.clamp(speed / 80, 0.7, 1.4)
 		local vel = (dir * FLING_SPEED + across * 30 + out * 10) * power + Vector3.new(0, FLING_UP, 0)
 		local spin = Vector3.new(math.random(-9, 9), math.random(-6, 6), math.random(-9, 9))
+		local character = root.Parent
+		if character and character:IsA("Model") then
+			ragdoll(character, RAGDOLL_TIME)
+		end
 		if TestBots.isBot(player) then
 			TestBots.push(player, vel)
-		else
-			local character = root.Parent
-			if character and character:IsA("Model") then
-				ragdoll(character, RAGDOLL_TIME)
+			root.AssemblyAngularVelocity = spin
+			-- the bot push lets go after a moment: keep the bot down for as long as it is limp
+			local hum = character and character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				task.delay(0.4, function()
+					if hum.Parent then
+						hum.PlatformStand = true
+					end
+				end)
+				task.delay(RAGDOLL_TIME, function()
+					if hum.Parent then
+						hum.PlatformStand = false
+					end
+				end)
 			end
+		else
 			root.AssemblyLinearVelocity = vel
 			remote:FireClient(player, "Hit", vel, spin, RAGDOLL_TIME)
 		end
