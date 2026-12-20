@@ -14,6 +14,20 @@ Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games -
 
 ## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
 
+### Hot Potato Torch overhaul (repo change)
+
+Files: `src/minigames/HotPotatoTorch.luau`, `src/client/TorchThrowClient.client.luau`, `src/shared/Net/Remotes.luau` (`TorchThrow` takes a charge, `Guard.number(0, 1)`).
+
+- Arena: sliding pit doors; square fluted Roman columns with capitals and a round altar with a brazier in the middle; the sand ring crumbles and slides back at the end. From 15 s the outermost columns sink; a blast drops the column under it. Round limit 150 s. An invisible wall at radius 133 keeps players over the pit.
+- Torch: hidden fuse; the tick starts slow and speeds up to the blast (interval 0.07 + 1.0 x (1 - progress)^1.6 s) and keeps going while the torch travels to the next player. The holder glows.
+- Throw: hold the left mouse button to charge (full at 1.2 s), release to throw; range 40 to 115 studs. The server clamps the charge.
+- Blast: 24-stud shockwave; everyone in it ragdolls for 3 s and watches the fall in first person; the camera moves back out afterwards.
+- Studio test players hop between columns, chase and flee the torch.
+
+Tested in Studio: opening, columns and altar, holding with glow and hint, a blast with first-person fall and camera recovery, test players playing a round. Not seen: a column sinking or breaking, a charged throw, a bystander ragdoll, the wall.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
 ### Chariot Dodge overhaul and permanent gatehouses (repo change)
 
 Files: `src/minigames/ChariotDodge.luau`, `src/client/ChariotDodgeClient.client.luau`, `src/server/Gatehouses.luau` (new), `src/server/GatehouseBoot.server.luau` (new), `src/minigames/LionPit.luau`, `src/shared/Net/Remotes.luau` (new `ChariotDodge` entry).
