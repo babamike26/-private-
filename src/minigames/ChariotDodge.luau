@@ -157,134 +157,86 @@ local function setPitOpen(on: boolean)
 	end
 end
 
--- ===== trap-door doors (this game only) =====
--- Each door half is hinged on its outer edge (at the pit wall): the centre seam drops open, the door
--- swings down flat against the wall, then sinks into the lava. amount: 0 = closed,
--- 0..0.5 = swinging down, 0.5..1 = sinking. Closing plays it backwards and ends exactly at ClosedPivot.
-type DoorInfo = { door: Model, closed: CFrame, hinge: CFrame, axis: Vector3 }
+-- ===== the pit doors =====
+type DoorInfo = {
+	door: Model,
+	closed: CFrame,
+	slide: Vector3,
+	hidden: { { inst: Instance, transparency: number, collide: boolean } },
+}
 
--- World-space bounds of a model (its own bounding box can be turned sideways when the parts are rotated).
-local function worldBounds(model: Model): (Vector3, Vector3)
-	local mn = Vector3.new(math.huge, math.huge, math.huge)
-	local mx = -mn
-	for _, p in ipairs(model:GetDescendants()) do
-		if p:IsA("BasePart") then
-			local c, sz, cf = p.Position, p.Size, p.CFrame
-			local e = Vector3.new(
-				(math.abs(cf.RightVector.X) * sz.X + math.abs(cf.UpVector.X) * sz.Y + math.abs(cf.LookVector.X) * sz.Z)
-					/ 2,
-				(math.abs(cf.RightVector.Y) * sz.X + math.abs(cf.UpVector.Y) * sz.Y + math.abs(cf.LookVector.Y) * sz.Z)
-					/ 2,
-				(math.abs(cf.RightVector.Z) * sz.X + math.abs(cf.UpVector.Z) * sz.Y + math.abs(cf.LookVector.Z) * sz.Z)
-					/ 2
-			)
-			mn = mn:Min(c - e)
-			mx = mx:Max(c + e)
-		end
-	end
-	return mn, mx
-end
+local DOOR_DROP = 3.2
 
 local function doorInfos(): { DoorInfo }
 	local infos = {}
 	for _, door in ipairs(getDoors()) do
 		local closed = door:GetAttribute("ClosedPivot") :: CFrame
 		door:PivotTo(closed)
-		local mn, mx = worldBounds(door)
-		-- this half lies on the side its centre points to; the hinge is its farthest edge on that side
-		local centre = (mn + mx) / 2
-		local out = Vector3.new(centre.X, 0, centre.Z)
-		out = out.Magnitude > 0.1 and out.Unit or Vector3.new(1, 0, 0)
-		local reach = -math.huge
-		for _, x in ipairs({ mn.X, mx.X }) do
-			for _, z in ipairs({ mn.Z, mx.Z }) do
-				reach = math.max(reach, out:Dot(Vector3.new(x, 0, z)))
-			end
-		end
-		local hingePos = out * reach + Vector3.new(0, mx.Y, 0)
-		table.insert(
-			infos,
-			{ door = door, closed = closed, hinge = CFrame.new(hingePos), axis = out:Cross(Vector3.yAxis) }
-		)
+		local dir = (door:GetAttribute("SlideX") :: number?) or 1
+		local dist = (door:GetAttribute("SlideDist") :: number?) or 113
+		table.insert(infos, { door = door, closed = closed, slide = Vector3.new(dir * dist, 0, 0), hidden = {} })
 	end
 	return infos
 end
 
+-- amount 0..1, like Lava Rising: the first third drops the doors, the rest slides them out under the sand
 local function placeTrapDoors(infos: { DoorInfo }, amount: number)
 	for _, d in ipairs(infos) do
-		local swing = math.clamp(amount * 2, 0, 1)
-		local sink = math.clamp(amount * 2 - 1, 0, 1)
-		-- hinged on the outer edge, a positive angle about (out x up) drops the seam (measured in Studio)
-		local rot = d.hinge * CFrame.fromAxisAngle(d.axis, math.rad(90) * (swing * swing)) * d.hinge:Inverse()
-		d.door:PivotTo((rot * d.closed) - Vector3.new(0, 70 * sink * sink, 0))
+		local drop = math.min(1, amount * 3) * DOOR_DROP
+		local slide = math.max(0, (amount - 1 / 3) * 1.5)
+		d.door:PivotTo(d.closed + d.slide * slide - Vector3.new(0, drop, 0))
 	end
 end
 
-local function moveTrapDoors(infos: { DoorInfo }, open: boolean, seconds: number)
-	local steps = math.max(1, math.floor(seconds * 30))
-	for i = 1, steps do
-		local t = i / steps
-		placeTrapDoors(infos, open and t or (1 - t))
-		task.wait(1 / 30)
-	end
-	if not open then
-		for _, d in ipairs(infos) do
-			d.door:PivotTo(d.closed)
+-- the open panels lie under the sand ring, where the falling tiles would bare them: hide them while open
+local function showDoors(infos: { DoorInfo }, shown: boolean)
+	for _, d in ipairs(infos) do
+		if shown then
+			for _, h in ipairs(d.hidden) do
+				if h.inst.Parent then
+					(h.inst :: any).Transparency = h.transparency
+					if h.inst:IsA("BasePart") then
+						h.inst.CanCollide = h.collide
+					end
+				end
+			end
+			d.hidden = {}
+		elseif #d.hidden == 0 then
+			for _, inst in ipairs(d.door:GetDescendants()) do
+				if inst:IsA("BasePart") then
+					table.insert(d.hidden, { inst = inst, transparency = inst.Transparency, collide = inst.CanCollide })
+					inst.Transparency = 1
+					inst.CanCollide = false
+				elseif inst:IsA("Decal") or inst:IsA("Texture") then
+					table.insert(d.hidden, { inst = inst, transparency = inst.Transparency, collide = false })
+					inst.Transparency = 1
+				end
+			end
 		end
 	end
 end
 
-local function explode(at: Vector3)
-	local e = Instance.new("Explosion")
-	e.Position = at
-	e.BlastRadius = 30 -- visual size only: no pressure and no joint damage, so it can't hurt anyone
-	e.BlastPressure = 0
-	e.DestroyJointRadiusPercent = 0
-	e.ExplosionType = Enum.ExplosionType.NoCraters
-	e.Parent = workspace
-	local p = Instance.new("Part")
-	p.Name = "BlastFX"
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.Transparency = 1
-	p.Size = Vector3.new(30, 1, 30)
-	p.Position = at
-	p.Parent = workspace
-	local fire = Instance.new("ParticleEmitter")
-	fire.Texture = "rbxasset://textures/particles/fire_main.dds"
-	fire.Color = ColorSequence.new(Color3.fromRGB(255, 200, 80), Color3.fromRGB(255, 70, 10))
-	fire.LightEmission = 1
-	fire.Size = NumberSequence.new(10, 2)
-	fire.Lifetime = NumberRange.new(0.6, 1.2)
-	fire.Speed = NumberRange.new(30, 60)
-	fire.SpreadAngle = Vector2.new(80, 80)
-	fire.Rate = 0
-	fire.Parent = p
-	local smoke = Instance.new("ParticleEmitter")
-	smoke.Texture = "rbxasset://textures/particles/smoke_main.dds"
-	smoke.Color = ColorSequence.new(Color3.fromRGB(90, 80, 70))
-	smoke.Size = NumberSequence.new(12, 25)
-	smoke.Transparency = NumberSequence.new(0.3, 1)
-	smoke.Lifetime = NumberRange.new(2, 3.5)
-	smoke.Speed = NumberRange.new(10, 25)
-	smoke.SpreadAngle = Vector2.new(60, 60)
-	smoke.Rate = 0
-	smoke.Parent = p
-	local light = Instance.new("PointLight")
-	light.Range = 120
-	light.Brightness = 6
-	light.Color = Color3.fromRGB(255, 150, 60)
-	light.Parent = p
-	fire:Emit(80)
-	smoke:Emit(40)
-	task.delay(0.4, function()
-		light.Enabled = false
-	end)
-	task.delay(4, function()
-		p:Destroy()
-	end)
+local function moveTrapDoors(infos: { DoorInfo }, open: boolean, seconds: number)
+	if not open then
+		showDoors(infos, true)
+	end
+	local t0 = os.clock()
+	while true do
+		local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
+		local e = t * t * (3 - 2 * t)
+		placeTrapDoors(infos, if open then e else 1 - e)
+		if t >= 1 then
+			break
+		end
+		RunService.Heartbeat:Wait()
+	end
+	if open then
+		showDoors(infos, false)
+	else
+		for _, d in ipairs(infos) do
+			d.door:PivotTo(d.closed)
+		end
+	end
 end
 
 -- ===== tiled arena floor (so bands can collapse) =====
@@ -1060,17 +1012,16 @@ function ChariotDodge.Run(ctx: any): { Player }
 		ctx.Teleport(player, CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0)))
 	end
 
-	-- countdown, then an explosion blows the pit doors down like trap doors and the gates open
+	-- countdown, then the pit doors drop and slide open like in Lava Rising and the gates open
 	local doors = doorInfos()
 	for i = 3, 1, -1 do
 		ctx.SetStatus("Stay between the loops... " .. i)
 		task.wait(1)
 	end
-	explode(Vector3.new(0, floorY + 2, 0))
 	setPitOpen(true)
-	task.spawn(moveTrapDoors, doors, true, 2.5)
+	task.spawn(moveTrapDoors, doors, true, 4)
 	task.spawn(Gatehouses.move, true, 2)
-	ctx.SetStatus("BOOM! The gates are opening!")
+	ctx.SetStatus("The floor is opening! The gates are opening!")
 
 	local knocked: { [Player]: boolean } = {}
 	local roundOver = false
@@ -1900,7 +1851,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 		Gatehouses.move(false, 1.5)
 		tiled.restore()
 		folder:Destroy()
-		moveTrapDoors(doors, false, 3)
+		moveTrapDoors(doors, false, 3.5)
 		setPitOpen(false)
 	end)
 	return winners

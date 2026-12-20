@@ -46,8 +46,8 @@ end
 
 local models: { Model } = {}
 
-local STONE_LIGHT = Color3.fromRGB(214, 200, 172)
-local STONE_DARK = Color3.fromRGB(150, 138, 118)
+local STONE_LIGHT = Color3.fromRGB(222, 212, 192)
+local STONE_DARK = Color3.fromRGB(188, 176, 154)
 local IRON = Color3.fromRGB(46, 46, 50)
 
 local function buildGates(parent: Instance, floorY: number): { Gate }
@@ -86,7 +86,7 @@ local function buildGates(parent: Instance, floorY: number): { Gate }
 		end
 	end
 	local gates: { Gate } = {}
-	local stone = Enum.Material.Sandstone
+	local stone = Enum.Material.Marble -- the same stone as the arena wall; its grain has no direction to clash on turned blocks
 	local black = Color3.new(0, 0, 0)
 	for gi, g in ipairs(found) do
 		local R = g.radius -- the arch's radius: half the width of the opening
@@ -150,7 +150,7 @@ local function buildGates(parent: Instance, floorY: number): { Gate }
 					Vector3.new(0.4, S, len),
 					CFrame.new(s * (R - 0.2), S / 2, z),
 					shade,
-					Enum.Material.Slate,
+					Enum.Material.Concrete,
 					false
 				)
 			end
@@ -163,7 +163,7 @@ local function buildGates(parent: Instance, floorY: number): { Gate }
 					Vector3.new(math.pi * R / ring + 0.15, 0.4, len),
 					cf,
 					shade,
-					Enum.Material.Slate,
+					Enum.Material.Concrete,
 					false
 				)
 			end
@@ -221,7 +221,9 @@ local function buildGates(parent: Instance, floorY: number): { Gate }
 				if key then T + 1.4 else T,
 				D + (if key then 1.4 else 0.6)
 			)
-			local color = if key then Color3.fromRGB(176, 128, 60) elseif j % 2 == 0 then STONE_LIGHT else STONE_DARK
+			local color = if key
+				then Color3.fromRGB(176, 128, 60)
+				else STONE_LIGHT:Lerp(STONE_DARK, 0.12 + 0.2 * ((j * 7) % 5) / 4)
 			block(
 				if key then "Keystone" else "Voussoir",
 				size,
