@@ -42,8 +42,10 @@ local LAVA_TOP = 72 -- above the arena floor, at ROUND_LIMIT: higher than every 
 local LAVA_KILL = 2
 
 -- volcano
-local CONE_LAYERS = 14
-local CONE_LAYER_H = 5.5 -- 77 studs tall
+local CONE_LAYERS = 12
+local CONE_LAYER_H = 6.5 -- 78 studs tall
+local CHANNEL_OUT = 1.8 -- a river's bed of rock stands this far out of the boulders round it
+local CHANNEL_UP = 2.1 -- and this far above them
 local CONE_BASE_R = 104 -- the pit is 109
 local CONE_TOP_R = 26
 local RIVERS = 7 -- rivers of lava running down the mountain
@@ -97,7 +99,14 @@ local CHARRED = Color3.fromRGB(45, 32, 26)
 local LAVA = Color3.fromRGB(255, 100, 20)
 local LAVA_BRIGHT = Color3.fromRGB(255, 128, 28)
 local LAVA_HOT = Color3.fromRGB(255, 210, 100)
-local ROCK = Color3.fromRGB(52, 46, 44)
+local ROCKS = {
+	Color3.fromRGB(58, 52, 50),
+	Color3.fromRGB(46, 42, 42),
+	Color3.fromRGB(70, 60, 54),
+	Color3.fromRGB(38, 34, 36),
+	Color3.fromRGB(62, 58, 60),
+}
+local ROCK_HOT = Color3.fromRGB(96, 44, 30) -- the rock near the crater is scorched red
 local ROCK_DARK = Color3.fromRGB(36, 32, 32)
 
 local function part(
@@ -465,7 +474,11 @@ local function buildHouse(parent: Instance, base: CFrame, storeys: number, rng: 
 	}
 end
 
--- ===== the volcano: a stepped cone of dark rock that rises out of the pit =====
+-- ===== the volcano: a craggy mountain of dark rock that rises out of the pit =====
+-- It is built in layers, each a ring of rough boulders round a solid core. The outline is not a circle:
+-- ridges and gullies run down it, the slope is gentle at the foot and steep near the top, and every
+-- boulder has its own size, turn and shade. Each river of lava has a channel of flat rock cut for it
+-- at every layer, so the lava always lies on top of the stone.
 type Volcano = {
 	parts: { BasePart },
 	home: { CFrame },
@@ -473,14 +486,38 @@ type Volcano = {
 	smoke: Smoke,
 	fire: Fire,
 	light: PointLight,
+	riverAngles: { { number } }, -- riverAngles[river][layer]
+	riverWidths: { number },
+	ridges: { number }, -- phases of the outline's ridges
 }
 
+-- the round outline at a height (before ridges and gullies): wide and gentle at the foot, steep at the top
 local function coneRadius(y: number, floorY: number): number
 	local k = math.clamp((y - floorY) / (CONE_LAYERS * CONE_LAYER_H), 0, 1)
-	return CONE_BASE_R + (CONE_TOP_R - CONE_BASE_R) * k
+	return CONE_TOP_R + (CONE_BASE_R - CONE_TOP_R) * (1 - k) ^ 1.5
 end
 
-local function buildVolcano(parent: Instance, floorY: number): Volcano
+local function layerTop(k: number, floorY: number): number
+	return floorY - 1 + k * CONE_LAYER_H
+end
+
+-- how far the mountain reaches at this angle on layer k (1 = the foot)
+local function layerRadius(v: { ridges: { number } }, k: number, angle: number, floorY: number): number
+	local r = coneRadius(layerTop(k - 1, floorY) + 1, floorY)
+	local wobble = 0.09 * math.sin(3 * angle + v.ridges[1])
+		+ 0.06 * math.sin(5 * angle + v.ridges[2] + k * 0.25)
+		+ 0.04 * math.sin(9 * angle + v.ridges[3])
+	-- the foot stays inside the pit; the ridges grow with height
+	local room = math.min(1, (CONE_BASE_R + 3 - r) / (r * 0.19))
+	return r * (1 + wobble * math.clamp(room, 0, 1))
+end
+
+-- where a river's channel ends on layer k, and how high its bed is
+local function channelRadius(v: Volcano, river: number, k: number, floorY: number): number
+	return layerRadius(v, k, v.riverAngles[river][k], floorY) + CHANNEL_OUT
+end
+
+local function buildVolcano(parent: Instance, floorY: number, rng: Random): Volcano
 	local m = Instance.new("Model")
 	m.Name = "Volcano"
 	m.Parent = parent
@@ -490,35 +527,120 @@ local function buildVolcano(parent: Instance, floorY: number): Volcano
 		table.insert(parts, p)
 		return p
 	end
+	local ridges = { rng:NextNumber() * 6.28, rng:NextNumber() * 6.28, rng:NextNumber() * 6.28 }
+	local shape = { ridges = ridges }
+	-- the rivers' paths are chosen first: each wanders a little on its way down
+	local riverAngles: { { number } } = {}
+	local riverWidths: { number } = {}
+	for i = 1, RIVERS do
+		local angle = (i + rng:NextNumber() * 0.5) / RIVERS * 2 * math.pi
+		local path: { number } = {}
+		for k = CONE_LAYERS, 1, -1 do
+			path[k] = angle
+			angle += (rng:NextNumber() - 0.5) * 5 / coneRadius(layerTop(k - 1, floorY), floorY)
+		end
+		riverAngles[i] = path
+		riverWidths[i] = 4 + rng:NextNumber() * 3
+	end
 	for k = 1, CONE_LAYERS do
-		local y0 = floorY - 1 + (k - 1) * CONE_LAYER_H
-		local r = coneRadius(y0 + 1, floorY)
-		local rock = if k % 2 == 0 then ROCK else ROCK_DARK
-		add(
+		local y0 = layerTop(k - 1, floorY)
+		local base = coneRadius(y0 + 1, floorY)
+		local high = k / CONE_LAYERS
+		-- a solid core, so there are no holes between the boulders
+		local core = add(
 			part(
 				m,
-				"Rock",
-				Vector3.new(CONE_LAYER_H, r * 2, r * 2),
+				"Core",
+				Vector3.new(CONE_LAYER_H, base * 1.6, base * 1.6),
 				CFrame.new(0, y0 + CONE_LAYER_H / 2, 0) * upright,
-				rock,
+				ROCK_DARK,
 				Enum.Material.Basalt,
 				Enum.PartType.Cylinder
 			)
 		)
+		core.CastShadow = false
+		-- the ring of boulders
+		local count = math.max(9, math.floor(2 * math.pi * base / 15))
+		local turn = rng:NextNumber()
+		for i = 1, count do
+			local a = (i + turn + (rng:NextNumber() - 0.5) * 0.3) / count * 2 * math.pi
+			local reach = layerRadius(shape, k, a, floorY) + (rng:NextNumber() - 0.5) * 2.4
+			local depth = math.clamp(base * 0.5, 12, 30)
+			local wide = 2 * math.pi * base / count * (1.15 + rng:NextNumber() * 0.35)
+			local tall = CONE_LAYER_H + 1 + rng:NextNumber() * 1.6
+			local out = Vector3.new(math.cos(a), 0, math.sin(a))
+			local at = out * (reach - depth / 2) + Vector3.new(0, y0 - 1 + tall / 2, 0)
+			local shade = ROCKS[rng:NextInteger(1, #ROCKS)]:Lerp(ROCK_HOT, high * high * 0.35)
+			local rock = add(
+				part(
+					m,
+					"Rock",
+					Vector3.new(wide, tall, depth),
+					CFrame.lookAt(at, at + out) * CFrame.Angles(0, (rng:NextNumber() - 0.5) * 0.4, 0),
+					shade,
+					if rng:NextNumber() < 0.7 then Enum.Material.Basalt else Enum.Material.Slate
+				)
+			)
+			rock.CastShadow = k % 2 == 0
+			-- now and then a loose boulder sits on the ledge in front
+			if k < CONE_LAYERS - 1 and rng:NextNumber() < 0.16 then
+				local size = 3 + rng:NextNumber() * 4
+				local spot = out * (reach + 1 + rng:NextNumber() * 3) + Vector3.new(0, y0 + size * 0.3, 0)
+				add(
+					part(
+						m,
+						"Boulder",
+						Vector3.new(size, size * 0.8, size * 1.1),
+						CFrame.new(spot)
+							* CFrame.Angles(rng:NextNumber() * 0.6, rng:NextNumber() * 6.28, rng:NextNumber() * 0.6),
+						ROCKS[rng:NextInteger(1, #ROCKS)],
+						Enum.Material.Basalt
+					)
+				)
+			end
+		end
+		-- a flat bed of rock for each river on this layer, standing just proud of the boulders round it
+		for i = 1, RIVERS do
+			local a = riverAngles[i][k]
+			local out = Vector3.new(math.cos(a), 0, math.sin(a))
+			local reach = layerRadius(shape, k, a, floorY) + CHANNEL_OUT
+			local depth = math.clamp(base * 0.5, 12, 30)
+			local tall = CONE_LAYER_H + 1 + CHANNEL_UP
+			local at = out * (reach - depth / 2) + Vector3.new(0, y0 - 1 + tall / 2, 0)
+			add(
+				part(
+					m,
+					"Channel",
+					Vector3.new(riverWidths[i] * 1.5 ^ (1 - high) + 5, tall, depth),
+					CFrame.lookAt(at, at + out),
+					ROCK_DARK,
+					Enum.Material.Basalt
+				)
+			)
+		end
 	end
-	local top = floorY - 1 + CONE_LAYERS * CONE_LAYER_H
-	-- the crater: a rim of rock with glowing lava inside
-	for i = 1, 12 do
-		local a = i / 12 * 2 * math.pi
-		local at = Vector3.new(math.cos(a) * (CONE_TOP_R - 4), top + 2.5, math.sin(a) * (CONE_TOP_R - 4))
-		local h = 4 + (i * 7) % 4
+	local top = layerTop(CONE_LAYERS, floorY)
+	-- the crater: a jagged rim (lower where a river breaks through) with glowing lava inside
+	local rimCount = 14
+	for i = 1, rimCount do
+		local a = i / rimCount * 2 * math.pi
+		local breached = false
+		for r = 1, RIVERS do
+			local d = math.abs((a - riverAngles[r][CONE_LAYERS] + math.pi) % (2 * math.pi) - math.pi)
+			if d < 0.28 then
+				breached = true
+			end
+		end
+		local h = if breached then 2.4 else 5 + rng:NextNumber() * 6
+		local at =
+			Vector3.new(math.cos(a) * (CONE_TOP_R - 5), top + CHANNEL_UP + h / 2 - 0.5, math.sin(a) * (CONE_TOP_R - 5))
 		add(
 			part(
 				m,
 				"CraterRim",
-				Vector3.new(2 * math.pi * (CONE_TOP_R - 4) / 12 + 1.5, h, 7),
-				CFrame.lookAt(at, Vector3.new(0, at.Y, 0)) * CFrame.new(0, (h - 5) / 2, 0),
-				ROCK_DARK,
+				Vector3.new(2 * math.pi * (CONE_TOP_R - 5) / rimCount + 2.5, h, 7 + rng:NextNumber() * 3),
+				CFrame.lookAt(at, Vector3.new(0, at.Y, 0)) * CFrame.Angles(0, (rng:NextNumber() - 0.5) * 0.5, 0),
+				ROCKS[rng:NextInteger(1, #ROCKS)]:Lerp(ROCK_HOT, 0.35),
 				Enum.Material.Basalt
 			)
 		)
@@ -527,8 +649,8 @@ local function buildVolcano(parent: Instance, floorY: number): Volcano
 		part(
 			m,
 			"CraterLava",
-			Vector3.new(1.2, (CONE_TOP_R - 6) * 2, (CONE_TOP_R - 6) * 2),
-			CFrame.new(0, top + 0.6, 0) * upright,
+			Vector3.new(1.2, (CONE_TOP_R - 4) * 2, (CONE_TOP_R - 4) * 2),
+			CFrame.new(0, top + CHANNEL_UP + 0.3, 0) * upright,
 			LAVA,
 			Enum.Material.Neon,
 			Enum.PartType.Cylinder
@@ -556,7 +678,17 @@ local function buildVolcano(parent: Instance, floorY: number): Volcano
 	for i, p in ipairs(parts) do
 		home[i] = p.CFrame
 	end
-	return { parts = parts, home = home, crater = crater, smoke = smoke, fire = fire, light = light }
+	return {
+		parts = parts,
+		home = home,
+		crater = crater,
+		smoke = smoke,
+		fire = fire,
+		light = light,
+		riverAngles = riverAngles,
+		riverWidths = riverWidths,
+		ridges = ridges,
+	}
 end
 
 -- amount 0 = sunk under the pit, 1 = fully risen
@@ -602,7 +734,7 @@ function BurningVillage.Run(ctx: any): { Player }
 
 	-- ===== build =====
 	local rng = Random.new(os.time())
-	local volcano = buildVolcano(folder, floorY)
+	local volcano = buildVolcano(folder, floorY, rng)
 	placeVolcano(volcano, 0)
 	local spots: { Vector3 } = {}
 	local houses: { House } = {}
@@ -996,15 +1128,8 @@ function BurningVillage.Run(ctx: any): { Player }
 	}
 	local rivers: { River } = {}
 	local function buildRivers()
-		local function layerRadius(k: number): number
-			return coneRadius(floorY - 1 + (k - 1) * CONE_LAYER_H + 1, floorY)
-		end
-		local function layerTop(k: number): number
-			return floorY - 1 + k * CONE_LAYER_H
-		end
 		for i = 1, RIVERS do
-			local angle = (i + math.random() * 0.5) / RIVERS * 2 * math.pi
-			local width = 4 + math.random() * 3
+			local width = volcano.riverWidths[i]
 			local segments: { Segment } = {}
 			local clock = 0
 			local function add(fall: boolean, at: CFrame, length: number, seconds: number)
@@ -1033,20 +1158,19 @@ function BurningVillage.Run(ctx: any): { Player }
 				clock += seconds
 			end
 			-- out of the crater across the top step, then down: a fall and a pool for every step
-			local rIn = CONE_TOP_R - 5
+			local rIn = CONE_TOP_R - 7
 			for k = CONE_LAYERS, 1, -1 do
+				local angle = volcano.riverAngles[i][k]
 				local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
-				local r = layerRadius(k)
-				local top = layerTop(k)
+				local r = channelRadius(volcano, i, k, floorY)
+				local top = layerTop(k, floorY) + CHANNEL_UP
 				local from = out * rIn + Vector3.new(0, top + 0.3, 0)
 				add(false, CFrame.lookAt(from, from + out), r - rIn + 0.9, 0.5 + math.random() * 0.25)
-				-- over the edge and down the face of this step (the last one drops into the pit)
+				-- over the edge and down the face of this layer (the last one drops into the pit)
 				local drop = if k > 1 then CONE_LAYER_H else top - (floorY - 0.7)
 				local lip = out * (r + 0.45) + Vector3.new(0, top + 0.3, 0)
 				add(true, CFrame.lookAt(lip, lip - Vector3.yAxis, out), drop + 0.3, 0.28 + math.random() * 0.12)
-				rIn = r
-				-- it wanders and spreads as it goes down
-				angle += (math.random() - 0.5) * 5 / r
+				rIn = r - 3
 				width = math.min(13, width * (1.02 + math.random() * 0.1))
 			end
 			local head = part(fx, "RiverHead", Vector3.one, segments[1].at, LAVA, Enum.Material.SmoothPlastic)
@@ -1174,7 +1298,7 @@ function BurningVillage.Run(ctx: any): { Player }
 	local bombs: { Bomb } = {}
 	local erupting = false
 	local news, newsUntil = "", 0
-	local craterTop = Vector3.new(0, floorY - 1 + CONE_LAYERS * CONE_LAYER_H + 3, 0)
+	local craterTop = Vector3.new(0, floorY - 1 + CONE_LAYERS * CONE_LAYER_H + CHANNEL_UP + 4, 0)
 
 	local function launchBomb()
 		local target: Vector3? = nil
@@ -1412,7 +1536,9 @@ function BurningVillage.Run(ctx: any): { Player }
 					if p.Y < lavaLevel + LAVA_KILL then
 						news = player.Name .. " fell into the lava!"
 						out = true
-					elseif r < coneRadius(p.Y - 4, floorY) + 2 and p.Y < floorY + CONE_LAYERS * CONE_LAYER_H + 8 then
+					elseif
+						r < coneRadius(p.Y - 5, floorY) * 1.2 + 4 and p.Y < floorY + CONE_LAYERS * CONE_LAYER_H + 14
+					then
 						news = player.Name .. " touched the volcano!"
 						out = true
 					end
