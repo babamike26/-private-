@@ -59,7 +59,7 @@ Remotes.list = {
 		owner = "src/minigames/LavaRising.luau",
 		madeIn = "code",
 		toServer = {
-			Strike = { args = { Guard.point() }, gap = 0.1 },
+			Strike = { args = { Guard.point(), Guard.number(0, 1) }, gap = 0.1 },
 		},
 		toClient = { "Push" },
 	},
