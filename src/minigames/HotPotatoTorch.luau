@@ -4,10 +4,10 @@
 -- flame rises out of it: a round altar with a burning brazier in the middle and a network of square Roman
 -- columns around it (winding paths and choke points). Everyone is put on
 -- the columns. A lit torch drifts over to the nearest player and floats above their head. Pass it on by
--- touching someone, or throw it once (left click / button) where you aim: it flies in an arc, anyone
+-- touching someone, or throw it once (hold left click to charge a longer throw, let go to throw) where you aim: it flies in an arc, anyone
 -- it passes catches it, and when it lands it chases the closest player. The fuse keeps running throughout.
--- The fuse is shown: a number over the flame and in the status bar counts down to the blast (ticking once
--- a second, faster at the end), and whoever holds the torch glows, pulsing faster as it runs down.
+-- The fuse is hidden: the torch ticks slowly at first and faster and faster right up to the blast, and
+-- whoever holds it glows, pulsing faster as it runs down.
 -- When it goes off, the blast throws the holder hard and pushes anyone nearby. Land in the lava, or
 -- back on the sand, and you're out; land on a column and you're still in. The torch then drifts to the next
 -- player. With a big crowd there are several torches. Last one standing wins.
@@ -55,11 +55,11 @@ local NEAR_LIFT = 32
 
 -- ===== throwing =====
 -- A thrown torch flies where the thrower aims, then chases the closest player.
-local THROW_SPEED = 110 -- studs per second as it leaves the hand
+local THROW_SPEED_MIN, THROW_SPEED = 70, 130 -- studs per second as it leaves the hand: a tap, a full charge
 local THROW_LIFT = 12 -- a little extra upward push so it arcs
 local THROW_GRAVITY = 40 -- how fast the arc drops (lighter than real gravity so it carries)
-local THROW_RANGE = 80 -- studs: the farthest it flies before it starts chasing
-local THROW_TIME_MAX = 1.5 -- seconds in the air at most
+local THROW_RANGE_MIN, THROW_RANGE = 40, 115 -- studs it flies before it starts chasing: a tap, a full charge
+local THROW_TIME_MIN, THROW_TIME_MAX = 1, 2 -- seconds in the air at most: a tap, a full charge
 local CATCH_RADIUS = 5 -- a player this close to a flying torch catches it
 local CHASE_SPEED = 18 -- studs per second when it starts chasing (players walk at 16)
 local CHASE_SPEEDUP = 1.5 -- it gets this much faster every second it chases
@@ -780,7 +780,6 @@ type Torch = {
 	light: PointLight,
 	tick: Sound,
 	glow: Highlight, -- lights up whoever holds the torch
-	count: TextLabel, -- seconds left on the fuse, shown over the flame
 	holder: Player?,
 	fuseStart: number,
 	fuse: number,
@@ -795,6 +794,8 @@ type Torch = {
 	flying: boolean, -- thrown and still in the air
 	flyVel: Vector3,
 	flyFrom: Vector3,
+	flyRange: number, -- how far this throw carries (set by how long it was charged)
+	flyTime: number,
 	thrower: Player?,
 	chasing: boolean, -- landed from a throw: chasing the closest player
 	chaseTarget: Player?,
@@ -867,29 +868,10 @@ local function makeTorch(parent: Instance, at: Vector3): Torch
 	glow.DepthMode = Enum.HighlightDepthMode.Occluded
 	glow.Enabled = false
 	glow.Parent = model
-	local board = Instance.new("BillboardGui")
-	board.Name = "FuseCount"
-	board.Size = UDim2.fromOffset(90, 60)
-	board.StudsOffset = Vector3.new(0, 4.5, 0)
-	board.AlwaysOnTop = true
-	board.MaxDistance = 400
-	board.Parent = head
-	local count = Instance.new("TextLabel")
-	count.Size = UDim2.fromScale(1, 1)
-	count.BackgroundTransparency = 1
-	count.Font = Enum.Font.GothamBlack
-	count.TextScaled = true
-	count.TextColor3 = Color3.fromRGB(255, 235, 170)
-	count.TextStrokeColor3 = Color3.fromRGB(70, 20, 0)
-	count.TextStrokeTransparency = 0
-	count.Text = ""
-	count.Parent = board
-
 	model.PrimaryPart = stick
 	model.Parent = parent
 	return {
 		glow = glow,
-		count = count,
 		model = model,
 		stick = stick,
 		head = head,
@@ -910,6 +892,8 @@ local function makeTorch(parent: Instance, at: Vector3): Torch
 		flying = false,
 		flyVel = Vector3.zero,
 		flyFrom = at,
+		flyRange = THROW_RANGE,
+		flyTime = THROW_TIME_MAX,
 		thrower = nil,
 		chasing = false,
 		chaseTarget = nil,
@@ -1072,7 +1056,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 
 	-- the holder throws the torch where they aim: it flies in an arc, and anyone it passes catches it.
 	-- When it lands or hits something it chases the closest player. The fuse keeps running.
-	local function throwTorch(player: Player, aim: Vector3): boolean
+	local function throwTorch(player: Player, aim: Vector3, charge: number): boolean
 		local now = os.clock()
 		for _, torch in ipairs(torches) do
 			if not torch.gone and torch.holder == player and torch.canThrow then
@@ -1101,7 +1085,10 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 				torch.chaseTarget = nil
 				torch.thrower = player
 				torch.flyFrom = head.Position + Vector3.new(0, HOVER_HEIGHT, 0)
-				torch.flyVel = dir * THROW_SPEED + Vector3.new(0, THROW_LIFT, 0)
+				torch.flyVel = dir * (THROW_SPEED_MIN + (THROW_SPEED - THROW_SPEED_MIN) * charge)
+					+ Vector3.new(0, THROW_LIFT, 0)
+				torch.flyRange = THROW_RANGE_MIN + (THROW_RANGE - THROW_RANGE_MIN) * charge
+				torch.flyTime = THROW_TIME_MIN + (THROW_TIME_MAX - THROW_TIME_MIN) * charge
 				torch.flyStart = now
 				torch.model:PivotTo(CFrame.new(torch.flyFrom) * CFrame.Angles(0, 0, math.pi / 2))
 				return true
@@ -1167,14 +1154,11 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 		local left = math.max(0, torch.fuse - (t - torch.fuseStart))
 		torch.fire.Size = 3 + progress * 7
 		torch.light.Range = 10 + progress * 10
-		-- the number over the flame is the fuse itself; it ticks once a second, then faster at the end
-		torch.count.Text = tostring(math.ceil(left))
-		torch.count.TextColor3 = if left <= 3 then Color3.fromRGB(255, 70, 40) else Color3.fromRGB(255, 235, 170)
+		-- nothing shows how long is left: the ticking starts slow and speeds up all the way to the blast
 		if t >= torch.nextTick then
-			torch.tick.PlaybackSpeed = if left <= 3 then 1.6 else 1
+			torch.tick.PlaybackSpeed = 0.9 + progress * 0.9
 			torch.tick:Play()
-			local every = if left > 3 then 1 elseif left > 1 then 0.5 else 0.2
-			torch.nextTick = t + math.min(every, math.max(0.05, left - math.floor((left - 0.001) / every) * every))
+			torch.nextTick = t + math.min(left + 0.01, 0.07 + 1.0 * (1 - progress) ^ 1.6)
 		end
 		-- the holder glows, pulsing faster and brighter as the fuse runs down
 		local character = torch.holder and torch.holder.Character
@@ -1352,9 +1336,9 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 		if remote and remote:IsA("RemoteEvent") then
 			local gate = Remotes.gate(REMOTE_NAME)
 			throwConnection = remote.OnServerEvent:Connect(function(player: Player, ...: any)
-				local valid, dir = gate:check(player, ...)
+				local valid, dir, charge = gate:check(player, ...)
 				if valid and ctx.IsAlive(player) and not out[player] then
-					throwTorch(player, dir)
+					throwTorch(player, dir, if typeof(charge) == "number" then math.clamp(charge, 0, 1) else 0)
 				end
 			end)
 		end
@@ -1392,9 +1376,6 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 				end
 				if not torch.holder then
 					torch.glow.Enabled = false
-					if torch.flyingTo and not torch.thrown then
-						torch.count.Text = "" -- on its way with a fresh fuse: not burning yet
-					end
 				end
 
 				-- thrown: flying in an arc where the thrower aimed
@@ -1435,8 +1416,8 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 						giveTo(torch, catcher, t) -- the fuse keeps running
 					elseif
 						hit
-						or (newPos - torch.flyFrom).Magnitude >= THROW_RANGE
-						or t - torch.flyStart > THROW_TIME_MAX
+						or (newPos - torch.flyFrom).Magnitude >= torch.flyRange
+						or t - torch.flyStart > torch.flyTime
 						or newPos.Y < floorY - 4
 					then
 						torch.flying = false
@@ -1646,7 +1627,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 				end
 			end
 			if os.clock() >= nextStatus then
-				nextStatus = os.clock() + 0.2
+				nextStatus = os.clock() + 1
 				local names = {}
 				for _, torch in ipairs(torches) do
 					if not torch.gone and torch.holder then
@@ -1654,17 +1635,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 					end
 				end
 				local who = if #names > 0 then "Torch: " .. table.concat(names, ", ") else "The torch is on its way..."
-				-- the timer is the fuse of the torch that goes off first, not the round clock
-				local soonest = math.huge
-				for _, torch in ipairs(torches) do
-					if not torch.gone and (torch.holder or torch.thrown or torch.flying or torch.chasing) then
-						soonest = math.min(soonest, torch.fuse - (os.clock() - torch.fuseStart))
-					end
-				end
-				local fuseText = if soonest < math.huge
-					then string.format("blows in %d", math.max(0, math.ceil(soonest)))
-					else "..."
-				ctx.SetStatus(string.format("%s  |  %s  |  %d left", who, fuseText, #alive))
+				ctx.SetStatus(string.format("%s  |  %d left  |  %ds", who, #alive, math.ceil(left)))
 			end
 		end
 		done = true

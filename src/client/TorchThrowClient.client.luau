@@ -2,20 +2,24 @@
 -- TorchThrowClient (LocalScript in StarterPlayerScripts)
 -- Hot Potato Torch: while the server says you may throw the torch (player attribute "TorchThrow" is true),
 -- shows a Throw button (left mouse button, X / R2 on a controller, an on-screen button on phones) and a hint.
--- Pressing it tells the server which way you're aiming (where the mouse points, or the middle of the screen on
+-- Holding it charges the throw and letting go tells the server how full the charge was and which way you're aiming (where the mouse points, or the middle of the screen on
 -- a controller or phone); the server throws the torch that way and checks everything.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local ACTION = "ThrowTorch"
 local ATTRIBUTE = "TorchThrow"
+local CHARGE_FULL = 1.2 -- seconds of holding for the longest throw
 
 local player = Players.LocalPlayer
 
 local hint: ScreenGui? = nil
+local bar: Frame? = nil
+local chargeStart: number? = nil
 
 local function showHint(on: boolean)
 	if on and not hint then
@@ -31,13 +35,28 @@ local function showHint(on: boolean)
 		label.TextColor3 = Color3.fromRGB(255, 200, 90)
 		label.Font = Enum.Font.GothamBold
 		label.TextScaled = true
-		label.Text = "You have the torch! Aim and left click to throw it (1 per round)"
+		label.Text = "You have the torch! Hold left click to charge, let go to throw (1 per round)"
 		label.Parent = gui
+		local back = Instance.new("Frame")
+		back.AnchorPoint = Vector2.new(0.5, 1)
+		back.Position = UDim2.new(0.5, 0, 1, -92)
+		back.Size = UDim2.fromOffset(360, 12)
+		back.BackgroundColor3 = Color3.fromRGB(40, 18, 8)
+		back.BackgroundTransparency = 0.25
+		back.BorderSizePixel = 0
+		back.Parent = gui
+		local fill = Instance.new("Frame")
+		fill.Size = UDim2.fromScale(0, 1)
+		fill.BackgroundColor3 = Color3.fromRGB(255, 160, 50)
+		fill.BorderSizePixel = 0
+		fill.Parent = back
+		bar = fill
 		gui.Parent = player:WaitForChild("PlayerGui")
 		hint = gui
 	elseif not on and hint then
 		hint:Destroy()
 		hint = nil
+		bar = nil
 	end
 end
 
@@ -85,17 +104,38 @@ local function aimDirection(input: InputObject): Vector3?
 	return if d.Magnitude > 0.1 then d.Unit else ray.Direction.Unit
 end
 
+local function chargeNow(): number
+	local started = chargeStart
+	return if started then math.clamp((os.clock() - started) / CHARGE_FULL, 0, 1) else 0
+end
+
+-- press and hold to charge, let go to throw: the longer the hold, the farther it flies
 local function throw(_name: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
-	if state ~= Enum.UserInputState.Begin then
+	if state == Enum.UserInputState.Begin then
+		chargeStart = os.clock()
+		return Enum.ContextActionResult.Sink
+	end
+	if state ~= Enum.UserInputState.End or not chargeStart then
 		return Enum.ContextActionResult.Pass
 	end
+	local charge = chargeNow()
+	chargeStart = nil
 	local remote = ReplicatedStorage:FindFirstChild("TorchThrow")
 	local aim = aimDirection(input)
 	if remote and remote:IsA("RemoteEvent") and aim then
-		remote:FireServer(aim)
+		remote:FireServer(aim, charge)
 	end
 	return Enum.ContextActionResult.Sink
 end
+
+RunService.RenderStepped:Connect(function()
+	local fill = bar
+	if fill then
+		local charge = chargeNow()
+		fill.Size = UDim2.fromScale(charge, 1)
+		fill.BackgroundColor3 = if charge >= 1 then Color3.fromRGB(255, 70, 40) else Color3.fromRGB(255, 160, 50)
+	end
+end)
 
 local function update()
 	local canThrow = player:GetAttribute(ATTRIBUTE) == true
@@ -111,6 +151,7 @@ local function update()
 		ContextActionService:SetTitle(ACTION, "Throw")
 	else
 		ContextActionService:UnbindAction(ACTION)
+		chargeStart = nil
 	end
 	showHint(canThrow)
 end
