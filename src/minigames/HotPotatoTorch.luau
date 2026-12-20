@@ -1,7 +1,8 @@
 --!strict
 -- HotPotatoTorch (ModuleScript in ServerStorage > MiniGames)
--- The pit blows open (the doors drop like trapdoors), the first sand ring around it crumbles into the lava,
--- and a network of stone columns rises out of the lava (winding paths and choke points). Everyone is put on
+-- The pit doors slide open, the first sand ring around it crumbles into the lava, and the altar of the
+-- flame rises out of it: a round altar with a burning brazier in the middle and a network of square Roman
+-- columns around it (winding paths and choke points). Everyone is put on
 -- the columns. A lit torch drifts over to the nearest player and floats above their head. Pass it on by
 -- touching someone, or press Throw once (E / button) to throw it where you aim: it flies in an arc, anyone
 -- it passes catches it, and when it lands it chases the closest player. The fuse keeps running throughout.
@@ -9,10 +10,12 @@
 -- When it goes off, the blast throws the holder hard and pushes anyone nearby. Land in the lava, or
 -- back on the sand, and you're out; land on a column and you're still in. The torch then drifts to the next
 -- player. With a big crowd there are several torches. Last one standing wins.
+-- The arena shrinks: after 15 seconds the outermost columns give way one at a time (a column shudders and
+-- settles for a moment before it drops), and a blast drops the column under it. The altar never sinks.
 -- Everyone watches the opening from the Emperor's Box and is kept there until they are put on the columns.
 -- Each player can throw the torch only once per round, so it can't be spammed away from a blast.
 -- (This game is allowed to change the arena floor: it opens the pit and drops the 1st sand ring, and puts
--- everything back exactly as it was in cleanup. The trapdoor and ring code is copied from ChariotDodge.)
+-- everything back in cleanup: the ring slides back as the doors close. Door and ring code is copied from ChariotDodge.)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
@@ -25,9 +28,8 @@ HotPotatoTorch.Description =
 
 -- ===== round =====
 local START_DELAY = 3 -- countdown before the pit opens
-local CRACK_TIME = 3 -- seconds the 1st ring glows before it falls
 local RISE_TIME = 4 -- seconds for the columns to rise out of the lava
-local ROUND_LIMIT = 180 -- seconds of torch play before the survivors win
+local ROUND_LIMIT = 150 -- seconds of torch play before the survivors win
 local LAVA_TOUCH = -36 -- pit lava surface is at -40
 local BURN_TIME = 1.2
 local SAND_OUT_R = 130 -- standing on the sand outside this radius (below SAND_OUT_Y) is out
@@ -77,6 +79,11 @@ local COLUMN_TOP_MIN, COLUMN_TOP_MAX = 2, 8 -- column top heights
 local COLUMN_STEP = 3 -- most a column on the path is higher or lower than the one it joins
 local COLUMN_BOTTOM = -50 -- bottom of the pit
 local HIDDEN_TOP = -43 -- column tops start under the lava
+local DAIS_SIZE = 22 -- the round altar in the middle is this wide
+local SINK_START = 15 -- seconds of torch play before the outer columns start to give way
+local SINK_SETTLE = 2.2 -- a column shudders and settles this long before it drops
+local SINK_DROP = 1.4 -- then takes this long to go under
+local BLAST_BREAK = 7.5 -- a blast drops the column this close under it
 
 -- ===== arena floor (same values as ChariotDodge) =====
 local LOOPS = { 140, 170, 200 } -- raked loop lines in the sand
@@ -93,6 +100,8 @@ local WOOD = Color3.fromRGB(95, 62, 35)
 local FLAME = Color3.fromRGB(255, 140, 40)
 local STONE = Color3.fromRGB(196, 186, 168)
 local STONE_TOP = Color3.fromRGB(226, 216, 196)
+local STONE_DARK = Color3.fromRGB(168, 158, 140)
+local BRONZE = Color3.fromRGB(150, 104, 52)
 
 local function part(
 	parent: Instance,
@@ -156,112 +165,87 @@ local function setPitOpen(on: boolean)
 	end
 end
 
--- Each door half is hinged on its outer edge (at the pit wall): the centre seam drops open, the door
--- swings down flat against the wall, then sinks into the lava. Closing plays it backwards.
-type DoorInfo = { door: Model, closed: CFrame, hinge: CFrame, axis: Vector3 }
+-- The doors drop a little and slide apart under the sand, like in Lava Rising; once open they are hidden,
+-- because the ring that falls would bare them.
+type DoorInfo = {
+	door: Model,
+	closed: CFrame,
+	slide: Vector3,
+	hidden: { { inst: Instance, transparency: number, collide: boolean } },
+}
 
--- World-space bounds of a model (its own bounding box can be turned sideways when the parts are rotated).
-local function worldBounds(model: Model): (Vector3, Vector3)
-	local mn = Vector3.new(math.huge, math.huge, math.huge)
-	local mx = -mn
-	for _, p in ipairs(model:GetDescendants()) do
-		if p:IsA("BasePart") then
-			local c, sz, cf = p.Position, p.Size, p.CFrame
-			local e = Vector3.new(
-				(math.abs(cf.RightVector.X) * sz.X + math.abs(cf.UpVector.X) * sz.Y + math.abs(cf.LookVector.X) * sz.Z)
-					/ 2,
-				(math.abs(cf.RightVector.Y) * sz.X + math.abs(cf.UpVector.Y) * sz.Y + math.abs(cf.LookVector.Y) * sz.Z)
-					/ 2,
-				(math.abs(cf.RightVector.Z) * sz.X + math.abs(cf.UpVector.Z) * sz.Y + math.abs(cf.LookVector.Z) * sz.Z)
-					/ 2
-			)
-			mn = mn:Min(c - e)
-			mx = mx:Max(c + e)
-		end
-	end
-	return mn, mx
-end
+local DOOR_DROP = 3.2
 
 local function doorInfos(): { DoorInfo }
 	local infos = {}
 	for _, door in ipairs(getDoors()) do
 		local closed = door:GetAttribute("ClosedPivot") :: CFrame
 		door:PivotTo(closed)
-		local mn, mx = worldBounds(door)
-		local centre = (mn + mx) / 2
-		local out = Vector3.new(centre.X, 0, centre.Z)
-		out = out.Magnitude > 0.1 and out.Unit or Vector3.new(1, 0, 0)
-		local reach = -math.huge
-		for _, x in ipairs({ mn.X, mx.X }) do
-			for _, z in ipairs({ mn.Z, mx.Z }) do
-				reach = math.max(reach, out:Dot(Vector3.new(x, 0, z)))
-			end
-		end
-		local hingePos = out * reach + Vector3.new(0, mx.Y, 0)
-		table.insert(
-			infos,
-			{ door = door, closed = closed, hinge = CFrame.new(hingePos), axis = out:Cross(Vector3.yAxis) }
-		)
+		local dir = (door:GetAttribute("SlideX") :: number?) or 1
+		local dist = (door:GetAttribute("SlideDist") :: number?) or 113
+		table.insert(infos, { door = door, closed = closed, slide = Vector3.new(dir * dist, 0, 0), hidden = {} })
 	end
 	return infos
 end
 
+-- amount 0..1, like Lava Rising: the first third drops the doors, the rest slides them out under the sand
 local function placeTrapDoors(infos: { DoorInfo }, amount: number)
 	for _, d in ipairs(infos) do
-		local swing = math.clamp(amount * 2, 0, 1)
-		local sink = math.clamp(amount * 2 - 1, 0, 1)
-		local rot = d.hinge * CFrame.fromAxisAngle(d.axis, math.rad(90) * (swing * swing)) * d.hinge:Inverse()
-		d.door:PivotTo((rot * d.closed) - Vector3.new(0, 70 * sink * sink, 0))
+		local drop = math.min(1, amount * 3) * DOOR_DROP
+		local slide = math.max(0, (amount - 1 / 3) * 1.5)
+		d.door:PivotTo(d.closed + d.slide * slide - Vector3.new(0, drop, 0))
 	end
 end
 
-local function moveTrapDoors(infos: { DoorInfo }, open: boolean, seconds: number)
-	local steps = math.max(1, math.floor(seconds * 30))
-	for i = 1, steps do
-		local t = i / steps
-		placeTrapDoors(infos, open and t or (1 - t))
-		task.wait(1 / 30)
-	end
-	if not open then
-		for _, d in ipairs(infos) do
-			d.door:PivotTo(d.closed)
+-- the open panels lie under the sand ring, where the falling tiles would bare them: hide them while open
+local function showDoors(infos: { DoorInfo }, shown: boolean)
+	for _, d in ipairs(infos) do
+		if shown then
+			for _, h in ipairs(d.hidden) do
+				if h.inst.Parent then
+					(h.inst :: any).Transparency = h.transparency
+					if h.inst:IsA("BasePart") then
+						h.inst.CanCollide = h.collide
+					end
+				end
+			end
+			d.hidden = {}
+		elseif #d.hidden == 0 then
+			for _, inst in ipairs(d.door:GetDescendants()) do
+				if inst:IsA("BasePart") then
+					table.insert(d.hidden, { inst = inst, transparency = inst.Transparency, collide = inst.CanCollide })
+					inst.Transparency = 1
+					inst.CanCollide = false
+				elseif inst:IsA("Decal") or inst:IsA("Texture") then
+					table.insert(d.hidden, { inst = inst, transparency = inst.Transparency, collide = false })
+					inst.Transparency = 1
+				end
+			end
 		end
 	end
 end
 
--- big harmless explosion (visual only) for the pit opening
-local function explode(at: Vector3, parent: Instance)
-	local e = Instance.new("Explosion")
-	e.Position = at
-	e.BlastRadius = 30
-	e.BlastPressure = 0
-	e.DestroyJointRadiusPercent = 0
-	e.ExplosionType = Enum.ExplosionType.NoCraters
-	e.Parent = parent
-	local p = part(parent, "BlastFX", Vector3.new(30, 1, 30), CFrame.new(at), Color3.new(), Enum.Material.SmoothPlastic)
-	p.Transparency = 1
-	local fire = Instance.new("ParticleEmitter")
-	fire.Texture = "rbxasset://textures/particles/fire_main.dds"
-	fire.Color = ColorSequence.new(Color3.fromRGB(255, 200, 80), Color3.fromRGB(255, 70, 10))
-	fire.LightEmission = 1
-	fire.Size = NumberSequence.new(10, 2)
-	fire.Lifetime = NumberRange.new(0.6, 1.2)
-	fire.Speed = NumberRange.new(30, 60)
-	fire.SpreadAngle = Vector2.new(80, 80)
-	fire.Rate = 0
-	fire.Parent = p
-	local light = Instance.new("PointLight")
-	light.Range = 120
-	light.Brightness = 6
-	light.Color = Color3.fromRGB(255, 150, 60)
-	light.Parent = p
-	fire:Emit(80)
-	task.delay(0.4, function()
-		light.Enabled = false
-	end)
-	task.delay(4, function()
-		p:Destroy()
-	end)
+local function moveTrapDoors(infos: { DoorInfo }, open: boolean, seconds: number)
+	if not open then
+		showDoors(infos, true)
+	end
+	local t0 = os.clock()
+	while true do
+		local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
+		local e = t * t * (3 - 2 * t)
+		placeTrapDoors(infos, if open then e else 1 - e)
+		if t >= 1 then
+			break
+		end
+		RunService.Heartbeat:Wait()
+	end
+	if open then
+		showDoors(infos, false)
+	else
+		for _, d in ipairs(infos) do
+			d.door:PivotTo(d.closed)
+		end
+	end
 end
 
 -- ===== tiled arena floor, so the 1st ring can fall (copied from ChariotDodge, without the moat band) =====
@@ -309,7 +293,7 @@ local function tileRing(
 	return tiles
 end
 
-type Floor = { restore: () -> (), collapseInner: () -> (), innerCracks: { Part } }
+type Floor = { restore: () -> (), collapseInner: () -> (), close: (seconds: number) -> () }
 
 local function buildTiledFloor(parent: Instance): Floor
 	local sand, collision, patterns, props = sandRefs()
@@ -320,7 +304,6 @@ local function buildTiledFloor(parent: Instance): Floor
 		p.CanCollide = false
 	end
 	local sandColor = Color3.fromRGB(214, 186, 132)
-	local crackColor = Color3.fromRGB(255, 80, 20)
 	local f = Instance.new("Folder")
 	f.Name = "TiledFloor"
 	f.Parent = parent
@@ -354,26 +337,6 @@ local function buildTiledFloor(parent: Instance): Floor
 		)
 		for _, t in ipairs(lines) do
 			t.CastShadow = false
-		end
-	end
-	local innerCracks = {}
-	for _, r in ipairs({ INNER_OUTER - 0.6, (INNER_INNER + INNER_OUTER) / 2 }) do
-		local ring = tileRing(
-			f,
-			"InnerCrack",
-			r - 0.4,
-			r + 0.4,
-			SAND_TOP,
-			SAND_TOP + 0.08,
-			nil,
-			crackColor,
-			Enum.Material.Neon,
-			false
-		)
-		for _, t in ipairs(ring) do
-			t.Transparency = 1
-			t.CastShadow = false
-			table.insert(innerCracks, t)
 		end
 	end
 	-- lava ring under the 1st ring; it joins the pit's lava once the old pit wall is hidden
@@ -474,15 +437,21 @@ local function buildTiledFloor(parent: Instance): Floor
 	end
 
 	-- the ring falls in a wave around the circle: drop, tilt, sink into the lava far below
+	local homes: { [Part]: CFrame } = {}
+	local closing = false
 	local function dropTiles(tiles: { Part })
+		local n = #tiles
+		local first = math.random(1, n)
+		local dirSign = if math.random() < 0.5 then 1 else -1
 		for i, tile in ipairs(tiles) do
-			task.delay((i % 16) * 0.06 + math.random() * 0.15, function()
-				if not tile.Parent then
+			task.delay(((i - first) * dirSign % n) * 0.045 + math.random() * 0.12, function()
+				if not tile.Parent or closing then
 					return
 				end
 				tile.CanCollide = false
 				tile.CanQuery = false
 				local start = tile.CFrame
+				homes[tile] = start
 				local tilt = CFrame.Angles(math.rad(math.random(-25, 25)), 0, math.rad(math.random(-25, 25)))
 				local steps = 45
 				for k = 1, steps do
@@ -490,6 +459,9 @@ local function buildTiledFloor(parent: Instance): Floor
 					tile.CFrame = (start - Vector3.new(0, 42 * e * e, 0)) * tilt:Lerp(CFrame.identity, 1 - e)
 					tile.Transparency = math.max(0, (e - 0.75) * 4)
 					task.wait(1 / 30)
+					if closing then
+						return
+					end
 				end
 				tile.Transparency = 1
 			end)
@@ -506,6 +478,47 @@ local function buildTiledFloor(parent: Instance): Floor
 		dropTiles(innerBand)
 	end
 
+	-- the fallen ring comes back while the pit doors close: each tile slides out from the pit side, a little
+	-- below the surface, and rises into place at the end
+	local function close(seconds: number)
+		closing = true
+		local sunk = SAND_TOP - SAND_BOTTOM + 0.05
+		local width = INNER_OUTER - INNER_INNER
+		local moving: { BasePart } = {}
+		local from: { CFrame } = {}
+		local to: { CFrame } = {}
+		for _, tile in ipairs(innerBand) do
+			local home = homes[tile]
+			if home and tile.Parent then
+				local flat = Vector3.new(home.Position.X, 0, home.Position.Z)
+				local inward = if flat.Magnitude > 1 then -flat.Unit else Vector3.zero
+				tile.Transparency = 0
+				table.insert(moving, tile)
+				table.insert(from, home + inward * width - Vector3.new(0, sunk, 0))
+				table.insert(to, home)
+			end
+		end
+		local t0 = os.clock()
+		local now = table.create(#moving)
+		while #moving > 0 do
+			local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
+			local slide = math.clamp(t / 0.8, 0, 1)
+			slide = slide * slide * (3 - 2 * slide)
+			local rise = math.clamp((t - 0.8) / 0.2, 0, 1)
+			rise = rise * rise * (3 - 2 * rise)
+			for i, a in ipairs(from) do
+				local b = to[i]
+				local flat = a.Position:Lerp(Vector3.new(b.Position.X, a.Position.Y, b.Position.Z), slide)
+				now[i] = b.Rotation + Vector3.new(flat.X, a.Position.Y + (b.Position.Y - a.Position.Y) * rise, flat.Z)
+			end
+			workspace:BulkMoveTo(moving, now, Enum.BulkMoveMode.FireCFrameChanged)
+			if t >= 1 then
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+	end
+
 	local function restore()
 		for _, s0 in ipairs(saved) do
 			if s0.inst.Parent then
@@ -516,11 +529,28 @@ local function buildTiledFloor(parent: Instance): Floor
 		f:Destroy()
 	end
 
-	return { restore = restore, collapseInner = collapseInner, innerCracks = innerCracks }
+	return { restore = restore, collapseInner = collapseInner, close = close }
 end
 
 -- ===== the columns that rise from the lava =====
-type Column = { part: Part, top: number }
+type Column = {
+	parts: { BasePart },
+	rel: { CFrame }, -- each part's place relative to the middle of the column's top
+	x: number,
+	z: number,
+	top: number, -- height of the top when fully risen
+	y: number, -- height of the top right now
+	state: string, -- "up", "sinking" or "gone"
+	dais: boolean, -- the round altar in the middle: bigger, and it never sinks
+}
+
+local function columnPart(col: Column, p: Part, rel: CFrame, collide: boolean)
+	p.CanCollide = collide
+	p.CanQuery = collide
+	p.CFrame = CFrame.new(col.x, col.y, col.z) * rel
+	table.insert(col.parts, p)
+	table.insert(col.rel, rel)
+end
 
 local function buildColumns(parent: Instance): { Column }
 	local f = Instance.new("Folder")
@@ -600,50 +630,143 @@ local function buildColumns(parent: Instance): { Column }
 		end
 	end
 
-	local columns = {}
+	local columns: { Column } = {}
+	local upright = CFrame.Angles(0, 0, math.pi / 2) -- cylinders lie along X: stand them up
+	local marble = Enum.Material.Marble
+	local cyl = Enum.PartType.Cylinder
 	for _, i in ipairs(kept) do
 		local x, z = spots[i].X, spots[i].Y
 		local top = tops[i]
 		local height = top - COLUMN_BOTTOM
-		local size = Vector3.new(COLUMN_SIZE, height, COLUMN_SIZE)
-		local p = part(f, "Column", size, CFrame.new(x, HIDDEN_TOP - height / 2, z), STONE, Enum.Material.Marble)
-		p.CanCollide = true
-		p.CanQuery = true
-		-- a lighter cap so the tops are easy to see
-		local capSize = Vector3.new(COLUMN_SIZE + 0.6, 0.6, COLUMN_SIZE + 0.6)
-		local cap = part(p, "Cap", capSize, CFrame.new(x, HIDDEN_TOP - 0.3, z), STONE_TOP, Enum.Material.Marble)
-		cap.CanCollide = true
-		cap.CanQuery = true
-		table.insert(columns, { part = p, top = top })
+		local col: Column = {
+			parts = {},
+			rel = {},
+			x = x,
+			z = z,
+			top = top,
+			y = HIDDEN_TOP,
+			state = "up",
+			dais = i == start,
+		}
+		if col.dais then
+			-- the altar of the flame: a wide round platform on a drum, with the brazier the torches are lit from
+			local drum = part(f, "AltarDrum", Vector3.new(height - 2, 17, 17), CFrame.new(), STONE, marble, cyl)
+			columnPart(col, drum, CFrame.new(0, -2 - (height - 2) / 2, 0) * upright, true)
+			local step = part(f, "AltarStep", Vector3.new(1, 19.5, 19.5), CFrame.new(), STONE_DARK, marble, cyl)
+			columnPart(col, step, CFrame.new(0, -1.5, 0) * upright, true)
+			local deck =
+				part(f, "AltarDeck", Vector3.new(1, DAIS_SIZE, DAIS_SIZE), CFrame.new(), STONE_TOP, marble, cyl)
+			columnPart(col, deck, CFrame.new(0, -0.5, 0) * upright, true)
+			local stem =
+				part(f, "BrazierStem", Vector3.new(2.6, 1.6, 1.6), CFrame.new(), BRONZE, Enum.Material.Metal, cyl)
+			columnPart(col, stem, CFrame.new(0, 1.3, 0) * upright, true)
+			local bowl = part(f, "BrazierBowl", Vector3.new(1.1, 5, 5), CFrame.new(), BRONZE, Enum.Material.Metal, cyl)
+			columnPart(col, bowl, CFrame.new(0, 3.15, 0) * upright, true)
+			local coals =
+				part(f, "BrazierCoals", Vector3.new(0.3, 4.2, 4.2), CFrame.new(), FLAME, Enum.Material.Neon, cyl)
+			columnPart(col, coals, CFrame.new(0, 3.8, 0) * upright, false)
+			local fire = Instance.new("Fire")
+			fire.Size = 9
+			fire.Heat = 12
+			fire.Parent = coals
+			local light = Instance.new("PointLight")
+			light.Color = FLAME
+			light.Range = 40
+			light.Brightness = 1.5
+			light.Parent = coals
+		else
+			-- a square Roman pier: shaft, a neck moulding and a capital slab on top. No two faces share a
+			-- plane (the old cap's top lay in the same plane as the column's and flickered).
+			local shade = 0.9 + math.random() * 0.1
+			local capColor = Color3.new(STONE_TOP.R * shade, STONE_TOP.G * shade, STONE_TOP.B * shade)
+			local shaftH = height - 1.6
+			local shaft = part(f, "Column", Vector3.new(8.4, shaftH, 8.4), CFrame.new(), STONE, marble)
+			columnPart(col, shaft, CFrame.new(0, -1.6 - shaftH / 2, 0), true)
+			local neck = part(f, "Neck", Vector3.new(9.2, 0.6, 9.2), CFrame.new(), STONE_DARK, marble)
+			columnPart(col, neck, CFrame.new(0, -1.3, 0), true)
+			local cap = part(f, "Capital", Vector3.new(COLUMN_SIZE, 1, COLUMN_SIZE), CFrame.new(), capColor, marble)
+			columnPart(col, cap, CFrame.new(0, -0.5, 0), true)
+			-- shallow flutes down each face of the shaft
+			for side = 0, 3 do
+				local turn = CFrame.Angles(0, side * math.pi / 2, 0)
+				for k = -1, 1 do
+					local flute = part(f, "Flute", Vector3.new(1.1, shaftH, 0.2), CFrame.new(), STONE_DARK, marble)
+					flute.CastShadow = false
+					columnPart(col, flute, turn * CFrame.new(k * 2.4, -1.6 - shaftH / 2, -4.22), false)
+				end
+			end
+		end
+		table.insert(columns, col)
 	end
 	return columns
 end
 
--- puts every column (and its cap) at `amount` of the way from hidden in the lava (0) to its full height (1)
-local function placeColumns(columns: { Column }, amount: number)
-	local parts, cfs = {}, {}
-	for _, col in ipairs(columns) do
-		local topY = HIDDEN_TOP + (col.top - HIDDEN_TOP) * amount
-		local x, z = col.part.Position.X, col.part.Position.Z
-		table.insert(parts, col.part)
-		table.insert(cfs, CFrame.new(x, topY - col.part.Size.Y / 2, z))
-		local cap = col.part:FindFirstChild("Cap")
-		if cap and cap:IsA("BasePart") then
-			table.insert(parts, cap)
-			table.insert(cfs, CFrame.new(x, topY - 0.3, z))
-		end
+local function placeColumn(col: Column, y: number)
+	col.y = y
+	local base = CFrame.new(col.x, y, col.z)
+	local cfs = table.create(#col.parts)
+	for i, rel in ipairs(col.rel) do
+		cfs[i] = base * rel
 	end
-	workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	workspace:BulkMoveTo(col.parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
 end
 
+-- every standing column goes up out of the lava (or back down into it), eased
 local function moveColumns(columns: { Column }, up: boolean, seconds: number)
-	local steps = math.max(1, math.floor(seconds * 30))
-	for i = 1, steps do
-		local t = i / steps
-		local e = t * t * (3 - 2 * t)
-		placeColumns(columns, if up then e else 1 - e)
-		task.wait(1 / 30)
+	local from: { number } = {}
+	for i, col in ipairs(columns) do
+		from[i] = col.y
 	end
+	local t0 = os.clock()
+	while true do
+		local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
+		local e = t * t * (3 - 2 * t)
+		for i, col in ipairs(columns) do
+			if col.state == "up" then
+				local goal = if up then col.top else HIDDEN_TOP
+				placeColumn(col, from[i] + (goal - from[i]) * e)
+			end
+		end
+		if t >= 1 then
+			return
+		end
+		RunService.Heartbeat:Wait()
+	end
+end
+
+-- a column gives way: unless `fast`, it shudders and settles a little first (time to jump off), then it
+-- drops into the lava for good
+local function sinkColumn(col: Column, fast: boolean)
+	if col.state ~= "up" or col.dais then
+		return
+	end
+	col.state = "sinking"
+	task.spawn(function()
+		local startY = col.y
+		if not fast then
+			local t0 = os.clock()
+			while os.clock() - t0 < SINK_SETTLE do
+				local k = (os.clock() - t0) / SINK_SETTLE
+				placeColumn(col, startY - 2.5 * k * k + (math.random() - 0.5) * 0.12)
+				RunService.Heartbeat:Wait()
+			end
+			startY -= 2.5
+		end
+		local t0 = os.clock()
+		while true do
+			local k = math.clamp((os.clock() - t0) / SINK_DROP, 0, 1)
+			placeColumn(col, startY + (HIDDEN_TOP - 4 - startY) * k * k)
+			if k >= 1 then
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+		col.state = "gone"
+		for _, p in ipairs(col.parts) do
+			p.CanCollide = false
+			p.Transparency = 1
+		end
+	end)
 end
 
 -- ===== the torch =====
@@ -996,7 +1119,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 	end
 
 	local function newTorch(now: number)
-		local torch = makeTorch(folder, Vector3.new(0, floorY + 25, 0))
+		local torch = makeTorch(folder, Vector3.new(0, 14, 0)) -- lit from the brazier on the altar
 		table.insert(torches, torch)
 		local target = nearestFree(torch.head.Position, nil)
 		if target then
@@ -1127,29 +1250,18 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 			task.wait(1)
 		end
 
-		-- 1. BOOM: the pit doors drop open like trapdoors
-		explode(Vector3.new(0, floorY + 2, 0), folder)
+		-- 1. the pit doors drop and slide apart
 		setPitOpen(true)
 		doors = doorInfos()
-		task.spawn(moveTrapDoors, doors, true, 2.5)
-		ctx.SetStatus("BOOM! The pit is open! Stay back from the edge!")
-		task.wait(1.5)
-
-		-- 2. the 1st sand ring cracks, then crumbles into the lava
+		ctx.SetStatus("The floor is opening!")
+		moveTrapDoors(doors, true, 4)
+		-- 2. the 1st sand ring crumbles into the lava in a wave
 		local floor = tiled :: Floor
-		for _, crack in ipairs(floor.innerCracks) do
-			crack.Transparency = 0
-		end
-		ctx.SetStatus("The ground is cracking!")
-		task.wait(CRACK_TIME)
-		for _, crack in ipairs(floor.innerCracks) do
-			crack.Transparency = 1
-		end
 		floor.collapseInner()
-		task.wait(1)
-
+		ctx.SetStatus("The ground is falling away!")
+		task.wait(2.5)
 		-- 3. stone columns rise out of the lava
-		ctx.SetStatus("Platforms are rising from the lava!")
+		ctx.SetStatus("The altar of the flame rises from the lava!")
 		columns = buildColumns(folder)
 		moveColumns(columns, true, RISE_TIME)
 
@@ -1161,8 +1273,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 				free = table.clone(columns)
 			end
 			local col = table.remove(free, math.random(1, #free)) :: Column
-			local pos = col.part.Position
-			ctx.Teleport(player, CFrame.new(pos.X, col.top + 3.5, pos.Z))
+			ctx.Teleport(player, CFrame.new(col.x, col.top + 3.5, col.z))
 		end
 		for i = 3, 1, -1 do
 			ctx.SetStatus("Pass the torch! Don't fall in the lava!  " .. i)
@@ -1389,6 +1500,11 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 						knock(holder, dir * HOLDER_KNOCK + Vector3.new(0, HOLDER_LIFT, 0))
 					end
 					pushNear(at, holder)
+					for _, col in ipairs(columns) do
+						if math.abs(col.x - at.X) <= BLAST_BREAK and math.abs(col.z - at.Z) <= BLAST_BREAK then
+							sinkColumn(col, true)
+						end
+					end
 					ctx.SetStatus("BOOM! " .. holder.DisplayName .. " got blasted!")
 					if activeTorches() > wantedTorches() then
 						removeTorch(torch) -- fewer players now: fewer torches
@@ -1429,6 +1545,8 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 
 		-- runs until one player is left (or nobody, in a solo game), or time runs out
 		local nextStatus = 0
+		local nextSink = SINK_START
+		local sinkEvery = math.max(0.8, (ROUND_LIMIT - SINK_START - 20) / math.max(1, #columns))
 		while true do
 			task.wait(0.1)
 			local alive = alivePlayers()
@@ -1442,6 +1560,23 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 			end
 			if activeTorches() == 0 then
 				newTorch(os.clock())
+			end
+			-- the arena shrinks from the outside in: one of the outermost columns gives way at a time
+			local elapsed = os.clock() - startTime
+			if elapsed >= nextSink then
+				nextSink += sinkEvery
+				local standing: { Column } = {}
+				for _, col in ipairs(columns) do
+					if col.state == "up" and not col.dais then
+						table.insert(standing, col)
+					end
+				end
+				table.sort(standing, function(a, b)
+					return a.x * a.x + a.z * a.z > b.x * b.x + b.z * b.z
+				end)
+				if #standing > 0 then
+					sinkColumn(standing[math.random(1, math.min(4, #standing))], false)
+				end
 			end
 			if os.clock() >= nextStatus then
 				nextStatus = os.clock() + 1
@@ -1502,12 +1637,15 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 				moveColumns(columns, false, 2)
 			end
 			if tiled then
+				task.spawn(tiled.close, 3.5)
+			end
+			if #doors > 0 then
+				moveTrapDoors(doors, false, 3.5)
+			end
+			if tiled then
 				tiled.restore()
 			end
 			folder:Destroy()
-			if #doors > 0 then
-				moveTrapDoors(doors, false, 3)
-			end
 		end)
 		if not reset then
 			warn("Hot Potato Torch cleanup error: " .. tostring(resetErr))
@@ -1517,6 +1655,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 			pcall(function()
 				folder:Destroy()
 			end)
+			showDoors(doors, true)
 			for _, d in ipairs(doors) do
 				d.door:PivotTo(d.closed)
 			end
