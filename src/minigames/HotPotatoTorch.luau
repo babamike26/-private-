@@ -10,7 +10,8 @@
 -- whoever holds it glows, pulsing faster as it runs down.
 -- When it goes off, a shockwave 24 studs wide throws the holder hard and everyone else inside it less so;
 -- all of them go limp for 3 seconds and see it in first person. Land in the lava, or
--- back on the sand, and you're out; land on a column and you're still in. The torch then drifts to the next
+-- back on the sand, and you're out; land on a column and you're still in. An invisible wall round the
+-- pit keeps everyone over the lava: nobody can jump out to the sand. The torch then drifts to the next
 -- player. With a big crowd there are several torches. Last one standing wins.
 -- The arena shrinks: after 15 seconds the outermost columns give way one at a time (a column shudders and
 -- settles for a moment before it drops), and a blast drops the column under it. The altar never sinks.
@@ -85,6 +86,7 @@ local COLUMN_TOP_MIN, COLUMN_TOP_MAX = 2, 8 -- column top heights
 local COLUMN_STEP = 3 -- most a column on the path is higher or lower than the one it joins
 local COLUMN_BOTTOM = -50 -- bottom of the pit
 local HIDDEN_TOP = -43 -- column tops start under the lava
+local BARRIER_R = 133 -- the invisible wall round the pit stands just inside the edge of the sand (134)
 local DAIS_SIZE = 22 -- the round altar in the middle is this wide
 local SINK_START = 15 -- seconds of torch play before the outer columns start to give way
 local SINK_SETTLE = 2.2 -- a column shudders and settles this long before it drops
@@ -1524,6 +1526,23 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 		-- 3. stone columns rise out of the lava
 		ctx.SetStatus("The altar of the flame rises from the lava!")
 		columns = buildColumns(folder)
+		-- an invisible wall all the way round the pit: nobody jumps (or is blown) from the columns to the sand
+		local wallSegments = 48
+		for i = 1, wallSegments do
+			local a = (i - 0.5) / wallSegments * 2 * math.pi
+			local at = Vector3.new(math.cos(a) * BARRIER_R, 12, math.sin(a) * BARRIER_R)
+			local wall = part(
+				folder,
+				"PitBarrier",
+				Vector3.new(2 * math.pi * BARRIER_R / wallSegments + 1, 120, 1),
+				CFrame.lookAt(at, Vector3.new(0, 12, 0)),
+				Color3.new(1, 1, 1),
+				Enum.Material.SmoothPlastic
+			)
+			wall.Transparency = 1
+			wall.CanCollide = true
+			wall.CastShadow = false
+		end
 		moveColumns(columns, true, RISE_TIME)
 
 		-- everyone onto the columns, one each (spread out)
