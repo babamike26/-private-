@@ -201,6 +201,42 @@ local function onGround(b: BasePart): boolean
 	return workspace:Raycast(b.Position, Vector3.new(0, -(b.Size.Y / 2 + 0.8), 0), params) ~= nil
 end
 
+-- Ball Sumo: a dash. Left click (or X on a controller) throws the ball forward the way the move controls
+-- point (or the way the camera looks), then it has to recharge.
+local DASH_SPEED = 44
+local DASH_COOLDOWN = 3
+local lastDash = 0
+
+UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+	if processed then
+		return
+	end
+	if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.KeyCode ~= Enum.KeyCode.ButtonX then
+		return
+	end
+	local b = ball
+	if not b or b.Anchored or b:GetAttribute("Sumo") ~= true then
+		return
+	end
+	local now = os.clock()
+	if now - lastDash < DASH_COOLDOWN then
+		return
+	end
+	local humanoid = getHumanoid()
+	local dir = if humanoid then humanoid.MoveDirection else Vector3.zero
+	if dir.Magnitude < 0.1 then
+		local camera = workspace.CurrentCamera
+		local look = if camera then camera.CFrame.LookVector else Vector3.zAxis
+		dir = Vector3.new(look.X, 0, look.Z)
+	end
+	if dir.Magnitude < 0.1 then
+		return
+	end
+	lastDash = now
+	b:ApplyImpulse(dir.Unit * b.AssemblyMass * DASH_SPEED)
+	b:SetAttribute("DashedAt", workspace:GetServerTimeNow()) -- the server shows the burst to everyone
+end)
+
 UserInputService.JumpRequest:Connect(function()
 	local b = ball
 	if not b or b.Anchored then
@@ -262,8 +298,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 
 	-- speed cap
 	local v = b.AssemblyLinearVelocity
-	if not b.Anchored and v.Magnitude > MAX_SPEED then
-		b.AssemblyLinearVelocity = v.Unit * (MAX_SPEED + (v.Magnitude - MAX_SPEED) * 0.85)
+	local cap = if os.clock() - lastDash < 0.6 then MAX_SPEED + 30 else MAX_SPEED
+	if not b.Anchored and v.Magnitude > cap then
+		b.AssemblyLinearVelocity = v.Unit * (cap + (v.Magnitude - cap) * 0.85)
 	end
 
 	-- the rider faces the way the ball rolls
@@ -278,6 +315,13 @@ RunService.RenderStepped:Connect(function(dt: number)
 		setHint("You finished " .. ordinal(place) .. "!")
 	elseif b.Anchored then
 		setHint("Get ready to roll!")
+	elseif b:GetAttribute("Sumo") == true then
+		local wait = DASH_COOLDOWN - (os.clock() - lastDash)
+		setHint(
+			if wait > 0
+				then string.format("Roll: move keys   Hop: Space   Dash: %.0f", math.ceil(wait))
+				else "Roll: move keys   Hop: Space   Dash: Left click"
+		)
 	else
 		setHint("Roll: move keys / joystick   Hop: Space")
 	end

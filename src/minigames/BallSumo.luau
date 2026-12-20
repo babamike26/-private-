@@ -8,6 +8,10 @@
 -- faster, the slower ball is knocked back the way it was hit (along the faster ball's path) and lifted off
 -- the floor, and the faster one only loses a little speed; when they were evenly matched both bounce
 -- straight back. Every hit throws sparks; only hard hits make a sound, and not more than one at a time.
+-- Left click is a dash: a burst of speed the way you are steering, then it recharges for 3 seconds.
+-- The floor tips toward whichever side has more balls on it, so a crowd slides toward the edge. Now and
+-- then a geyser of lava bursts up through the floor (the spot steams and glows first) and throws any ball
+-- on it into the air.
 -- The platform is built in rings of stone blocks. Every SHRINK_EVERY seconds the outermost ring breaks up:
 -- its blocks drop into the lava one after another round the ring. Nothing warns of it but the blocks
 -- starting to go. Fall into the lava and you're out. Last ball on the platform wins; at the time limit
@@ -54,6 +58,15 @@ local KNOCK_MAX = 70
 local KNOCK_KEEP = 0.18 -- the share of the knock the faster ball feels, backwards
 local EVEN_RATIO = 1.3 -- one ball counts as the faster when it was closing this many times quicker than the other
 local KNOCK_LIFT = 0.2 -- upward speed for the loser, as a share of the knock
+local TILT_MAX = 11 -- degrees the floor tips when every ball is on one edge
+local TILT_RATE = 0.7 -- how quickly it follows the crowd (higher = snappier)
+local GEYSER_FIRST, GEYSER_EVERY = 10, 6 -- seconds: the first lava geyser, then roughly this often
+local GEYSER_WARM = 1.1 -- seconds the spot steams and glows before the jet
+local GEYSER_R = 6 -- a ball this close to the middle of the jet is thrown
+local GEYSER_LIFT = 58 -- upward speed it gives
+local GEYSER_PUSH = 24 -- and outward
+local GEYSER_HEIGHT = 34
+local BOT_DASH = 40 -- a Studio test player's dash
 local BIG_HIT = 38 -- closing speed for the big ring and flash
 local GRIND_EVERY = 0.12 -- seconds between bursts of sparks from two balls grinding together
 local SOUND_HIT = 22 -- only hits at least this hard make a sound
@@ -488,13 +501,15 @@ type Platform = {
 	rel: { CFrame }, -- each part's place relative to the middle of the platform top
 	rings: { { BasePart } }, -- rings[1] is the outermost
 	y: number,
+	tilt: CFrame, -- the floor tips; the column and its capital stay upright
+	fixed: number, -- the first `fixed` parts do not tip
 }
 
 local function buildPlatform(parent: Instance): Platform
 	local m = Instance.new("Model")
 	m.Name = "Platform"
 	m.Parent = parent
-	local platform: Platform = { parts = {}, rel = {}, rings = {}, y = 0 }
+	local platform: Platform = { parts = {}, rel = {}, rings = {}, y = 0, tilt = CFrame.identity, fixed = 2 }
 	local function add(p: BasePart, rel: CFrame): BasePart
 		table.insert(platform.parts, p)
 		table.insert(platform.rel, rel)
@@ -559,13 +574,14 @@ end
 
 local function placePlatform(platform: Platform, y: number)
 	platform.y = y
-	local base = CFrame.new(0, y, 0)
+	local upright = CFrame.new(0, y, 0)
+	local base = upright * platform.tilt
 	local parts: { BasePart } = {}
 	local cfs: { CFrame } = {}
 	for i, p in ipairs(platform.parts) do
 		if p.Parent and p.Anchored and not p:GetAttribute("Falling") then
 			table.insert(parts, p)
-			table.insert(cfs, base * platform.rel[i])
+			table.insert(cfs, (if i <= platform.fixed then upright else base) * platform.rel[i])
 		end
 	end
 	workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
@@ -637,6 +653,7 @@ function BallSumo.Run(ctx: any): { Player }
 			local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
 			local e = t * t * (3 - 2 * t)
 			local amount = if up then e else 1 - e
+			platform.tilt = CFrame.identity
 			placePlatform(platform, top - SUNK * (1 - amount))
 			setPitLava(amount)
 			if t >= 1 then
@@ -733,6 +750,140 @@ function BallSumo.Run(ctx: any): { Player }
 			r.ball:ApplyImpulse(velocity * r.ball.AssemblyMass)
 		end
 	end
+	-- something other than a ball throws a ball (a geyser): a player's own computer is asked to apply it
+	local knockIds: { [Player]: number } = {}
+	local function throw(r: Racer, velocity: Vector3)
+		if r.gone or not r.ball.Parent then
+			return
+		end
+		if TestBots.isBot(r.player) then
+			r.ball:ApplyImpulse(velocity * r.ball.AssemblyMass)
+		else
+			knockIds[r.player] = (knockIds[r.player] or 0) + 1
+			r.ball:SetAttribute("Knock", velocity)
+			r.ball:SetAttribute("KnockId", knockIds[r.player])
+		end
+	end
+
+	-- ===== the floor tips toward the crowd =====
+	-- The more balls on one side, the more the floor tips that way, so a crowd slides toward the edge.
+	local tiltX, tiltZ = 0, 0 -- radians about the X and Z axes
+	local function stepTilt(dt: number, radius: number)
+		local sum = Vector3.zero
+		local count = 0
+		for _, r in pairs(racers) do
+			if not r.gone and r.ball.Parent and r.ball.Position.Y > platform.y - 3 then
+				sum += Vector3.new(r.ball.Position.X, 0, r.ball.Position.Z)
+				count += 1
+			end
+		end
+		local lean = if count > 0 then sum / count / math.max(radius, 1) else Vector3.zero -- 0 = balanced, 1 = all on the edge
+		if lean.Magnitude > 1 then
+			lean = lean.Unit
+		end
+		local angle = math.rad(TILT_MAX)
+		-- the side the balls are on goes down: +X down is a turn about -Z, +Z down is a turn about +X
+		local wantX, wantZ = lean.Z * angle, -lean.X * angle
+		local k = math.min(1, dt * TILT_RATE)
+		tiltX += (wantX - tiltX) * k
+		tiltZ += (wantZ - tiltZ) * k
+		platform.tilt = CFrame.Angles(tiltX, 0, tiltZ)
+		placePlatform(platform, platform.y)
+	end
+
+	-- ===== lava geysers =====
+	-- A jet of lava bursts up through the floor and throws any ball on it into the air and outward. The spot
+	-- steams and glows for a moment first.
+	local function geyser(radius: number)
+		local spot: Vector3
+		local targets: { Racer } = {}
+		for _, r in pairs(racers) do
+			if not r.gone and r.ball.Parent then
+				table.insert(targets, r)
+			end
+		end
+		if #targets > 0 and math.random() < 0.6 then
+			local p = targets[math.random(1, #targets)].ball.Position
+			spot = Vector3.new(p.X + math.random(-4, 4), 0, p.Z + math.random(-4, 4))
+		else
+			local a = math.random() * 2 * math.pi
+			local d = math.sqrt(math.random()) * radius
+			spot = Vector3.new(math.cos(a) * d, 0, math.sin(a) * d)
+		end
+		if spot.Magnitude > radius - 2 then
+			spot = spot.Unit * (radius - 2)
+		end
+		local function surface(): Vector3
+			return (CFrame.new(0, platform.y, 0) * platform.tilt * CFrame.new(spot)).Position
+		end
+		local vent = cylinder(
+			folder,
+			"GeyserVent",
+			GEYSER_R * 0.7,
+			0.12,
+			surface() + Vector3.new(0, 0.1, 0),
+			LAVA,
+			Enum.Material.Neon
+		)
+		vent.CanCollide = false
+		vent.CanQuery = false
+		vent.CastShadow = false
+		vent.Transparency = 0.6
+		local steam = Instance.new("Smoke")
+		steam.Color = Color3.fromRGB(230, 220, 210)
+		steam.Opacity = 0.3
+		steam.Size = 3
+		steam.RiseVelocity = 10
+		steam.Parent = vent
+		local t0 = os.clock()
+		while os.clock() - t0 < GEYSER_WARM do
+			local k = (os.clock() - t0) / GEYSER_WARM
+			vent.CFrame = CFrame.new(surface() + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			vent.Transparency = 0.6 - 0.5 * k
+			RunService.Heartbeat:Wait()
+		end
+		-- the jet
+		local at = surface()
+		local jet =
+			cylinder(folder, "GeyserJet", GEYSER_R * 0.55, 1, at, Color3.fromRGB(255, 150, 40), Enum.Material.Neon)
+		jet.CanCollide = false
+		jet.CanQuery = false
+		jet.CastShadow = false
+		local fire = Instance.new("Fire")
+		fire.Size = 14
+		fire.Heat = 25
+		fire.Parent = vent
+		local light = Instance.new("PointLight")
+		light.Color = LAVA
+		light.Range = 40
+		light.Brightness = 4
+		light.Parent = vent
+		for _, r in ipairs(targets) do
+			if not r.gone and r.ball.Parent then
+				local d = r.ball.Position - at
+				local flat = Vector3.new(d.X, 0, d.Z)
+				if flat.Magnitude <= GEYSER_R + BALL_SIZE / 2 and math.abs(d.Y) < 8 then
+					local away = if flat.Magnitude > 0.5
+						then flat.Unit
+						elseif spot.Magnitude > 1 then spot.Unit
+						else Vector3.xAxis
+					throw(r, away * GEYSER_PUSH + Vector3.new(0, GEYSER_LIFT, 0))
+				end
+			end
+		end
+		t0 = os.clock()
+		while os.clock() - t0 < 0.9 do
+			local k = (os.clock() - t0) / 0.9
+			local h = GEYSER_HEIGHT * math.min(1, k * 4) * (1 - math.max(0, k - 0.6) / 0.4)
+			h = math.max(0.5, h)
+			jet.Size = Vector3.new(h, GEYSER_R * 1.1 * (1 - 0.4 * k), GEYSER_R * 1.1 * (1 - 0.4 * k))
+			jet.CFrame = CFrame.new(at + Vector3.new(0, h / 2, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			jet.Transparency = 0.1 + 0.6 * math.max(0, k - 0.5) * 2
+			RunService.Heartbeat:Wait()
+		end
+		jet:Destroy()
+		vent:Destroy()
+	end
 
 	-- two balls grinding against each other (touching, but not a hit): a few sparks, no sound
 	local lastGrind: { [string]: number } = {}
@@ -823,7 +974,8 @@ function BallSumo.Run(ctx: any): { Player }
 		end
 	end
 
-	-- Studio test players roll at the nearest ball, and back toward the middle when they get near the edge
+	local botDash: { [any]: number } = {}
+	-- Studio test players roll at the nearest ball (and dash at it now and then), and back toward the middle when they get near the edge
 	local function steerBots(dt: number, radius: number)
 		for _, r in pairs(racers) do
 			if r.gone or not r.ball.Parent or not TestBots.isBot(r.player) then
@@ -845,6 +997,10 @@ function BallSumo.Run(ctx: any): { Player }
 						end
 					end
 				end
+			end
+			if dir and dir.Magnitude > 0.1 and dir.Magnitude < 22 and os.clock() >= (botDash[r.player] or 0) then
+				botDash[r.player] = os.clock() + 3 + math.random() * 3
+				r.ball:ApplyImpulse(dir.Unit * r.ball.AssemblyMass * BOT_DASH)
 			end
 			if dir and dir.Magnitude > 0.1 then
 				local v = r.ball.AssemblyLinearVelocity
@@ -908,11 +1064,13 @@ function BallSumo.Run(ctx: any): { Player }
 			if released then
 				collide()
 				steerBots(dt, radius)
+				stepTilt(dt, radius)
 			end
 		end)
 		local t0 = os.clock()
 		local ring = 1
 		local nextShrink = SHRINK_EVERY
+		local nextGeyser = GEYSER_FIRST
 		local news, newsUntil = "", 0
 		while true do
 			local t = os.clock() - t0
@@ -926,6 +1084,10 @@ function BallSumo.Run(ctx: any): { Player }
 				radius = RADII[ring]
 				nextShrink += SHRINK_EVERY
 				news, newsUntil = "The edge is breaking away!", os.clock() + 3
+			end
+			if t >= nextGeyser then
+				nextGeyser = t + GEYSER_EVERY * (0.6 + math.random() * 0.8)
+				task.spawn(geyser, radius)
 			end
 			-- who has gone into the lava
 			local left = 0
