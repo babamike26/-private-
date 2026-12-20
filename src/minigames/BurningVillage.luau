@@ -352,7 +352,7 @@ local function buildHouse(parent: Instance, base: CFrame, storeys: number, rng: 
 				Vector3.new(HOUSE_W, wallH, 1),
 				base * CFrame.new(0, y0 + wallH / 2, half - 0.5),
 				wall,
-				Enum.Material.PlasterPlanks
+				Enum.Material.Plaster
 			)
 		)
 		for _, x in ipairs({ -1, 1 }) do
