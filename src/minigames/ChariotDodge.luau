@@ -2,12 +2,14 @@
 -- ChariotDodge (ModuleScript in ServerStorage > MiniGames)
 -- The arena floor opens over the lava pit and chariots race laps around it, following the raked
 -- loops in the sand (radius 140, 170 and 200). Stand on the sand between the loops and dodge.
--- The three gates in the arena wall get a stone gatehouse for the round (a porch with a pitch-dark passage
--- and a portcullis); chariots drive out of the dark onto the outer loop and swerve to the inner loops
+-- The portcullises of the three gatehouses in the arena wall sink into the sand and chariots drive out of
+-- the dark onto the outer loop and swerve to the inner loops
 -- (a red path flashes first). Get hit and you're flung, limp; you get up again unless you land in the lava.
 -- Q (or the on-screen button) is a dive roll that can't be hit; a chariot passing right beside you gives a
 -- short speed boost and a coin. Now and then two chariots race and crash, or one loses a wheel: the cart
--- tumbles and the horses run loose. In the last 15 seconds every gate keeps sending chariots.
+-- tumbles and the horses run loose, then find their way back to a gate. In the last 15 seconds every gate
+-- keeps sending chariots. After the round every chariot drives back in through a gate.
+-- The gatehouses themselves are permanent: ServerScriptService.Gatehouses builds them when the server starts.
 -- The sand between the tracks falls away band by band: the band by the wall first (so nobody can hide
 -- against the wall; a causeway stays in front of each gate), then two of the other three in a random order.
 -- A band trembles and darkens before it goes, and falls in a wave from a random place or scattered.
@@ -26,6 +28,7 @@ local RunService = game:GetService("RunService")
 
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
+local Gatehouses = require(game:GetService("ServerScriptService"):WaitForChild("Gatehouses"))
 
 local ChariotDodge = {}
 ChariotDodge.Name = "Chariot Dodge"
@@ -52,7 +55,8 @@ local FINALE_CHARIOTS = 13
 local CRASH_FIRST, CRASH_EVERY = 16, 11 -- seconds: the first crash or lost wheel, then roughly this often
 local WRECK_TIME = 5 -- a wrecked cart knocks players down for this long
 local WRECK_R = 9
-local LOOSE_TIME = 11 -- loose horses run wild this long
+local LOOSE_TIME = 11 -- loose horses run wild this long, then head back to a gate
+local ENDING_TIME = 7 -- at most this long for the chariots to drive back into the gates after the round
 local FALL_DEPTH = 14 -- this far under the sand you are in the lava of a fallen band
 local BURN_TIME = 1.2
 local WARN_TIME = 1.6 -- loop glows this long before a chariot enters
@@ -65,9 +69,6 @@ local MID1_INNER, MID1_OUTER = 146, 164 -- the band between loops 1 and 2
 local OUTER_INNER = 206 -- the band by the wall runs from here to the edge of the sand
 local COLLAPSE_WARN = 3 -- seconds of trembling before a band falls
 local GATE_CAUSEWAY = 0.11 -- radians either side of a gate where the outer band stays (the way in)
-local GATE_FACE_R = 219.8 -- just in front of the dark arch on the arena wall
-local GATE_DEPTH = 11 -- how far the archway reaches into the arena
-local GATE_VEILS = 6 -- see-through black sheets inside the passage: things fade in from the dark
 local ENTRY_R = 236 -- chariots start this far out, inside the wall behind the dark
 local TURN_R = 14 -- radius of the turn from the gate onto the outer loop
 local LEAP_HEIGHT = 4.5 -- a chariot leaps this high when it swerves across a fallen band
@@ -940,276 +941,7 @@ local function poseChariot(bones: { Bone }, pivot: CFrame, gait: number, wheelSp
 	workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
 end
 
--- ===== the gates in the arena wall =====
--- Each gate in Colosseum.Decor is a dark arch disc on the wall (GateArch) with a plank door (GateDoor) and
--- bars (GateBar) in front. For the round the door and bars are hidden and a stone archway is built around
--- the dark arch: a barrel-vaulted porch whose inside fades to pure black, with an arched portcullis.
--- Chariots drive out of the dark.
-type Gate = {
-	angle: number,
-	out: Vector3,
-	frame: CFrame, -- on the sand at the wall, looking at the middle of the arena
-	hidden: { { part: BasePart, transparency: number } },
-	grille: { BasePart },
-	home: { CFrame },
-	drop: number,
-}
-
-local STONE_LIGHT = Color3.fromRGB(214, 200, 172)
-local STONE_DARK = Color3.fromRGB(150, 138, 118)
-local IRON = Color3.fromRGB(46, 46, 50)
-
-local function buildGates(parent: Instance, floorY: number): { Gate }
-	local lobby = workspace:FindFirstChild("Lobby")
-	local col = lobby and lobby:FindFirstChild("Colosseum")
-	local decor = col and col:FindFirstChild("Decor")
-	local found: { { out: Vector3, radius: number, spring: number, parts: { BasePart } } } = {}
-	local sandTop = floorY - 0.4
-	if decor then
-		for _, d in ipairs(decor:GetChildren()) do
-			if d.Name == "GateArch" and d:IsA("BasePart") then
-				local p = Vector3.new(d.Position.X, 0, d.Position.Z)
-				local out = if p.Magnitude > 1 then p.Unit else Vector3.xAxis
-				local radius = math.clamp(d.Size.Y / 2, 10, 18)
-				table.insert(found, { out = out, radius = radius, spring = d.Position.Y - sandTop, parts = {} })
-			end
-		end
-		for _, d in ipairs(decor:GetChildren()) do
-			if (d.Name == "GateBar" or d.Name == "GateDoor") and d:IsA("BasePart") then
-				for _, g in ipairs(found) do
-					if (Vector3.new(d.Position.X, 0, d.Position.Z) - g.out * 220).Magnitude < 30 then
-						table.insert(g.parts, d)
-						break
-					end
-				end
-			end
-		end
-	end
-	if #found == 0 then
-		for _, deg in ipairs({ 0, 180, 270 }) do
-			local a = math.rad(deg)
-			table.insert(
-				found,
-				{ out = Vector3.new(math.cos(a), 0, math.sin(a)), radius = 14, spring = 14, parts = {} }
-			)
-		end
-	end
-	local gates: { Gate } = {}
-	local stone = Enum.Material.Sandstone
-	local black = Color3.new(0, 0, 0)
-	for gi, g in ipairs(found) do
-		local R = g.radius -- the arch's radius: half the width of the opening
-		local S = g.spring -- height where the round top starts
-		local D = GATE_DEPTH
-		local at = g.out * GATE_FACE_R + Vector3.new(0, sandTop, 0)
-		local frame = CFrame.lookAt(at, Vector3.new(0, at.Y, 0))
-		local model = Instance.new("Model")
-		model.Name = "Gatehouse" .. gi
-		model.Parent = parent
-		local function block(
-			name: string,
-			size: Vector3,
-			cf: CFrame,
-			color: Color3,
-			mat: Enum.Material,
-			collide: boolean
-		): Part
-			local p = part(model, name, size, frame * cf, color, mat)
-			p.CanCollide = collide
-			p.CanQuery = collide
-			return p
-		end
-		local hidden = {}
-		for _, p in ipairs(g.parts) do
-			table.insert(hidden, { part = p, transparency = p.Transparency })
-			p.Transparency = 1
-		end
-		-- pure black over the dark arch at the back, then veils of shadow in front of it: anything coming
-		-- out of the passage fades in from nothing
-		local function archFill(name: string, z: number, color: Color3, mat: Enum.Material, transparency: number)
-			local sheets = { block(name, Vector3.new(R * 2, S, 0.1), CFrame.new(0, S / 2, z), color, mat, false) }
-			local strips = 9
-			for i = 1, strips do
-				local y0, y1 = (i - 1) / strips * R, i / strips * R
-				local half = math.sqrt(math.max(0, R * R - ((y0 + y1) / 2) ^ 2))
-				local cf = CFrame.new(0, S + (y0 + y1) / 2, z)
-				table.insert(sheets, block(name, Vector3.new(half * 2, y1 - y0, 0.1), cf, color, mat, false))
-			end
-			for _, p in ipairs(sheets) do
-				p.Transparency = transparency
-				p.CastShadow = false
-			end
-		end
-		archFill("Shadow", 0.15, black, Enum.Material.Neon, 0)
-		for i = 1, GATE_VEILS do
-			archFill("ShadowVeil", -(i - 0.5) * (D * 0.8 / GATE_VEILS), black, Enum.Material.SmoothPlastic, 0.5)
-		end
-		-- the lining of the passage darkens with depth
-		local slices = 4
-		local ring = 12
-		for i = 1, slices do
-			local k = (i - 0.5) / slices -- 0 at the mouth, 1 at the back
-			local z = -D + (i - 0.5) * (D / slices)
-			local shade = Color3.fromRGB(78, 68, 58):Lerp(black, 0.25 + 0.75 * k)
-			local len = D / slices + 0.05
-			for _, s in ipairs({ -1, 1 }) do
-				block(
-					"PassageWall",
-					Vector3.new(0.4, S, len),
-					CFrame.new(s * (R - 0.2), S / 2, z),
-					shade,
-					Enum.Material.Slate,
-					false
-				)
-			end
-			for j = 1, ring do
-				local a = (j - 0.5) / ring * math.pi
-				local cf = CFrame.new(math.cos(a) * (R - 0.2), S + math.sin(a) * (R - 0.2), z)
-					* CFrame.Angles(0, 0, a - math.pi / 2)
-				block(
-					"PassageVault",
-					Vector3.new(math.pi * R / ring + 0.15, 0.4, len),
-					cf,
-					shade,
-					Enum.Material.Slate,
-					false
-				)
-			end
-			local ground = Color3.fromRGB(150, 128, 92):Lerp(black, k)
-			block(
-				"PassageFloor",
-				Vector3.new(R * 2, 0.12, len),
-				CFrame.new(0, 0.5, z),
-				ground,
-				Enum.Material.Sand,
-				false
-			)
-		end
-		-- the stone archway: piers, imposts and a ring of voussoirs with a keystone
-		local T = 4 -- thickness of the stonework around the opening
-		for _, s in ipairs({ -1, 1 }) do
-			local x = s * (R + T / 2)
-			block("Pier", Vector3.new(T, S, D + 0.6), CFrame.new(x, S / 2, -D / 2), STONE_LIGHT, stone, true)
-			block("PierBase", Vector3.new(T + 1, 1.8, D + 1.6), CFrame.new(x, 0.9, -D / 2), STONE_DARK, stone, true)
-			block("Impost", Vector3.new(T + 1, 1.2, D + 1.6), CFrame.new(x, S - 0.2, -D / 2), STONE_DARK, stone, true)
-			local torch = block(
-				"TorchBowl",
-				Vector3.new(1.4, 0.7, 1.4),
-				CFrame.new(x, S * 0.6, -D - 1.2),
-				IRON,
-				Enum.Material.Metal,
-				false
-			)
-			block(
-				"TorchArm",
-				Vector3.new(0.3, 0.3, 1.2),
-				CFrame.new(x, S * 0.6 - 0.3, -D - 0.6),
-				IRON,
-				Enum.Material.Metal,
-				false
-			)
-			local fire = Instance.new("Fire")
-			fire.Size = 5
-			fire.Heat = 9
-			fire.Parent = torch
-			local light = Instance.new("PointLight")
-			light.Color = Color3.fromRGB(255, 170, 90)
-			light.Range = 22
-			light.Parent = torch
-		end
-		local stones = 13
-		for j = 1, stones do
-			local a = (j - 0.5) / stones * math.pi
-			local mid = R + T / 2
-			local cf = CFrame.new(math.cos(a) * mid, S + math.sin(a) * mid, -D / 2)
-				* CFrame.Angles(0, 0, a - math.pi / 2)
-			local key = j == (stones + 1) / 2
-			local size = Vector3.new(
-				math.pi * (R + T) / stones + 0.1,
-				if key then T + 1.4 else T,
-				D + (if key then 1.4 else 0.6)
-			)
-			local color = if key then Color3.fromRGB(176, 128, 60) elseif j % 2 == 0 then STONE_LIGHT else STONE_DARK
-			block(
-				if key then "Keystone" else "Voussoir",
-				size,
-				cf,
-				color,
-				if key then Enum.Material.Metal else stone,
-				true
-			)
-		end
-		-- the portcullis at the mouth follows the arch; it sinks into the sand to open
-		local grille: { BasePart } = {}
-		local bars = math.max(6, math.floor(R * 2 / 2.3))
-		for i = 1, bars - 1 do
-			local x = -R + i * (R * 2 / bars)
-			local h = S + math.sqrt(math.max(0, R * R - x * x)) - 0.3
-			table.insert(
-				grille,
-				block("Bar", Vector3.new(0.5, h, 0.5), CFrame.new(x, h / 2, -D + 0.5), IRON, Enum.Material.Metal, false)
-			)
-		end
-		for _, y in ipairs({ S * 0.3, S * 0.75, S + R * 0.45 }) do
-			local half = if y > S then math.sqrt(math.max(0, R * R - (y - S) * (y - S))) else R
-			table.insert(
-				grille,
-				block(
-					"CrossBar",
-					Vector3.new(half * 2 - 0.4, 0.5, 0.6),
-					CFrame.new(0, y, -D + 0.5),
-					IRON,
-					Enum.Material.Metal,
-					false
-				)
-			)
-		end
-		local home = table.create(#grille)
-		for i, p in ipairs(grille) do
-			home[i] = p.CFrame
-		end
-		table.insert(gates, {
-			angle = math.atan2(g.out.Z, g.out.X),
-			out = g.out,
-			frame = frame,
-			hidden = hidden,
-			grille = grille,
-			home = home,
-			drop = S + R + 1,
-		})
-	end
-	return gates
-end
-
-local function moveGrilles(gates: { Gate }, open: boolean, seconds: number)
-	local t0 = os.clock()
-	while true do
-		local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
-		local e = t * t * (3 - 2 * t)
-		local amount = if open then e else 1 - e
-		for _, g in ipairs(gates) do
-			local out = table.create(#g.grille)
-			for i, cf in ipairs(g.home) do
-				out[i] = cf - Vector3.new(0, g.drop * amount, 0)
-			end
-			workspace:BulkMoveTo(g.grille, out, Enum.BulkMoveMode.FireCFrameChanged)
-		end
-		if t >= 1 then
-			return
-		end
-		RunService.Heartbeat:Wait()
-	end
-end
-
-local function restoreGates(gates: { Gate })
-	for _, g in ipairs(gates) do
-		for _, h in ipairs(g.hidden) do
-			if h.part.Parent then
-				h.part.Transparency = h.transparency
-			end
-		end
-	end
-end
+type Gate = Gatehouses.Gate
 
 -- ===== red warnings on the sand =====
 -- One glowing ring per loop, made of short segments; hidden until a warning flashes.
@@ -1301,7 +1033,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 	folder.Parent = arenas
 	local floorY: number = ctx.FloorY or 1.4
 	local rings = buildRings(folder, floorY)
-	local gates = buildGates(folder, floorY)
+	local gates = Gatehouses.get()
 	local gateAngles = {}
 	for i, g in ipairs(gates) do
 		gateAngles[i] = g.angle
@@ -1334,7 +1066,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 	explode(Vector3.new(0, floorY + 2, 0))
 	setPitOpen(true)
 	task.spawn(moveTrapDoors, doors, true, 2.5)
-	task.spawn(moveGrilles, gates, true, 2)
+	task.spawn(Gatehouses.move, true, 2)
 	ctx.SetStatus("BOOM! The gates are opening!")
 
 	local knocked: { [Player]: boolean } = {}
@@ -1361,6 +1093,10 @@ function ChariotDodge.Run(ctx: any): { Player }
 		loose: boolean, -- the cart is gone: just the horses, running wild
 		looseUntil: number,
 		ram: any, -- the chariot ahead that this one is racing (they crash when it catches up)
+		leaving: boolean, -- heading for the outer loop and the next gate
+		exit: Gate?, -- set while it drives out through a gate
+		exitS: number, -- distance driven along the way out
+		gone: boolean, -- it is back in the dark: remove it
 		pace: number, -- this team's own pace: its speed is the round's speed times this
 		swerveTime: number, -- how long this swerve takes (some cut across fast, some drift)
 	}
@@ -1613,16 +1349,23 @@ function ChariotDodge.Run(ctx: any): { Player }
 				loose = false,
 				looseUntil = 0,
 				ram = nil,
+				leaving = false,
+				exit = nil,
+				exitS = 0,
+				gone = false,
 				pace = pace,
 				swerveTime = SWERVE_TIME,
 			})
 		end)
 	end
 
-	local function startSwerve(c: Chariot, wild: boolean?)
+	local function startSwerve(c: Chariot, wild: boolean?, forceR: number?)
 		local options = {}
+		if forceR then
+			table.insert(options, forceR)
+		end
 		for _, r in ipairs(LOOPS) do
-			if math.abs(r - c.r) > 1 and (math.abs(r - c.r) < 35 or math.random() < 0.3) then
+			if not forceR and math.abs(r - c.r) > 1 and (math.abs(r - c.r) < 35 or math.random() < 0.3) then
 				table.insert(options, r)
 			end
 		end
@@ -1636,6 +1379,10 @@ function ChariotDodge.Run(ctx: any): { Player }
 			return
 		end
 		c.swerving = true
+		if roundOver then
+			c.swerveFrom, c.swerveTo, c.swerveT, c.swerveTime = c.r, toR, 0, SWERVE_TIME * 0.7
+			return
+		end
 		c.laneTo = toR
 		local path = swervePath(folder, floorY, c.r, toR, c.angle, c.dirSign, c.curSpeed / c.r)
 		flash(path, SWERVE_WARN)
@@ -1760,9 +1507,34 @@ function ChariotDodge.Run(ctx: any): { Player }
 	-- move chariots and check hits every frame
 	local stepConn = RunService.Heartbeat:Connect(function(dt: number)
 		for _, c in ipairs(chariots) do
+			if c.gone then
+				continue
+			end
 			local lift, pitch = 0, 0
 			local gate = c.gate
-			if gate then
+			local exitGate = c.exit
+			if exitGate then
+				-- a quarter turn off the outer loop, then straight into the dark
+				c.curSpeed += (c.speed - c.curSpeed) * math.min(1, dt * 2)
+				c.exitS += c.curSpeed * dt
+				local tangent = Vector3.new(-math.sin(exitGate.angle), 0, math.cos(exitGate.angle)) * RACE_DIR
+				local arc = TURN_R * math.pi / 2
+				if c.exitS <= arc then
+					local phi = c.exitS / TURN_R
+					local centre = exitGate.out * (outerLoop + TURN_R) - tangent * TURN_R
+					c.pos = centre - exitGate.out * (TURN_R * math.cos(phi)) + tangent * (TURN_R * math.sin(phi))
+					c.dir = tangent * math.cos(phi) + exitGate.out * math.sin(phi)
+				else
+					local r = outerLoop + TURN_R + (c.exitS - arc)
+					c.pos = exitGate.out * r
+					c.dir = exitGate.out
+					if r >= ENTRY_R then
+						c.gone = true
+						c.model:Destroy()
+						continue
+					end
+				end
+			elseif gate then
 				-- out of the dark, straight in, then a quarter turn onto the outer loop
 				c.curSpeed += (c.speed - c.curSpeed) * math.min(1, dt * 2)
 				c.entry += c.curSpeed * dt
@@ -1815,7 +1587,13 @@ function ChariotDodge.Run(ctx: any): { Player }
 					end
 				else
 					for _, o in ipairs(chariots) do
-						if o ~= c and not o.gate and math.abs(laneOf(o) - c.r) < LANE_WIDTH then
+						if
+							o ~= c
+							and not o.gate
+							and not o.exit
+							and not o.gone
+							and math.abs(laneOf(o) - c.r) < LANE_WIDTH
+						then
 							local gap = aheadDist(c.angle, o.angle, c.r)
 							if gap < MIN_GAP then
 								target = math.min(target, o.curSpeed * (gap < MIN_GAP * 0.6 and 0.7 or 0.95))
@@ -1827,6 +1605,18 @@ function ChariotDodge.Run(ctx: any): { Player }
 				c.angle += c.dirSign * (c.curSpeed / c.r) * dt
 				c.pos = Vector3.new(math.cos(c.angle) * c.r, 0, math.sin(c.angle) * c.r)
 				c.dir = Vector3.new(-math.sin(c.angle), 0, math.cos(c.angle)) * c.dirSign
+				-- on its way home: turn off at the next gate it reaches on the outer loop
+				if c.leaving and not c.swerveTo and not c.laneTo and math.abs(c.r - outerLoop) < 1 then
+					for _, g in ipairs(gates) do
+						local turnAt = g.angle - RACE_DIR * math.atan2(TURN_R, outerLoop)
+						if aheadDist(c.angle, turnAt, c.r) < c.curSpeed * dt + 1 then
+							c.exit = g
+							c.exitS = 0
+							c.swerving = true
+							break
+						end
+					end
+				end
 			end
 			c.travelled += c.curSpeed * dt
 			c.gait += (c.curSpeed / STRIDE) * 2 * math.pi * dt
@@ -1955,9 +1745,10 @@ function ChariotDodge.Run(ctx: any): { Player }
 			local now = os.clock()
 			for i = #chariots, 1, -1 do
 				local c = chariots[i]
-				if c.loose and now > c.looseUntil then
-					c.model:Destroy()
+				if c.gone then
 					table.remove(chariots, i)
+				elseif c.loose and now > c.looseUntil then
+					c.leaving = true -- loose horses find their own way back to a gate
 				end
 			end
 			for _, c in ipairs(chariots) do
@@ -1966,7 +1757,11 @@ function ChariotDodge.Run(ctx: any): { Player }
 			if t >= nextSwerveCheck then
 				nextSwerveCheck = t + 1
 				for _, c in ipairs(chariots) do
-					if c.loose then
+					if c.leaving then
+						if not c.exit and not c.swerving and not c.laneTo and math.abs(c.r - outerLoop) > 1 then
+							startSwerve(c, true, outerLoop)
+						end
+					elseif c.loose then
 						if not c.swerving and not c.laneTo then
 							startSwerve(c, true)
 						end
@@ -2017,11 +1812,30 @@ function ChariotDodge.Run(ctx: any): { Player }
 		end
 	end
 
-	-- after everyone has been moved out: clear the track and close the floor and the gates
+	-- the ending: every chariot and loose horse heads for the outer loop and drives back in through a gate;
+	-- then the portcullises shut, the track is cleared and the floor closes
 	task.delay(0.5, function()
+		for _, c in ipairs(chariots) do
+			c.leaving = true
+			c.ram = nil
+			c.speed = math.max(c.speed, 110) * 1.5
+		end
+		local e0 = os.clock()
+		while #chariots > 0 and os.clock() - e0 < ENDING_TIME do
+			for i = #chariots, 1, -1 do
+				local c = chariots[i]
+				if c.gone then
+					table.remove(chariots, i)
+				elseif not c.gate and not c.exit and not c.swerveTo and math.abs(c.r - outerLoop) > 1 then
+					c.laneTo = nil
+					startSwerve(c, true, outerLoop)
+				end
+			end
+			task.wait(0.1)
+		end
 		stepConn:Disconnect()
+		Gatehouses.move(false, 1.5)
 		tiled.restore()
-		restoreGates(gates)
 		folder:Destroy()
 		moveTrapDoors(doors, false, 3)
 		setPitOpen(false)
