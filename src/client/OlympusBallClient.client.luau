@@ -83,6 +83,68 @@ end
 
 local knockConnection: RBXScriptConnection? = nil
 
+-- Ball Sumo collisions. This computer simulates this player's own ball, so it works out what a hit does
+-- to that ball the moment it happens, with no round trip to the server: when the other ball was clearly
+-- the faster, this one is knocked back the way it was hit and lifted; when this one was the faster it
+-- only loses a little speed; when they were evenly matched it bounces straight back. (The same rule and
+-- the same numbers are in src/minigames/BallSumo.luau, which does it for the Studio test players' balls.)
+local SUMO_RANGE = 0.9
+local SUMO_MIN_SPEED = 7
+local SUMO_COOLDOWN = 0.35
+local SUMO_BASE = 13
+local SUMO_GAIN = 0.95
+local SUMO_MAX = 70
+local SUMO_KEEP = 0.18
+local SUMO_LIFT = 0.2
+local SUMO_EVEN = 1.3
+local sumoLast: { [BasePart]: number } = {}
+
+local function sumoStep(b: BasePart)
+	local parent = b.Parent
+	if not parent then
+		return
+	end
+	local now = os.clock()
+	local size = b.Size.X
+	local mine = b.AssemblyLinearVelocity
+	for _, other in ipairs(parent:GetChildren()) do
+		if other ~= b and other:IsA("BasePart") and other:GetAttribute("Sumo") == true then
+			local d = other.Position - b.Position
+			if d.Magnitude > size + SUMO_RANGE or d.Magnitude < 0.01 then
+				continue
+			end
+			local n = d.Unit -- from this ball to the other
+			local theirs = other.AssemblyLinearVelocity
+			local closing = (mine - theirs):Dot(n)
+			if closing < SUMO_MIN_SPEED or now - (sumoLast[other] or 0) < SUMO_COOLDOWN then
+				continue
+			end
+			sumoLast[other] = now
+			local myPush = math.max(0, mine:Dot(n))
+			local theirPush = math.max(0, -theirs:Dot(n))
+			local power = math.min(SUMO_MAX, SUMO_BASE + closing * SUMO_GAIN)
+			local flat = Vector3.new(n.X, 0, n.Z)
+			flat = if flat.Magnitude > 0.1 then flat.Unit else n
+			local knock: Vector3
+			if theirPush >= myPush * SUMO_EVEN + 2 then
+				-- they hit me: back along their path, and up
+				local travel = Vector3.new(theirs.X, 0, theirs.Z)
+				local dir = if travel.Magnitude > 1 then (travel.Unit * 0.7 - flat * 0.3).Unit else -flat
+				knock = dir * power + Vector3.new(0, power * SUMO_LIFT, 0)
+			elseif myPush >= theirPush * SUMO_EVEN + 2 then
+				-- I hit them: I only lose a little speed
+				local travel = Vector3.new(mine.X, 0, mine.Z)
+				local dir = if travel.Magnitude > 1 then (travel.Unit * 0.7 + flat * 0.3).Unit else flat
+				knock = -dir * power * SUMO_KEEP
+			else
+				knock = -flat * power * 0.6 + Vector3.new(0, power * SUMO_LIFT * 0.4, 0)
+			end
+			b:ApplyImpulse(knock * b.AssemblyMass)
+			mine = b.AssemblyLinearVelocity
+		end
+	end
+end
+
 local function stopRolling()
 	ball = nil
 	if knockConnection then
@@ -165,6 +227,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 		startRolling(target)
 	end
 	local b = target :: BasePart
+	if b:GetAttribute("Sumo") == true and not b.Anchored then
+		sumoStep(b)
+	end
 
 	-- spin toward the direction the move controls point (camera-relative, from the normal controls)
 	local humanoid = getHumanoid()

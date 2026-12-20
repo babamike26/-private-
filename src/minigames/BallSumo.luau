@@ -13,8 +13,9 @@
 -- starting to go. Fall into the lava and you're out. Last ball on the platform wins; at the time limit
 -- everyone still on it wins. Afterwards the platform sinks back, the lava drains and the doors close.
 -- The balls are rolled by OlympusBallClient (it switches on for any player with an "OlympusBall" ObjectValue):
--- move keys / joystick roll, Space hops. It also applies the knock this script asks for (ball attributes
--- "Knock" and "KnockId"), because each ball is simulated by its own player's computer.
+-- move keys / joystick roll, Space hops. For a ball with the attribute "Sumo" it also works out the knock
+-- of every hit on its own ball, at once, because each ball is simulated by its own player's computer.
+-- Two balls grinding against each other throw a few sparks.
 
 local Debris = game:GetService("Debris")
 local PhysicsService = game:GetService("PhysicsService")
@@ -44,7 +45,7 @@ local PIT_R = 108.6
 local PIT_LAVA_Y = -40
 
 -- collisions
-local HIT_RANGE = 0.5 -- balls this much further apart than touching still count as touching
+local HIT_RANGE = 0.9 -- balls this much further apart than touching still count as touching
 local HIT_MIN_SPEED = 7 -- closing speed (studs per second) below which it is just a nudge
 local HIT_COOLDOWN = 0.35 -- seconds before the same two balls can hit again
 local KNOCK_BASE = 13 -- studs per second every real hit gives
@@ -54,6 +55,7 @@ local KNOCK_KEEP = 0.18 -- the share of the knock the faster ball feels, backwar
 local EVEN_RATIO = 1.3 -- one ball counts as the faster when it was closing this many times quicker than the other
 local KNOCK_LIFT = 0.2 -- upward speed for the loser, as a share of the knock
 local BIG_HIT = 38 -- closing speed for the big ring and flash
+local GRIND_EVERY = 0.12 -- seconds between bursts of sparks from two balls grinding together
 local SOUND_HIT = 22 -- only hits at least this hard make a sound
 local SOUND_GAP = 0.6 -- and no more often than this, however many balls are hitting
 
@@ -374,6 +376,7 @@ local function makeRacer(player: Player, spot: Vector3, color: Color3, parent: I
 	-- facing the middle of the platform: the shields are on its left and right
 	local facing = CFrame.lookAt(spot, Vector3.new(0, spot.Y, 0))
 	ball.CFrame = facing
+	ball:SetAttribute("Sumo", true) -- OlympusBallClient: do Ball Sumo collisions for this ball
 	ball:SetAttribute("LookAt", Vector3.new(0, spot.Y, 0)) -- OlympusBallClient turns the camera this way once
 	ball.Parent = parent
 	dressBall(ball, color)
@@ -543,7 +546,10 @@ local function buildPlatform(parent: Instance): Platform
 				tint,
 				Enum.Material.Marble
 			)
-			add(stone, CFrame.lookAt(at, Vector3.new(0, at.Y, 0)))
+			-- neighbouring stones overlap a little; each sits at its own (tiny) height so that no two tops lie
+			-- in the same plane, which is what made the floor flicker
+			local sink = Vector3.new(0, 0.03 * j + (if i % 2 == 0 then 0.05 else 0), 0)
+			add(stone, CFrame.lookAt(at - sink, Vector3.new(0, at.Y - sink.Y, 0)))
 			table.insert(ring, stone)
 		end
 		platform.rings[j] = ring
@@ -719,20 +725,35 @@ function BallSumo.Run(ctx: any): { Player }
 	end
 
 	-- ===== knockback =====
-	-- Each ball is simulated by its own player's computer, so the server only says what the knock is (ball
-	-- attributes) and OlympusBallClient applies it; a Studio test player's ball is the server's own.
-	local knockIds: { [Player]: number } = {}
+	-- Each ball is simulated by its own player's computer, and that computer works out the knock on its own
+	-- ball the moment the hit happens (OlympusBallClient, sumoStep: the same rule and numbers as here), so
+	-- there is no delay. The server does it only for the balls it simulates itself: the Studio test players'.
 	local function knock(r: Racer, velocity: Vector3)
-		if r.gone or not r.ball.Parent then
-			return
-		end
-		if TestBots.isBot(r.player) then
+		if not r.gone and r.ball.Parent and TestBots.isBot(r.player) then
 			r.ball:ApplyImpulse(velocity * r.ball.AssemblyMass)
-		else
-			knockIds[r.player] = (knockIds[r.player] or 0) + 1
-			r.ball:SetAttribute("Knock", velocity)
-			r.ball:SetAttribute("KnockId", knockIds[r.player])
 		end
+	end
+
+	-- two balls grinding against each other (touching, but not a hit): a few sparks, no sound
+	local lastGrind: { [string]: number } = {}
+	local function grind(at: Vector3)
+		local holder = block(folder, "Grind", Vector3.one, CFrame.new(at), GOLD, Enum.Material.SmoothPlastic)
+		holder.Transparency = 1
+		holder.CanCollide = false
+		holder.CanQuery = false
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		e.Color = ColorSequence.new(Color3.fromRGB(255, 230, 150), Color3.fromRGB(255, 120, 30))
+		e.LightEmission = 1
+		e.Size = NumberSequence.new(0.5, 0.05)
+		e.Lifetime = NumberRange.new(0.15, 0.4)
+		e.Speed = NumberRange.new(8, 20)
+		e.Acceleration = Vector3.new(0, -40, 0)
+		e.SpreadAngle = Vector2.new(180, 180)
+		e.Rate = 0
+		e.Parent = holder
+		e:Emit(4)
+		Debris:AddItem(holder, 0.6)
 	end
 
 	local lastHit: { [string]: number } = {}
@@ -756,12 +777,20 @@ function BallSumo.Run(ctx: any): { Player }
 				local n = d.Unit
 				local va, vb = a.ball.AssemblyLinearVelocity, b.ball.AssemblyLinearVelocity
 				local closing = (va - vb):Dot(n)
-				if closing < HIT_MIN_SPEED then
-					continue
-				end
 				local key = if a.player.UserId < b.player.UserId
 					then a.player.UserId .. "_" .. b.player.UserId
 					else b.player.UserId .. "_" .. a.player.UserId
+				if closing < HIT_MIN_SPEED then
+					if
+						d.Magnitude <= BALL_SIZE + 0.35
+						and (va - vb).Magnitude > 1.5
+						and now - (lastGrind[key] or 0) >= GRIND_EVERY
+					then
+						lastGrind[key] = now
+						grind(a.ball.Position + d / 2)
+					end
+					continue
+				end
 				if now - (lastHit[key] or 0) < HIT_COOLDOWN then
 					continue
 				end
