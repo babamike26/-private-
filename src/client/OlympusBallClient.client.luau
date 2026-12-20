@@ -81,8 +81,76 @@ local function ordinal(n: number): string
 	return n .. "th"
 end
 
+local knockConnection: RBXScriptConnection? = nil
+
+-- Ball Sumo collisions. This computer simulates this player's own ball, so it works out what a hit does
+-- to that ball the moment it happens, with no round trip to the server: when the other ball was clearly
+-- the faster, this one is knocked back the way it was hit and lifted; when this one was the faster it
+-- only loses a little speed; when they were evenly matched it bounces straight back. (The same rule and
+-- the same numbers are in src/minigames/BallSumo.luau, which does it for the Studio test players' balls.)
+local SUMO_RANGE = 0.9
+local SUMO_MIN_SPEED = 7
+local SUMO_COOLDOWN = 0.35
+local SUMO_BASE = 8
+local SUMO_GAIN = 0.6
+local SUMO_MAX = 42
+local SUMO_KEEP = 0.18
+local SUMO_LIFT = 0.2
+local SUMO_EVEN = 1.3
+local sumoLast: { [BasePart]: number } = {}
+
+local function sumoStep(b: BasePart)
+	local parent = b.Parent
+	if not parent then
+		return
+	end
+	local now = os.clock()
+	local size = b.Size.X
+	local mine = b.AssemblyLinearVelocity
+	for _, other in ipairs(parent:GetChildren()) do
+		if other ~= b and other:IsA("BasePart") and other:GetAttribute("Sumo") == true then
+			local d = other.Position - b.Position
+			if d.Magnitude > size + SUMO_RANGE or d.Magnitude < 0.01 then
+				continue
+			end
+			local n = d.Unit -- from this ball to the other
+			local theirs = other.AssemblyLinearVelocity
+			local closing = (mine - theirs):Dot(n)
+			if closing < SUMO_MIN_SPEED or now - (sumoLast[other] or 0) < SUMO_COOLDOWN then
+				continue
+			end
+			sumoLast[other] = now
+			local myPush = math.max(0, mine:Dot(n))
+			local theirPush = math.max(0, -theirs:Dot(n))
+			local power = math.min(SUMO_MAX, SUMO_BASE + closing * SUMO_GAIN)
+			local flat = Vector3.new(n.X, 0, n.Z)
+			flat = if flat.Magnitude > 0.1 then flat.Unit else n
+			local knock: Vector3
+			if theirPush >= myPush * SUMO_EVEN + 2 then
+				-- they hit me: back along their path, and up
+				local travel = Vector3.new(theirs.X, 0, theirs.Z)
+				local dir = if travel.Magnitude > 1 then (travel.Unit * 0.7 - flat * 0.3).Unit else -flat
+				knock = dir * power + Vector3.new(0, power * SUMO_LIFT, 0)
+			elseif myPush >= theirPush * SUMO_EVEN + 2 then
+				-- I hit them: I only lose a little speed
+				local travel = Vector3.new(mine.X, 0, mine.Z)
+				local dir = if travel.Magnitude > 1 then (travel.Unit * 0.7 + flat * 0.3).Unit else flat
+				knock = -dir * power * SUMO_KEEP
+			else
+				knock = -flat * power * 0.6 + Vector3.new(0, power * SUMO_LIFT * 0.4, 0)
+			end
+			b:ApplyImpulse(knock * b.AssemblyMass)
+			mine = b.AssemblyLinearVelocity
+		end
+	end
+end
+
 local function stopRolling()
 	ball = nil
+	if knockConnection then
+		knockConnection:Disconnect()
+		knockConnection = nil
+	end
 	local camera = workspace.CurrentCamera
 	local humanoid = getHumanoid()
 	if camera and humanoid then
@@ -97,7 +165,23 @@ local function startRolling(newBall: BasePart)
 	local camera = workspace.CurrentCamera
 	if camera then
 		camera.CameraSubject = newBall
+		-- a game can ask for the camera to start out looking at a point (Ball Sumo: the middle of the platform)
+		local lookAt = newBall:GetAttribute("LookAt")
+		if typeof(lookAt) == "Vector3" then
+			local toward = Vector3.new(lookAt.X - newBall.Position.X, 0, lookAt.Z - newBall.Position.Z)
+			if toward.Magnitude > 1 then
+				local from = newBall.Position - toward.Unit * 22 + Vector3.new(0, 11, 0)
+				camera.CFrame = CFrame.lookAt(from, newBall.Position + toward.Unit * 6)
+			end
+		end
 	end
+	-- a knock the server asks for (Ball Sumo collisions): this computer simulates the ball, so it applies it
+	knockConnection = newBall:GetAttributeChangedSignal("KnockId"):Connect(function()
+		local velocity = newBall:GetAttribute("Knock")
+		if typeof(velocity) == "Vector3" and velocity.Magnitude <= 120 and not newBall.Anchored then
+			newBall:ApplyImpulse(velocity * newBall.AssemblyMass)
+		end
+	end)
 end
 
 -- watch for the server putting this player in a ball (and taking them out)
@@ -116,6 +200,42 @@ local function onGround(b: BasePart): boolean
 	params.FilterDescendantsInstances = skip
 	return workspace:Raycast(b.Position, Vector3.new(0, -(b.Size.Y / 2 + 0.8), 0), params) ~= nil
 end
+
+-- Ball Sumo: a dash. Left click (or X on a controller) throws the ball forward the way the move controls
+-- point (or the way the camera looks), then it has to recharge.
+local DASH_SPEED = 34
+local DASH_COOLDOWN = 3
+local lastDash = 0
+
+UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+	if processed then
+		return
+	end
+	if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.KeyCode ~= Enum.KeyCode.ButtonX then
+		return
+	end
+	local b = ball
+	if not b or b.Anchored or b:GetAttribute("Sumo") ~= true then
+		return
+	end
+	local now = os.clock()
+	if now - lastDash < DASH_COOLDOWN then
+		return
+	end
+	local humanoid = getHumanoid()
+	local dir = if humanoid then humanoid.MoveDirection else Vector3.zero
+	if dir.Magnitude < 0.1 then
+		local camera = workspace.CurrentCamera
+		local look = if camera then camera.CFrame.LookVector else Vector3.zAxis
+		dir = Vector3.new(look.X, 0, look.Z)
+	end
+	if dir.Magnitude < 0.1 then
+		return
+	end
+	lastDash = now
+	b:ApplyImpulse(dir.Unit * b.AssemblyMass * DASH_SPEED)
+	b:SetAttribute("DashedAt", workspace:GetServerTimeNow()) -- the server shows the burst to everyone
+end)
 
 UserInputService.JumpRequest:Connect(function()
 	local b = ball
@@ -143,6 +263,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 		startRolling(target)
 	end
 	local b = target :: BasePart
+	if b:GetAttribute("Sumo") == true and not b.Anchored then
+		sumoStep(b)
+	end
 
 	-- spin toward the direction the move controls point (camera-relative, from the normal controls)
 	local humanoid = getHumanoid()
@@ -175,8 +298,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 
 	-- speed cap
 	local v = b.AssemblyLinearVelocity
-	if not b.Anchored and v.Magnitude > MAX_SPEED then
-		b.AssemblyLinearVelocity = v.Unit * (MAX_SPEED + (v.Magnitude - MAX_SPEED) * 0.85)
+	local cap = if os.clock() - lastDash < 0.6 then MAX_SPEED + 30 else MAX_SPEED
+	if not b.Anchored and v.Magnitude > cap then
+		b.AssemblyLinearVelocity = v.Unit * (cap + (v.Magnitude - cap) * 0.85)
 	end
 
 	-- the rider faces the way the ball rolls
@@ -191,6 +315,13 @@ RunService.RenderStepped:Connect(function(dt: number)
 		setHint("You finished " .. ordinal(place) .. "!")
 	elseif b.Anchored then
 		setHint("Get ready to roll!")
+	elseif b:GetAttribute("Sumo") == true then
+		local wait = DASH_COOLDOWN - (os.clock() - lastDash)
+		setHint(
+			if wait > 0
+				then string.format("Roll: move keys   Hop: Space   Dash: %.0f", math.ceil(wait))
+				else "Roll: move keys   Hop: Space   Dash: Left click"
+		)
 	else
 		setHint("Roll: move keys / joystick   Hop: Space")
 	end
