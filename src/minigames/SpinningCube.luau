@@ -31,7 +31,7 @@ SpinningCube.Description =
 local COUNTDOWN = 3
 local DOOR_TIME = 4
 local RIG_TIME = 4.5 -- seconds for the scoreboard to sink into the lava (and to come back up after the round)
-local RISE_TIME = 6 -- the ring and the die come up
+local RISE_TIME = 8 -- the ring and the die come up
 local ROUND_LIMIT = 120
 local SPIN_START = 0.38 -- radians per second at the start (the top face moves at about 6 studs a second)
 local SPIN_END = 1.6 -- after RAMP_TIME (faster than a player can run)
@@ -54,13 +54,20 @@ local FALL_TIME = 6 -- seconds limp and in first person after falling off
 local SIZE = 30
 local SKIN = 3 -- thickness of the face stones and the bronze frame
 local CENTER_ABOVE = 34.6 -- the die's middle above the arena floor
-local SUNK = 52 -- how far down the ring and the die start, under the lava
+local SUNK = 106 -- how far down the ring and the die start: under the bottom of the pit, out of sight
+local DIP = 18 -- how far under the arena floor the scoreboard's hub goes
+local CHAIN_SWAP = 1.4 -- seconds for the chains to move between the scoreboard and the ring, under the lava
 local PIT_R = 108.6
 local PIT_LAVA_Y = -40
 
 -- the ring and its lightning
-local RING_R = 38
-local RING_SEGMENTS = 36
+local OUTER_R = 54 -- the heavy bronze ring the chains hold
+local OUTER_SEGMENTS = 48
+local INNER_R = 43 -- the thin gold ring the lightning comes from; it turns against the orbs
+local INNER_SEGMENTS = 40
+local MID_R = 48.5 -- the orbs of light run round between the two rings
+local ORBS = 10
+local ORB_SPEED = 0.9 -- radians per second
 local ARCS = 10
 local ARC_STEPS = 5
 local ARC_EVERY = 0.07 -- seconds between new shapes for the lightning
@@ -531,61 +538,147 @@ end
 -- ===== the ring =====
 -- A great bronze ring, level, with the die in the middle of it. Four gold housings on it hold glowing
 -- crystals: that is where the chains are made fast and where the lightning comes from.
-type Ring = { parts: { BasePart }, rel: { CFrame }, nodes: { Vector3 }, crystals: { BasePart } }
+type Spinner = { parts: { BasePart }, rel: { CFrame } }
+type Ring = {
+	parts: { BasePart },
+	rel: { CFrame },
+	nodes: { Vector3 },
+	crystals: { BasePart },
+	orbs: Spinner,
+	inner: Spinner,
+}
 
 local function buildRing(parent: Instance, nodeDirs: { Vector3 }): Ring
 	local m = Instance.new("Model")
 	m.Name = "MagicRing"
 	m.Parent = parent
-	local ring: Ring = { parts = {}, rel = {}, nodes = {}, crystals = {} }
-	local function add(p: BasePart, rel: CFrame): BasePart
+	local ring: Ring = {
+		parts = {},
+		rel = {},
+		nodes = {},
+		crystals = {},
+		orbs = { parts = {}, rel = {} },
+		inner = { parts = {}, rel = {} },
+	}
+	local function addTo(list: { parts: { BasePart }, rel: { CFrame } }, p: BasePart, rel: CFrame): BasePart
 		p.CanCollide = false
 		p.CanQuery = false
 		p.CanTouch = false
-		table.insert(ring.parts, p)
-		table.insert(ring.rel, rel)
+		table.insert(list.parts, p)
+		table.insert(list.rel, rel)
 		return p
 	end
-	local len = 2 * math.pi * RING_R / RING_SEGMENTS + 0.5
-	for i = 1, RING_SEGMENTS do
-		local a = (i - 0.5) / RING_SEGMENTS * 2 * math.pi
-		local at = Vector3.new(math.cos(a) * RING_R, 0, math.sin(a) * RING_R)
+	local function add(p: BasePart, rel: CFrame): BasePart
+		return addTo(ring, p, rel)
+	end
+	local function piece(name: string, size: Vector3, color: Color3, mat: Enum.Material): Part
+		local p = block(m, name, size, CFrame.new(), color, mat)
+		if mat == Enum.Material.Neon then
+			p.CastShadow = false
+		end
+		return p
+	end
+
+	-- the outer ring: a heavy bronze hoop with a gold cap, gold rivets and glowing runes on its outer face
+	local len = 2 * math.pi * OUTER_R / OUTER_SEGMENTS + 0.5
+	for i = 1, OUTER_SEGMENTS do
+		local a = (i - 0.5) / OUTER_SEGMENTS * 2 * math.pi
+		local at = Vector3.new(math.cos(a) * OUTER_R, 0, math.sin(a) * OUTER_R)
 		local cf = CFrame.lookAt(at, Vector3.zero)
+		local dark = i % 2 == 0
 		add(
-			block(
-				m,
-				"RingSegment",
-				Vector3.new(len, 3.4, 3.4),
-				CFrame.new(),
-				if i % 2 == 0 then BRONZE else BRONZE_DARK,
-				Enum.Material.Metal
-			),
+			piece("OuterRing", Vector3.new(len, 4.6, 4.4), if dark then BRONZE_DARK else BRONZE, Enum.Material.Metal),
 			cf
 		)
-		-- a line of light along the inside
-		local glow = add(
-			block(m, "RingGlow", Vector3.new(len, 0.7, 0.3), CFrame.new(), SPARK, Enum.Material.Neon),
-			cf * CFrame.new(0, 0, -1.8)
+		add(piece("OuterCap", Vector3.new(len, 0.7, 3), GOLD, Enum.Material.Metal), cf * CFrame.new(0, 2.6, 0))
+		add(
+			piece("OuterKeel", Vector3.new(len, 0.7, 2.4), BRONZE_DARK, Enum.Material.Metal),
+			cf * CFrame.new(0, -2.6, 0)
 		)
-		glow.CastShadow = false
+		if dark then
+			add(piece("Rune", Vector3.new(2.6, 2, 0.3), SPARK, Enum.Material.Neon), cf * CFrame.new(0, 0, 2.3))
+		else
+			local rivet = add(piece("Rivet", Vector3.one * 1.3, GOLD, Enum.Material.Metal), cf * CFrame.new(0, 0, 2.2))
+			rivet.Shape = Enum.PartType.Ball
+		end
+		add(piece("OuterGlow", Vector3.new(len, 0.6, 0.3), SPARK, Enum.Material.Neon), cf * CFrame.new(0, 0, -2.3))
 	end
+
+	-- where the chains hold it: a gold housing with a bronze collar, a spire, and a great crystal facing inward
 	for _, dir in ipairs(nodeDirs) do
-		local at = dir * RING_R
+		local at = dir * OUTER_R
 		local cf = CFrame.lookAt(at, Vector3.zero)
-		add(block(m, "Housing", Vector3.new(7, 6, 6), CFrame.new(), GOLD, Enum.Material.Metal), cf)
-		local crystal = add(
-			block(m, "Crystal", Vector3.one * 4.2, CFrame.new(), SPARK, Enum.Material.Neon),
-			cf * CFrame.new(0, 0, -3.2)
-		)
+		add(piece("Housing", Vector3.new(9, 8, 8.4), GOLD, Enum.Material.Metal), cf)
+		add(piece("Collar", Vector3.new(10.4, 2, 9.6), BRONZE_DARK, Enum.Material.Metal), cf)
+		add(piece("Spire", Vector3.new(2.2, 7, 2.2), BRONZE, Enum.Material.Metal), cf * CFrame.new(0, 7.4, 0))
+		local tip = add(piece("SpireTip", Vector3.one * 2.6, SPARK, Enum.Material.Neon), cf * CFrame.new(0, 11.6, 0))
+		tip.Shape = Enum.PartType.Ball
+		add(piece("Fang", Vector3.new(1.6, 6, 1.6), BRONZE, Enum.Material.Metal), cf * CFrame.new(0, -6.6, 0))
+		local crystal = add(piece("Crystal", Vector3.one * 5.4, SPARK, Enum.Material.Neon), cf * CFrame.new(0, 0, -4.6))
 		crystal.Shape = Enum.PartType.Ball
-		crystal.CastShadow = false
 		local light = Instance.new("PointLight")
 		light.Color = SPARK
-		light.Range = 45
-		light.Brightness = 2
+		light.Range = 55
+		light.Brightness = 2.5
 		light.Parent = crystal
-		table.insert(ring.nodes, at + Vector3.new(0, 3, 0))
+		table.insert(ring.nodes, at + Vector3.new(0, 4.5, 0))
 		table.insert(ring.crystals, crystal)
+		-- a smaller pylon half way to the next housing
+		local midCf = CFrame.Angles(0, math.rad(45), 0) * cf
+		add(piece("Pylon", Vector3.new(5, 6.4, 6), GOLD, Enum.Material.Metal), midCf)
+		local small = add(piece("Crystal", Vector3.one * 3, SPARK, Enum.Material.Neon), midCf * CFrame.new(0, 0, -3.4))
+		small.Shape = Enum.PartType.Ball
+		table.insert(ring.crystals, small)
+	end
+
+	-- the inner ring: thin gold with a line of light inside and prongs that point at the die
+	local inLen = 2 * math.pi * INNER_R / INNER_SEGMENTS + 0.4
+	for i = 1, INNER_SEGMENTS do
+		local a = (i - 0.5) / INNER_SEGMENTS * 2 * math.pi
+		local at = Vector3.new(math.cos(a) * INNER_R, 0, math.sin(a) * INNER_R)
+		local cf = CFrame.lookAt(at, Vector3.zero)
+		addTo(ring.inner, piece("InnerRing", Vector3.new(inLen, 2.2, 2.2), GOLD, Enum.Material.Metal), cf)
+		addTo(
+			ring.inner,
+			piece("InnerGlow", Vector3.new(inLen, 0.5, 0.3), SPARK_HOT, Enum.Material.Neon),
+			cf * CFrame.new(0, 0, -1.2)
+		)
+		if i % 5 == 0 then
+			addTo(
+				ring.inner,
+				piece("Prong", Vector3.new(1, 1, 4.5), BRONZE, Enum.Material.Metal),
+				cf * CFrame.new(0, 0, -3.2)
+			)
+			local bead = addTo(
+				ring.inner,
+				piece("ProngBead", Vector3.one * 1.6, SPARK, Enum.Material.Neon),
+				cf * CFrame.new(0, 0, -5.6)
+			)
+			bead.Shape = Enum.PartType.Ball
+		end
+	end
+
+	-- between the two rings: orbs of light chasing each other round, each with a fading tail
+	for i = 1, ORBS do
+		local a = i / ORBS * 2 * math.pi
+		for k, size in ipairs({ 3.4, 2.4, 1.6, 1 }) do
+			local b = a - (k - 1) * 0.055
+			local at = Vector3.new(math.cos(b) * MID_R, 0, math.sin(b) * MID_R)
+			local orb = addTo(
+				ring.orbs,
+				piece("Orb", Vector3.one * size, if k == 1 then SPARK_HOT else SPARK, Enum.Material.Neon),
+				CFrame.new(at)
+			)
+			orb.Shape = Enum.PartType.Ball
+			orb.Transparency = (k - 1) * 0.22
+			if k == 1 and i % 2 == 0 then
+				local light = Instance.new("PointLight")
+				light.Color = SPARK
+				light.Range = 26
+				light.Brightness = 1.5
+				light.Parent = orb
+			end
+		end
 	end
 	return ring
 end
@@ -597,6 +690,19 @@ local function placeRing(ring: Ring, centre: Vector3)
 		cfs[i] = base * rel
 	end
 	workspace:BulkMoveTo(ring.parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+end
+
+-- the orbs run one way round and the inner ring turns slowly the other way
+local function placeSpinners(ring: Ring, centre: Vector3, angle: number)
+	for _, pair in ipairs({ { ring.orbs, angle } :: { any }, { ring.inner, -angle * 0.35 } }) do
+		local list: Spinner = pair[1]
+		local base = CFrame.new(centre) * CFrame.Angles(0, pair[2], 0)
+		local cfs = table.create(#list.parts)
+		for i, rel in ipairs(list.rel) do
+			cfs[i] = base * rel
+		end
+		workspace:BulkMoveTo(list.parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	end
 end
 
 -- every joint but the root turns into a loose ball socket for a while (works on R15 and R6 bodies)
@@ -663,6 +769,7 @@ function SpinningCube.Run(ctx: any): { Player }
 	local floorY: number = ctx.FloorY or 1.4
 	local centre = Vector3.new(0, floorY + CENTER_ABOVE, 0)
 	local low = centre - Vector3.new(0, SUNK, 0)
+	local dip = Vector3.new(0, floorY - DIP, 0)
 	local arenas = workspace:FindFirstChild("Arenas") or workspace
 	local old = arenas:FindFirstChild("SpinningCube")
 	if old then
@@ -692,24 +799,58 @@ function SpinningCube.Run(ctx: any): { Player }
 	local ring = buildRing(folder, nodeDirs)
 	local die = buildDie(folder, low)
 	local ringAt = low
+	local spinAngle = 0
 	placeRing(ring, ringAt)
+	placeSpinners(ring, ringAt, spinAngle)
 	local chains: Chains? = nil
 	local hiddenRig: HiddenRig? = nil
 	local rigFolder: Folder? = nil
-	local function chainsToRing()
+	local function ringPoints(): { Vector3 }
+		local points = table.create(#ring.nodes)
+		for i, node in ipairs(ring.nodes) do
+			points[i] = ringAt + node
+		end
+		return points
+	end
+	-- the chain ends around the scoreboard's hub: together at the hub (spread 0) or as far apart as the ring's
+	-- four holds (spread 1)
+	local function hubPoints(hub: Vector3, spread: number): { Vector3 }
+		local points = table.create(#nodeDirs)
+		for i, dir in ipairs(nodeDirs) do
+			points[i] = hub + dir * (OUTER_R * spread) + Vector3.new(0, 4.5 * spread, 0)
+		end
+		return points
+	end
+	local function layChains(points: { Vector3 })
 		local c = chains
 		if c then
-			local points = table.create(#ring.nodes)
-			for i, node in ipairs(ring.nodes) do
-				points[i] = ringAt + node
-			end
 			layChainsTo(c, points)
 		end
 	end
-	local function chainsToPoint(point: Vector3)
-		local c = chains
-		if c then
-			layChainsTo(c, table.create(#c.chains, point))
+	local function chainsToRing()
+		layChains(ringPoints())
+	end
+	local function smooth(t: number): number
+		local k = math.clamp(t, 0, 1)
+		return k * k * (3 - 2 * k)
+	end
+	local function glideChains(from: { Vector3 }, to: { Vector3 }, seconds: number)
+		if not chains then
+			return
+		end
+		local t0 = os.clock()
+		while true do
+			local t = (os.clock() - t0) / seconds
+			local k = smooth(t)
+			local points = table.create(#from)
+			for i, p in ipairs(from) do
+				points[i] = p:Lerp(to[i], k)
+			end
+			layChains(points)
+			if t >= 1 then
+				return
+			end
+			RunService.Heartbeat:Wait()
 		end
 	end
 
@@ -742,6 +883,7 @@ function SpinningCube.Run(ctx: any): { Player }
 			local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
 			ringAt = from:Lerp(to, t * t * (3 - 2 * t))
 			placeRing(ring, ringAt)
+			placeSpinners(ring, ringAt, spinAngle)
 			if die.model.Parent then
 				die.model:PivotTo(CFrame.new(ringAt) * die.model:GetPivot().Rotation)
 			end
@@ -778,7 +920,7 @@ function SpinningCube.Run(ctx: any): { Player }
 		local index = 0
 		for a = 1, ARCS do
 			local angle = a / ARCS * 2 * math.pi + t * 0.5
-			local from = ringAt + Vector3.new(math.cos(angle) * (RING_R - 2), 0, math.sin(angle) * (RING_R - 2))
+			local from = ringAt + Vector3.new(math.cos(angle) * (INNER_R - 6), 0, math.sin(angle) * (INNER_R - 6))
 			local toward = (ringAt - from).Unit
 			local tilt = Vector3.new(0, (math.random() - 0.5) * 1.2, 0)
 			local to = ringAt - (toward - tilt).Unit * reach
@@ -957,30 +1099,33 @@ function SpinningCube.Run(ctx: any): { Player }
 			board.Parent = f
 			local start = board:GetPivot()
 			local from = rigNow.hubRest.Position
-			chainsToPoint(from)
+			layChains(hubPoints(from, 0))
 			hiddenRig = hideRig(rigNow)
 			local t0 = os.clock()
 			while true do
 				local t = math.clamp((os.clock() - t0) / RIG_TIME, 0, 1)
-				local hubPos = from:Lerp(low, t * t * (3 - 2 * t))
+				local hubPos = from:Lerp(dip, smooth(t))
 				board:PivotTo(start + (hubPos - from))
-				chainsToPoint(hubPos)
+				-- on the way down the chains drift apart, out to where the ring's four holds will be
+				layChains(hubPoints(hubPos, smooth((t - 0.3) / 0.7)))
 				if t >= 1 then
 					break
 				end
 				RunService.Heartbeat:Wait()
 			end
 			board:Destroy()
-			-- under the lava the chains let go of the scoreboard and take hold of the ring
-			chainsToRing()
+			-- under the lava the chains let go of the scoreboard and reach down to the ring
+			glideChains(hubPoints(dip, 1), ringPoints(), CHAIN_SWAP)
 		end
 		-- 3. the chains haul the ring up, with the die held in the middle of it by lightning
 		ctx.SetStatus("The chains are hauling something up out of the lava!")
 		showLightning(true)
 		local started = os.clock()
 		local nextArc = 0
-		lightningStep = RunService.Heartbeat:Connect(function()
+		lightningStep = RunService.Heartbeat:Connect(function(dt: number)
 			local now = os.clock()
+			spinAngle += dt * ORB_SPEED * (1 + 3 * flare)
+			placeSpinners(ring, ringAt, spinAngle)
 			if now >= nextArc then
 				nextArc = now + ARC_EVERY
 				drawLightning(now - started)
@@ -988,6 +1133,22 @@ function SpinningCube.Run(ctx: any): { Player }
 		end)
 		moveRing(low, centre, RISE_TIME)
 		thunder(centre, 0.8)
+		-- Studio test players keep walking back toward the middle of whichever face is on top
+		local spots: { [any]: Vector3 } = {}
+		TestBots.setGoal(function(bot: any, pos: Vector3): Vector3?
+			local spot = spots[bot]
+			if not spot or math.random() < 0.03 then
+				local a = math.random() * 2 * math.pi
+				spot = Vector3.new(math.cos(a), 0, math.sin(a)) * (2 + math.random() * 7)
+				spots[bot] = spot
+			end
+			bot._stuck = 0
+			bot._detourUntil = 0
+			local mid = die.core.Position
+			local to = Vector3.new(mid.X + spot.X * scale, pos.Y, mid.Z + spot.Z * scale)
+			return if horizontal(to - pos).Magnitude > 2 then to else pos
+		end)
+
 		-- everyone onto the top face, spread out
 		local cols = math.max(1, math.ceil(math.sqrt(n)))
 		for i, player in ipairs(players) do
@@ -1030,7 +1191,6 @@ function SpinningCube.Run(ctx: any): { Player }
 			die.core:SetNetworkOwner(nil) -- the server turns it, so it looks the same for everyone
 		end)
 		remote:SetAttribute("Phase", "Spin")
-
 		local t0 = os.clock()
 		local last = t0
 		local phase = math.random() * 2 * math.pi
@@ -1157,7 +1317,7 @@ function SpinningCube.Run(ctx: any): { Player }
 		local reset, resetErr = pcall(function()
 			die.core.Anchored = true
 			flare = 0
-			moveRing(ringAt, low, 3.5)
+			moveRing(ringAt, low, 4)
 			if lightningStep then
 				lightningStep:Disconnect()
 			end
@@ -1168,14 +1328,15 @@ function SpinningCube.Run(ctx: any): { Player }
 				local board = rigNow.template:Clone()
 				local start = board:GetPivot()
 				local rest = rigNow.hubRest.Position
-				board:PivotTo(start + (low - rest))
+				board:PivotTo(start + (dip - rest))
 				board.Parent = f
+				glideChains(ringPoints(), hubPoints(dip, 1), 1)
 				local t0 = os.clock()
 				while true do
-					local t = math.clamp((os.clock() - t0) / RIG_TIME, 0, 1)
-					local hubPos = low:Lerp(rest, t * t * (3 - 2 * t))
+					local t = math.clamp((os.clock() - t0) / 3.5, 0, 1)
+					local hubPos = dip:Lerp(rest, smooth(t))
 					board:PivotTo(start + (hubPos - rest))
-					chainsToPoint(hubPos)
+					layChains(hubPoints(hubPos, 1 - smooth(t / 0.7)))
 					if t >= 1 then
 						break
 					end
