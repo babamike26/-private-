@@ -9,11 +9,15 @@
 -- Touch the lava and you burn. Last one standing wins (if the collapse takes everyone, the last to fall win).
 -- The tower stands on a stone pedestal built at the start of the round, so it doesn't look like it floats.
 -- The climbing ladders only go up to the 3rd floor; above that it's the stairs or the outside ramp.
+-- Two small side towers stand east and west with plank bridges to floors 3 and 5 (the floor-5 bridges burn
+-- through). A stone summit on the top deck outlasts the fire; its tiles drop in the last seconds. Weak spots
+-- break holes in the decks, bronze shields block one bolt, and holding the lightning button charges it.
 -- Lightning: click (or press E / the on-screen button) to shoot a bolt from your hand towards where you clicked;
 -- the first player near its path gets knocked back (1 s cooldown). Client: LavaBoltClient. Remote: ReplicatedStorage.LavaBolt (this round only).
 -- Uses ServerStorage.MiniGameAssets.SiegeTower and .LavaBarrier (built in their final, raised positions).
 
 local Debris = game:GetService("Debris")
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
@@ -28,9 +32,9 @@ local LAVA_FLOOR = -1 -- lava reaches the arena floor at the end of phase 1
 local LAVA_SLOW_AT = 56 -- just under the 3rd floor (deck at 58.2): from here the lava slows down
 local LAVA_MAX = 110 -- tower top deck is at about 118
 local PHASE1 = 6 -- seconds for the lava to fill the pit (the bottom deck goes under at the end)
-local PHASE_FAST = 11 -- seconds for the lava to rise from the arena floor to LAVA_SLOW_AT
-local PHASE_SLOW = 27 -- seconds for the last climb from LAVA_SLOW_AT to LAVA_MAX
-local HOLD = 5 -- seconds at the top before the round ends
+local PHASE_FAST = 13 -- seconds for the lava to rise from the arena floor to LAVA_SLOW_AT
+local PHASE_SLOW = 31 -- seconds for the last climb from LAVA_SLOW_AT to LAVA_MAX
+local HOLD = 8 -- seconds at the top before the round ends
 local FIRE_MIN_Y = 77 -- parts at or above this height (4th floor deck at 78.2 and up) can burn
 local COLLAPSE_AFTER = 18 -- seconds after the fire starts before the burnt top of the tower collapses
 local BURN_MIN, BURN_MAX = 6, 11 -- a burning part breaks off after this many seconds
@@ -46,8 +50,7 @@ local BOLT_LIFT = 46 -- and upward
 local BOLT_SOUND = "rbxasset://sounds/electronicpingshort.wav"
 local TOWER_DROP = 175 -- the tower waits this far below its raised position
 local GLASS_DROP = 127 -- the glass waits this far down (hidden under the arena floor)
-local DOOR_SLIDE = 42 -- the floor first opens just enough for the tower to come up
-local DOOR_FULL = 113 -- then slides all the way open once everyone is on the tower (PitDoor SlideDist)
+local DOOR_FULL = 113 -- the floor slides all the way open (PitDoor SlideDist): the side towers need the whole pit
 local TOWER_RISE_DELAY = 1.5 -- seconds after the doors start opening before the tower starts rising
 local TOWER_RISE_TIME = 7
 local ARENA_R = 210 -- lava radius (just inside the glass)
@@ -55,18 +58,48 @@ local BURN_TIME = 1.2 -- seconds of burning in the lava: the damage over this ti
 local BURN_TICKS = 4 -- the burn damage comes in this many hits (each one flashes the health bar)
 local BURN_SOUND = "rbxassetid://135070355372217" -- "Sizzling" (Creator Store)
 local UP = CFrame.Angles(0, 0, math.rad(90))
+local FLOOR3_Y, FLOOR4_Y, FLOOR5_Y, TOP_Y = 58.2, 78.2, 98.2, 118.2 -- deck tops of the main tower
+local GROUND_Y = -1.8 -- top of the main tower's bottom deck
+local MAIN_HALF0, MAIN_HALF3, MAIN_HALF5 = 38, 27, 20 -- half-widths of the ground deck and floors 3 and 5 (where the bridges leave)
+local MAIN_FLOORS = {
+	{ y = 18.2, half = 30 },
+	{ y = 38.2, half = 30 },
+	{ y = 58.2, half = 27 },
+	{ y = 78.2, half = 24 },
+	{ y = 98.2, half = 20 },
+}
+local SIDE_X = 66 -- the two side towers stand this far east and west of the main tower
+local SIDE_HALF = 11
+local BRIDGE_W = 7
+local BRIDGE_LIFT = 1.1 -- the bridges sit this far above the decks, clear of the deck rim beams
+local BRIDGE_BURN_AFTER = 12 -- seconds after the fire starts before the floor-5 bridges burn through
+local SUMMIT_T = 0.6 -- thickness of the stone tiles on the top deck
+local SUMMIT_BREAK = 15 -- the summit tiles drop over the last this-many seconds (the last 2 s are the cap only)
+local WEAK_EVERY = 3 -- seconds between new weak spots
+local WEAK_WARN = 2.5 -- a weak spot glows this long before it breaks
+local WEAK_SIZE = 7
+local WEAK_MAX = 10
+local SHIELDS = 4 -- shield pickups on the tower at once
+local SHIELD_EVERY = 8 -- seconds before a taken shield is replaced
+local CHARGE_RANGE = 15 -- a full charge adds this much range
+local CHARGE_WIDTH = 2
+local CHARGE_PUSH = 0.8 -- and this share more knockback
+local CHARGE_COOLDOWN = 1 -- and this many seconds more cooldown
+local WOOD_DECK = Color3.fromRGB(150, 110, 70)
+local WOOD_DARK = Color3.fromRGB(96, 66, 40)
+local ROPE = Color3.fromRGB(170, 140, 96)
+local BRONZE_TRIM = Color3.fromRGB(176, 128, 60)
 
 -- ===== helpers =====
 local function animatePivot(model, fromCF, toCF, seconds)
-	local steps = math.max(1, math.floor(seconds * 30))
-	for i = 1, steps do
-		if not model.Parent then
+	local t0 = os.clock()
+	while model.Parent do
+		local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
+		model:PivotTo(fromCF:Lerp(toCF, t * t * (3 - 2 * t)))
+		if t >= 1 then
 			return
 		end
-		local t = i / steps
-		local e = t * t * (3 - 2 * t)
-		model:PivotTo(fromCF:Lerp(toCF, e))
-		task.wait(1 / 30)
+		RunService.Heartbeat:Wait()
 	end
 end
 
@@ -103,24 +136,15 @@ end
 
 local function moveDoors(open, seconds, slideDist)
 	local doors = getDoors()
-	local steps = math.max(1, math.floor(seconds * 30))
-	for i = 1, steps do
-		local t = i / steps
+	local t0 = os.clock()
+	while true do
+		local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
 		local e = t * t * (3 - 2 * t)
 		placeDoors(doors, open and e or (1 - e), slideDist)
-		task.wait(1 / 30)
-	end
-end
-
--- slide the (already dropped) doors from one distance to another
-local function slideDoors(fromDist, toDist, seconds)
-	local doors = getDoors()
-	local steps = math.max(1, math.floor(seconds * 30))
-	for i = 1, steps do
-		local t = i / steps
-		local e = t * t * (3 - 2 * t)
-		placeDoors(doors, 1, fromDist + (toDist - fromDist) * e)
-		task.wait(1 / 30)
+		if t >= 1 then
+			return
+		end
+		RunService.Heartbeat:Wait()
 	end
 end
 
@@ -670,9 +694,366 @@ local function lavaSplash(root, lavaY)
 	fire.Parent = root
 end
 
+-- ===== side towers, bridges, summit, weak floors, shields, lava fountains =====
+local function woodPart(parent, name, size, cf, color, material, collide)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide = collide ~= false
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = material
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+-- a plank bridge along X from x0 (main tower side) to x1 (side tower side), deck top at `top`
+local function buildBridge(parent, name, x0, x1, top)
+	local model = Instance.new("Model")
+	model.Name = name
+	model.Parent = parent
+	local dir = if x1 > x0 then 1 else -1
+	local length = math.abs(x1 - x0)
+	local count = math.max(2, math.floor(length / 4 + 0.5))
+	local step = length / count
+	local planks = {}
+	for i = 1, count do
+		local x = x0 + dir * (i - 0.5) * step
+		local color = if i % 2 == 0 then WOOD_DECK else WOOD_DARK
+		local size = Vector3.new(step - 0.15, 0.8, BRIDGE_W)
+		local plank = woodPart(model, "BridgePlank", size, CFrame.new(x, top - 0.4, 0), color, Enum.Material.WoodPlanks)
+		table.insert(planks, plank)
+	end
+	local mid = (x0 + x1) / 2
+	for _, s in ipairs({ -1, 1 }) do
+		local z = s * (BRIDGE_W / 2 - 0.2)
+		for _, x in ipairs({ x0 + dir * 0.6, x1 - dir * 0.6 }) do
+			woodPart(
+				model,
+				"BridgePost",
+				Vector3.new(0.7, 4, 0.7),
+				CFrame.new(x, top + 2, z),
+				WOOD_DARK,
+				Enum.Material.Wood
+			)
+		end
+		for _, y in ipairs({ top + 3.4, top + 1.8 }) do
+			local rope = Vector3.new(length - 1.2, 0.3, 0.3)
+			woodPart(model, "BridgeRope", rope, CFrame.new(mid, y, z), ROPE, Enum.Material.Fabric, false)
+		end
+		local beam = Vector3.new(length, 0.6, 0.6)
+		woodPart(model, "BridgeBeam", beam, CFrame.new(mid, top - 1.1, z * 0.8), WOOD_DARK, Enum.Material.Wood, false)
+	end
+	-- ramps over the deck rim at both ends (the bridge sits BRIDGE_LIFT above the decks)
+	for _, e in ipairs({ { x = x0, out = -dir }, { x = x1, out = dir } }) do
+		local ramp = Instance.new("WedgePart")
+		ramp.Name = "BridgeRamp"
+		ramp.Anchored = true
+		ramp.Size = Vector3.new(BRIDGE_W, BRIDGE_LIFT, 3.5)
+		local at = Vector3.new(e.x + e.out * 1.75, top - BRIDGE_LIFT / 2, 0)
+		ramp.CFrame = CFrame.lookAt(at, at + Vector3.new(e.out, 0, 0))
+		ramp.Color = WOOD_DECK
+		ramp.Material = Enum.Material.WoodPlanks
+		ramp.Parent = model
+	end
+	return planks
+end
+
+-- a small open timber tower at x = side * SIDE_X with a deck at every floor of the main tower (ground to
+-- floor 5), switchback stairs all the way up, and bridges to the main tower at the ground, floor 3 and floor 5.
+-- Built at its raised position.
+local function buildSideTower(parent, side)
+	local model = Instance.new("Model")
+	model.Name = if side > 0 then "SideTowerEast" else "SideTowerWest"
+	local cx = side * SIDE_X
+	local half = SIDE_HALF
+	local stone = Color3.fromRGB(92, 84, 76)
+	local dark = Color3.fromRGB(64, 58, 52)
+	local base = LAVA_START - 14
+	local footTop = GROUND_Y - 1
+	local column = Vector3.new(half * 2 - 2, footTop - base, half * 2 - 2)
+	local root = woodPart(model, "Column", column, CFrame.new(cx, (base + footTop) / 2, 0), stone, Enum.Material.Slate)
+	model.PrimaryPart = root
+	local cap = Vector3.new(half * 2 + 2, 2, half * 2 + 2)
+	woodPart(model, "Cap", cap, CFrame.new(cx, footTop - 1, 0), dark, Enum.Material.Slate)
+	local postTop = FLOOR5_Y + 5
+	for _, sx in ipairs({ -1, 1 }) do
+		for _, sz in ipairs({ -1, 1 }) do
+			local x, z = cx + sx * (half - 1), sz * (half - 1)
+			local post = Vector3.new(2, postTop - footTop, 2)
+			woodPart(model, "Post", post, CFrame.new(x, (postTop + footTop) / 2, z), WOOD_DARK, Enum.Material.Wood)
+			local tip = Vector3.new(2.6, 1, 2.6)
+			woodPart(model, "PostCap", tip, CFrame.new(x, postTop + 0.5, z), BRONZE_TRIM, Enum.Material.Metal)
+		end
+	end
+	local floors = { GROUND_Y, 18.2, 38.2, FLOOR3_Y, FLOOR4_Y, FLOOR5_Y }
+	local plank = Enum.Material.WoodPlanks
+	for level, y in ipairs(floors) do
+		local top = level == #floors
+		-- the deck: everything but the stairwell strip (z 5..11) that the flight from below comes up through
+		local main = if level == 1 then half * 2 else half + 5
+		local mainZ = if level == 1 then 0 else (-half + 5) / 2
+		woodPart(model, "SideDeck", Vector3.new(half * 2, 1, main), CFrame.new(cx, y - 0.5, mainZ), WOOD_DECK, plank)
+		if level > 1 then
+			woodPart(
+				model,
+				"SideDeck",
+				Vector3.new(2, 1, half - 5),
+				CFrame.new(cx - half + 1, y - 0.5, (half + 5) / 2),
+				WOOD_DECK,
+				plank
+			)
+		end
+		for face = 0, 3 do
+			local a = face * math.pi / 2
+			local out = Vector3.new(math.cos(a), 0, math.sin(a))
+			local at = Vector3.new(cx, y - 1.4, 0) + out * (half - 0.5)
+			woodPart(
+				model,
+				"SideRim",
+				Vector3.new(half * 2, 1.2, 1),
+				CFrame.lookAt(at, at + out),
+				WOOD_DARK,
+				Enum.Material.Wood,
+				false
+			)
+		end
+		if not top then
+			-- flight 1 along z = -8 (rising towards +x), a landing across the +x end, flight 2 back along z = +8
+			for i = 1, 10 do
+				local x1 = cx - 8 + (i - 0.5) * 1.4
+				woodPart(model, "Step", Vector3.new(1.4, 1, 5), CFrame.new(x1, y + i - 0.5, -8), WOOD_DARK, plank)
+				local x2 = cx + 5 - (i - 0.5) * 1.4
+				woodPart(model, "Step", Vector3.new(1.4, 1, 5), CFrame.new(x2, y + 10 + i - 0.5, 8), WOOD_DARK, plank)
+			end
+			woodPart(
+				model,
+				"Landing",
+				Vector3.new(6, 1, half * 2),
+				CFrame.new(cx + half - 3, y + 9.5, 0),
+				WOOD_DECK,
+				plank
+			)
+			for _, f in ipairs({
+				{ z = -8, x0 = cx - 8, x1 = cx + 6, y0 = y, y1 = y + 10 },
+				{ z = 8, x0 = cx + 5, x1 = cx - 9, y0 = y + 10, y1 = y + 20 },
+			}) do
+				for _, dz in ipairs({ -2.7, 2.7 }) do
+					local from = Vector3.new(f.x0, f.y0 - 0.6, f.z + dz)
+					local to = Vector3.new(f.x1, f.y1 - 0.6, f.z + dz)
+					local size = Vector3.new(0.5, 1, (to - from).Magnitude)
+					woodPart(
+						model,
+						"Stringer",
+						size,
+						CFrame.lookAt((from + to) / 2, to),
+						WOOD_DARK,
+						Enum.Material.Wood,
+						false
+					)
+				end
+			end
+		else
+			for k = 0, 7 do
+				local a = k * math.pi / 4
+				local sq = math.max(math.abs(math.cos(a)), math.abs(math.sin(a)))
+				local at = Vector3.new(cx + math.cos(a) / sq * (half - 0.6), y + 1.5, math.sin(a) / sq * (half - 0.6))
+				if k % 2 == 0 and math.abs(at.Z) < 1 then
+					continue
+				end
+				woodPart(model, "Merlon", Vector3.new(2.4, 3, 2.4), CFrame.new(at), WOOD_DARK, Enum.Material.Wood)
+			end
+		end
+	end
+	-- a banner on the outer face
+	local flagX = cx + side * (half + 0.2)
+	local banner = Vector3.new(0.2, 12, 7)
+	woodPart(
+		model,
+		"Banner",
+		banner,
+		CFrame.new(flagX, FLOOR5_Y - 8, 0),
+		Color3.fromRGB(150, 28, 28),
+		Enum.Material.Fabric,
+		false
+	)
+	woodPart(
+		model,
+		"BannerTrim",
+		Vector3.new(0.3, 0.8, 7.4),
+		CFrame.new(flagX, FLOOR5_Y - 1.8, 0),
+		BRONZE_TRIM,
+		Enum.Material.Metal,
+		false
+	)
+	local inner = cx - side * half
+	buildBridge(model, "Bridge0", side * MAIN_HALF0, inner, GROUND_Y + BRIDGE_LIFT)
+	buildBridge(model, "Bridge3", side * MAIN_HALF3, inner, FLOOR3_Y + BRIDGE_LIFT)
+	local burnPlanks = buildBridge(model, "Bridge5", side * MAIN_HALF5, inner, FLOOR5_Y + BRIDGE_LIFT)
+	model.Parent = parent
+	return model, burnPlanks
+end
+
+-- the stone summit: a pillar up the middle of the top floors with a tiled platform on the top deck. The
+-- wooden tower burns away around it; in the last seconds its tiles drop one by one until only the cap is left.
+local function buildSummit(parent, tower)
+	local model = Instance.new("Model")
+	model.Name = "Summit"
+	local stone = Color3.fromRGB(120, 112, 104)
+	local dark = Color3.fromRGB(64, 58, 52)
+	local pillar = Vector3.new(5, TOP_Y - FLOOR4_Y + 0.7, 5)
+	local root =
+		woodPart(model, "Pillar", pillar, CFrame.new(0, (TOP_Y + FLOOR4_Y - 0.7) / 2, 0), stone, Enum.Material.Slate)
+	model.PrimaryPart = root
+	for _, sx in ipairs({ -1, 1 }) do
+		for _, sz in ipairs({ -1, 1 }) do
+			local from = Vector3.new(sx * 2.5, TOP_Y - 15, sz * 2.5)
+			local to = Vector3.new(sx * 12, TOP_Y - 1.2, sz * 12)
+			local size = Vector3.new(1.6, 1.6, (to - from).Magnitude)
+			woodPart(model, "Brace", size, CFrame.lookAt((from + to) / 2, to), dark, Enum.Material.Slate, false)
+		end
+	end
+	local capTop = TOP_Y + SUMMIT_T
+	woodPart(
+		model,
+		"Cap",
+		Vector3.new(8, SUMMIT_T + 1, 8),
+		CFrame.new(0, capTop - (SUMMIT_T + 1) / 2, 0),
+		stone,
+		Enum.Material.Slate
+	)
+	woodPart(
+		model,
+		"CapMark",
+		Vector3.new(4, 0.1, 4),
+		CFrame.new(0, capTop + 0.05, 0),
+		BRONZE_TRIM,
+		Enum.Material.Metal,
+		false
+	)
+	local decks = {}
+	for _, d in ipairs(tower:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name == "TopDeck" then
+			table.insert(decks, d)
+		end
+	end
+	local tiles = {}
+	local span = 16
+	for x = -span + 2, span - 2, 4 do
+		for z = -span + 2, span - 2, 4 do
+			if math.max(math.abs(x), math.abs(z)) > 4 then
+				local over = false
+				for _, d in ipairs(decks) do
+					local l = d.CFrame:PointToObjectSpace(Vector3.new(x, d.Position.Y, z))
+					if math.abs(l.X) <= d.Size.X / 2 + 0.3 and math.abs(l.Z) <= d.Size.Z / 2 + 0.3 then
+						over = true
+						break
+					end
+				end
+				if over then
+					local color = if ((x + z) / 4) % 2 == 0 then stone else dark
+					local size = Vector3.new(3.9, SUMMIT_T, 3.9)
+					local tile = woodPart(
+						model,
+						"SummitTile",
+						size,
+						CFrame.new(x, TOP_Y + SUMMIT_T / 2, z),
+						color,
+						Enum.Material.Slate
+					)
+					table.insert(tiles, tile)
+				end
+			end
+		end
+	end
+	model.Parent = parent
+	return model, tiles
+end
+
+-- lava fountains around the pit while the floor opens
+local function lavaFountains(parent, seconds)
+	local holders = {}
+	for i = 1, 8 do
+		local a = (i - 0.5) / 8 * 2 * math.pi
+		local at = CFrame.new(math.cos(a) * 92, LAVA_START + 1, math.sin(a) * 92)
+		local holder =
+			woodPart(parent, "LavaFountain", Vector3.new(4, 1, 4), at, Color3.new(1, 1, 1), Enum.Material.Neon, false)
+		holder.Transparency = 1
+		holder.CanQuery = false
+		local e = Instance.new("ParticleEmitter")
+		e.Color = ColorSequence.new(Color3.fromRGB(255, 220, 120), Color3.fromRGB(255, 70, 10))
+		e.LightEmission = 0.9
+		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 5), NumberSequenceKeypoint.new(1, 1.5) })
+		e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 0.8) })
+		e.Lifetime = NumberRange.new(1.4, 2.2)
+		e.Speed = NumberRange.new(70, 105)
+		e.Acceleration = Vector3.new(0, -95, 0)
+		e.SpreadAngle = Vector2.new(9, 9)
+		e.EmissionDirection = Enum.NormalId.Top
+		e.Rate = 0
+		e.Parent = holder
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 130, 40)
+		light.Range = 50
+		light.Brightness = 0
+		light.Parent = holder
+		table.insert(holders, { emitter = e, light = light })
+	end
+	task.spawn(function()
+		local t0 = os.clock()
+		local turn = 0
+		while os.clock() - t0 < seconds do
+			turn += 1
+			for i, h in ipairs(holders) do
+				if (i + turn) % 3 == 0 then
+					h.emitter:Emit(26)
+					h.light.Brightness = 5
+				else
+					h.light.Brightness = math.max(0, h.light.Brightness - 2)
+				end
+			end
+			task.wait(0.45)
+		end
+		for _, h in ipairs(holders) do
+			h.light.Brightness = 0
+			Debris:AddItem(h.emitter.Parent, 3)
+		end
+	end)
+end
+
+-- a free spot on one of the main tower's floors (random, away from the edges and from openings)
+local function floorSpot(tower, minY)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { tower }
+	local open = {}
+	for _, f in ipairs(MAIN_FLOORS) do
+		if f.y > minY then
+			table.insert(open, f)
+		end
+	end
+	if #open == 0 then
+		return nil
+	end
+	for _ = 1, 12 do
+		local f = open[math.random(1, #open)]
+		local x = (math.random() * 2 - 1) * (f.half - 5)
+		local z = (math.random() * 2 - 1) * (f.half - 5)
+		local hit = workspace:Raycast(Vector3.new(x, f.y + 7, z), Vector3.new(0, -9, 0), params)
+		local onFloor = hit and hit.Instance.Parent and hit.Instance.Parent.Name == "Floors"
+		if hit and onFloor and math.abs(hit.Position.Y - f.y) < 0.7 then
+			return Vector3.new(x, f.y, z), f
+		end
+	end
+	return nil
+end
+
 function LavaRising.Run(ctx)
 	local arenas = workspace:FindFirstChild("Arenas") or workspace
-	for _, n in ipairs({ "SiegeTower", "LavaBarrier", "RisingLava" }) do
+	for _, n in ipairs({ "SiegeTower", "LavaBarrier", "RisingLava", "LavaExtras" }) do
 		local old = arenas:FindFirstChild(n)
 		if old then
 			old:Destroy()
@@ -682,10 +1063,28 @@ function LavaRising.Run(ctx)
 	local tower = assets.SiegeTower:Clone()
 	addPedestal(tower) -- built at the raised position, then lowered with the tower
 	trimLadders(tower) -- ladders only up to the 3rd floor
+	local extras = Instance.new("Folder")
+	extras.Name = "LavaExtras"
+	extras.Parent = arenas
+	-- everything that rises and sinks with the tower: the summit and the two side towers with their bridges
+	local riders = {}
+	local summit, summitTiles = buildSummit(extras, tower)
+	table.insert(riders, summit)
+	local burnBridges = {}
+	for _, side in ipairs({ -1, 1 }) do
+		local sideTower, planks = buildSideTower(extras, side)
+		table.insert(riders, sideTower)
+		table.insert(burnBridges, planks)
+	end
 	local towerUp = tower:GetPivot()
 	local towerDown = towerUp - Vector3.new(0, TOWER_DROP, 0)
 	tower:PivotTo(towerDown)
 	tower.Parent = arenas
+	local riderUp = {}
+	for i, m in ipairs(riders) do
+		riderUp[i] = m:GetPivot()
+		m:PivotTo(riderUp[i] - Vector3.new(0, TOWER_DROP, 0))
+	end
 	local glass = assets.LavaBarrier:Clone()
 	local glassUp = glass:GetPivot()
 	local glassDown = glassUp - Vector3.new(0, GLASS_DROP, 0)
@@ -696,11 +1095,15 @@ function LavaRising.Run(ctx)
 
 	-- the reveal (players watch from the Emperor's Box): floor splits, glass and tower rise
 	setPitOpen(true)
-	task.spawn(moveDoors, true, 4, DOOR_SLIDE)
+	task.spawn(moveDoors, true, 4, DOOR_FULL)
+	lavaFountains(extras, TOWER_RISE_DELAY + TOWER_RISE_TIME + 2)
 	task.spawn(animatePivot, glass, glassDown, glassUp, 6)
 	local towerUpDone = false
 	task.spawn(function()
 		task.wait(TOWER_RISE_DELAY)
+		for i, m in ipairs(riders) do
+			task.spawn(animatePivot, m, m:GetPivot(), riderUp[i], TOWER_RISE_TIME)
+		end
 		animatePivot(tower, towerDown, towerUp, TOWER_RISE_TIME)
 		towerUpDone = true
 	end)
@@ -710,6 +1113,9 @@ function LavaRising.Run(ctx)
 		task.wait(0.25)
 	end
 	tower:PivotTo(towerUp)
+	for i, m in ipairs(riders) do
+		m:PivotTo(riderUp[i])
+	end
 
 	-- the tower is all the way up: everyone starts on its bottom deck
 	local spots, deckTop = deckSpots(tower, #ctx.Players)
@@ -787,11 +1193,12 @@ function LavaRising.Run(ctx)
 	local boltRemote = Instance.new("RemoteEvent")
 	boltRemote.Name = "LavaBolt"
 	boltRemote.Parent = ReplicatedStorage
+	local shieldOf: { [any]: BasePart } = {} -- a held shield blocks one bolt
 	local nextBolt: { [any]: number } = {}
 	local boltBurning: { [any]: boolean } = {} -- filled in below (players already in the lava can't strike)
 	local boltGate = Remotes.gate("LavaBolt")
 	boltRemote.OnServerEvent:Connect(function(player, ...)
-		local valid, _, aimPoint = boltGate:check(player, ...)
+		local valid, _, aimPoint, charge = boltGate:check(player, ...)
 		if not valid then
 			return
 		end
@@ -806,13 +1213,16 @@ function LavaRising.Run(ctx)
 		if not root then
 			return
 		end
-		nextBolt[player] = now + BOLT_COOLDOWN
-		player:SetAttribute("LavaBoltReadyAt", workspace:GetServerTimeNow() + BOLT_COOLDOWN)
+		charge = if type(charge) == "number" then math.clamp(charge, 0, 1) else 0
+		local cooldown = BOLT_COOLDOWN + CHARGE_COOLDOWN * charge
+		nextBolt[player] = now + cooldown
+		player:SetAttribute("LavaBoltReadyAt", workspace:GetServerTimeNow() + cooldown)
 		-- the bolt flies from the hand towards the clicked point, up to BOLT_RANGE
 		local hand = handPosition(player.Character, root)
 		local toAim = aimPoint - hand
 		local dir = if toAim.Magnitude > 0.1 then toAim.Unit else root.CFrame.LookVector
-		local reach = math.min(BOLT_RANGE, math.max(toAim.Magnitude, 8))
+		local reach = math.min(BOLT_RANGE + CHARGE_RANGE * charge, math.max(toAim.Magnitude, 8))
+		local width = BOLT_WIDTH + CHARGE_WIDTH * charge
 		local aim = Vector3.new(dir.X, 0, dir.Z)
 		aim = if aim.Magnitude > 0.05 then aim.Unit else root.CFrame.LookVector
 		-- the first living player (or test bot) close to that path gets hit
@@ -822,9 +1232,9 @@ function LavaRising.Run(ctx)
 				local r = ctx.GetRoot(other)
 				if r then
 					local along = (r.Position - hand):Dot(dir)
-					if along > 0 and along <= reach + BOLT_WIDTH then
+					if along > 0 and along <= reach + width then
 						local off = ((hand + dir * along) - r.Position).Magnitude
-						if off <= BOLT_WIDTH and along < best then
+						if off <= width and along < best then
 							target, targetRoot, best = other, r, along
 						end
 					end
@@ -836,9 +1246,24 @@ function LavaRising.Run(ctx)
 			return
 		end
 		drawBolt(hand, targetRoot.Position)
+		if charge > 0.5 then
+			drawBolt(hand, targetRoot.Position)
+		end
+		local shield = shieldOf[target]
+		if shield then
+			shieldOf[target] = nil
+			local spark = Instance.new("Explosion")
+			spark.BlastPressure = 0
+			spark.BlastRadius = 3
+			spark.DestroyJointRadiusPercent = 0
+			spark.Position = shield.Position
+			spark.Parent = workspace
+			shield:Destroy()
+			return
+		end
 		local away = Vector3.new(targetRoot.Position.X - root.Position.X, 0, targetRoot.Position.Z - root.Position.Z)
 		away = if away.Magnitude > 0.1 then away.Unit else aim
-		local push = away * BOLT_PUSH + Vector3.new(0, BOLT_LIFT, 0)
+		local push = (away * BOLT_PUSH + Vector3.new(0, BOLT_LIFT, 0)) * (1 + CHARGE_PUSH * charge)
 		if TestBots.isBot(target) then
 			TestBots.push(target, push)
 		else
@@ -850,9 +1275,8 @@ function LavaRising.Run(ctx)
 	end
 
 	-- then the floor slides all the way open around the tower
-	task.spawn(slideDoors, DOOR_SLIDE, DOOR_FULL, 3)
 	for i = 3, 1, -1 do
-		ctx.SetStatus("The floor is opening... climb! " .. i)
+		ctx.SetStatus("The lava is coming... climb! " .. i)
 		task.wait(1)
 	end
 
@@ -862,6 +1286,204 @@ function LavaRising.Run(ctx)
 	local burner = makeBurner(tower)
 	local fireStarted, collapsed = false, false
 	local fireAt = PHASE1 + PHASE_FAST
+	-- weak spots: a patch of deck glows, then breaks; anyone who steps on the hole drops to the floor below
+	local weak = {}
+	local nextWeak = PHASE1
+	local dropped: { [any]: number } = {}
+	local function addWeak(lt)
+		local pos = floorSpot(tower, lavaY + 8)
+		if not pos or #weak >= WEAK_MAX then
+			return
+		end
+		local size = Vector3.new(WEAK_SIZE, 0.3, WEAK_SIZE)
+		local cf = CFrame.new(pos.X, pos.Y + 0.16, pos.Z)
+		local patch = woodPart(extras, "WeakSpot", size, cf, Color3.fromRGB(255, 120, 30), Enum.Material.Neon, false)
+		patch.Transparency = 0.45
+		patch.CanQuery = false
+		table.insert(weak, { part = patch, pos = pos, breakAt = lt + WEAK_WARN, broken = false })
+	end
+	local function stepWeak(lt)
+		for i = #weak, 1, -1 do
+			local w = weak[i]
+			local gone = w.pos.Y < lavaY or (collapsed and w.pos.Y >= FIRE_MIN_Y)
+			if gone or not w.part.Parent then
+				w.part:Destroy()
+				table.remove(weak, i)
+			elseif not w.broken then
+				w.part.Transparency = 0.25 + 0.3 * math.abs(math.sin(lt * 9))
+				if lt >= w.breakAt then
+					w.broken = true
+					w.part.Material = Enum.Material.SmoothPlastic
+					w.part.Color = Color3.new(0, 0, 0)
+					w.part.Transparency = 0
+					for _ = 1, 4 do
+						local off = Vector3.new(math.random(-2, 2), -1.6, math.random(-2, 2))
+						local plank = woodPart(
+							extras,
+							"BrokenPlank",
+							Vector3.new(1.2, 0.5, 4),
+							CFrame.new(w.pos + off),
+							WOOD_DECK,
+							Enum.Material.WoodPlanks,
+							false
+						)
+						plank.Anchored = false
+						plank.AssemblyAngularVelocity = Vector3.new(math.random(-6, 6), 0, math.random(-6, 6))
+						Debris:AddItem(plank, 3)
+					end
+				end
+			end
+		end
+		local now = os.clock()
+		for _, player in ipairs(ctx.GetAlive()) do
+			local root = ctx.GetRoot(player)
+			if root and now - (dropped[player] or 0) > 1 then
+				for _, w in ipairs(weak) do
+					local d = root.Position - w.pos
+					local inside = math.abs(d.X) < WEAK_SIZE / 2 and math.abs(d.Z) < WEAK_SIZE / 2
+					if w.broken and inside and d.Y > 1 and d.Y < 5 then
+						dropped[player] = now
+						ctx.Teleport(player, root.CFrame - Vector3.new(0, 7.5, 0))
+						break
+					end
+				end
+			end
+		end
+	end
+
+	-- shield pickups: walk into one to carry it; it blocks one lightning bolt
+	local pickups = {}
+	local nextShield = 0
+	local function addShield()
+		local pos = floorSpot(tower, lavaY + 12)
+		if not pos then
+			return
+		end
+		local cf = CFrame.new(pos.X, pos.Y + 2.6, pos.Z)
+		local disc =
+			woodPart(extras, "ShieldPickup", Vector3.new(0.5, 3.4, 3.4), cf, BRONZE_TRIM, Enum.Material.Metal, false)
+		disc.Shape = Enum.PartType.Cylinder
+		disc.CanQuery = false
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 210, 120)
+		light.Range = 12
+		light.Parent = disc
+		table.insert(pickups, { part = disc, pos = pos })
+	end
+	local function giveShield(player, root)
+		local character = root.Parent
+		local arm = character and (character:FindFirstChild("LeftLowerArm") or character:FindFirstChild("Left Arm"))
+		local onto = if arm and arm:IsA("BasePart") then arm else root
+		local disc = Instance.new("Part")
+		disc.Name = "LavaShield"
+		disc.Shape = Enum.PartType.Cylinder
+		disc.Size = Vector3.new(0.4, 3, 3)
+		disc.Color = BRONZE_TRIM
+		disc.Material = Enum.Material.Metal
+		disc.CanCollide = false
+		disc.CanQuery = false
+		disc.Massless = true
+		disc.CFrame = onto.CFrame * CFrame.new(if onto == root then -1.9 else -0.7, 0, 0)
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = onto
+		weld.Part1 = disc
+		weld.Parent = disc
+		disc.Parent = character
+		shieldOf[player] = disc
+	end
+	local function stepShields(lt)
+		for i = #pickups, 1, -1 do
+			local s = pickups[i]
+			if s.pos.Y < lavaY + 1 or (collapsed and s.pos.Y >= FIRE_MIN_Y) then
+				s.part:Destroy()
+				table.remove(pickups, i)
+			else
+				s.part.CFrame = CFrame.new(s.pos.X, s.pos.Y + 2.6 + math.sin(lt * 2) * 0.3, s.pos.Z)
+					* CFrame.Angles(0, lt * 2, 0)
+				for _, player in ipairs(ctx.GetAlive()) do
+					local root = ctx.GetRoot(player)
+					if root and not shieldOf[player] and (root.Position - s.part.Position).Magnitude < 4.5 then
+						giveShield(player, root)
+						s.part:Destroy()
+						table.remove(pickups, i)
+						nextShield = lt + SHIELD_EVERY
+						break
+					end
+				end
+			end
+		end
+		if #pickups < SHIELDS and lt >= nextShield then
+			nextShield = lt + 1
+			addShield()
+		end
+	end
+
+	-- the floor-5 bridges burn through, plank by plank from the main tower outwards
+	local bridgeLit, bridgeNext, bridgeIndex = false, 0, 0
+	local function stepBridges(lt)
+		if lt < fireAt + BRIDGE_BURN_AFTER - 6 then
+			return
+		end
+		if not bridgeLit then
+			bridgeLit = true
+			for _, planks in ipairs(burnBridges) do
+				for i, plank in ipairs(planks) do
+					if i % 2 == 1 then
+						local fire = Instance.new("Fire")
+						fire.Size = 6
+						fire.Heat = 8
+						fire.Parent = plank
+					end
+					plank.Color = CHAR
+				end
+			end
+		end
+		if lt >= fireAt + BRIDGE_BURN_AFTER and lt >= bridgeNext then
+			bridgeNext = lt + 0.45
+			bridgeIndex += 1
+			for _, planks in ipairs(burnBridges) do
+				local plank = planks[bridgeIndex]
+				if plank and plank.Parent then
+					plank.Anchored = false
+					plank.CanCollide = false
+					Debris:AddItem(plank, 3)
+				end
+			end
+		end
+	end
+
+	-- the summit tiles drop in the last seconds, outside first, until only the cap is left
+	local tileOrder = {}
+	for _, tile in ipairs(summitTiles) do
+		tileOrder[tile] = math.max(math.abs(tile.Position.X), math.abs(tile.Position.Z)) + math.random() * 3
+	end
+	table.sort(summitTiles, function(a, b)
+		return tileOrder[a] > tileOrder[b]
+	end)
+	local summitIndex = 0
+	local function stepSummit(t, total)
+		local from = total - SUMMIT_BREAK
+		if t < from or #summitTiles == 0 then
+			return
+		end
+		local due = math.floor((t - from) / (SUMMIT_BREAK - 2) * #summitTiles)
+		while summitIndex < math.min(due, #summitTiles) do
+			summitIndex += 1
+			local tile = summitTiles[summitIndex]
+			if tile.Parent then
+				tile.Color = Color3.fromRGB(255, 120, 30)
+				tile.Material = Enum.Material.Neon
+				task.delay(0.8, function()
+					if tile.Parent then
+						tile.Anchored = false
+						tile.CanCollide = false
+						Debris:AddItem(tile, 3)
+					end
+				end)
+			end
+		end
+	end
+
 	local ok, err = pcall(function()
 		local t0 = os.clock()
 		local total = PHASE1 + PHASE_FAST + PHASE_SLOW + HOLD
@@ -907,6 +1529,16 @@ function LavaRising.Run(ctx)
 				collapsed = true
 				burner.collapse()
 			end
+			if not paused then
+				if lt >= nextWeak then
+					nextWeak = lt + WEAK_EVERY
+					addWeak(lt)
+				end
+				stepWeak(lt)
+				stepShields(lt)
+				stepBridges(lt)
+				stepSummit(t, total)
+			end
 			for _, player in ipairs(ctx.GetAlive()) do
 				local root = ctx.GetRoot(player)
 				if not root then
@@ -939,7 +1571,8 @@ function LavaRising.Run(ctx)
 					elseif lt < PHASE1 then "Climb the tower! Lava filling the pit"
 					elseif not fireStarted then "Lava rising fast!"
 					elseif not collapsed then "The top of the tower is on fire!"
-					else "The tower is collapsing!"
+					elseif t < total - SUMMIT_BREAK then "The tower is collapsing! Get to the stone summit!"
+					else "The summit is breaking apart! Last one standing wins!"
 				ctx.SetStatus(string.format("%s | %d left | %ds", msg, left, math.max(0, math.ceil(total - t))))
 			end
 			task.wait(0.1)
@@ -949,6 +1582,9 @@ function LavaRising.Run(ctx)
 		warn("Lava Rising error: " .. tostring(err))
 	end
 	roundOver = true
+	for _, disc in pairs(shieldOf) do
+		disc:Destroy()
+	end
 	boltRemote:Destroy()
 	for _, player in ipairs(ctx.Players) do
 		player:SetAttribute("LavaBoltReadyAt", nil)
@@ -982,6 +1618,11 @@ function LavaRising.Run(ctx)
 			task.wait(1 / 30)
 		end
 		local done = 0
+		for _, m in ipairs(riders) do
+			if m.Parent then
+				task.spawn(animatePivot, m, m:GetPivot(), m:GetPivot() - Vector3.new(0, TOWER_DROP, 0), 6)
+			end
+		end
 		task.spawn(function()
 			animatePivot(tower, tower:GetPivot(), towerDown, 6)
 			done += 1
@@ -998,6 +1639,7 @@ function LavaRising.Run(ctx)
 		tower:Destroy()
 		glass:Destroy()
 		lava:Destroy()
+		extras:Destroy()
 	end)
 	return winners
 end
