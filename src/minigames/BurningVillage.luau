@@ -15,6 +15,8 @@
 -- and the pit doors close (door code copied from ChariotDodge). Server-only; no client script.
 
 local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
 local RunService = game:GetService("RunService")
 
 local BurningVillage = {}
@@ -257,6 +259,7 @@ type House = {
 	state: string, -- "standing" | "burning" | "collapsed"
 	fire: BasePart?,
 	height: number, -- top of the roof slab above the ground
+	ladder: Vector3, -- foot of the ladder
 }
 
 local function weld(a: BasePart, b: BasePart)
@@ -442,6 +445,7 @@ local function buildHouse(parent: Instance, base: CFrame, storeys: number, rng: 
 		state = "standing",
 		fire = nil,
 		height = storeys * STOREY_H,
+		ladder = (base * CFrame.new(ladderX * (half + 1), 0, 0)).Position,
 	}
 end
 
@@ -936,6 +940,28 @@ function BurningVillage.Run(ctx: any): { Player }
 		local p = spots[(i - 1) % #spots + 1]
 		ctx.Teleport(player, CFrame.lookAt(p, Vector3.new(0, p.Y, 0)))
 	end
+
+	-- Studio test players run for the ladder of the nearest house that is still standing and not on fire,
+	-- climb it and wait on the roof; when their house catches fire they pick another
+	TestBots.setGoal(function(_bot: any, pos: Vector3): Vector3?
+		local best: House? = nil
+		local bestD = math.huge
+		for _, h in ipairs(houses) do
+			if h.state == "standing" then
+				local d = (h.ladder - pos).Magnitude
+				if d < bestD then
+					best, bestD = h, d
+				end
+			end
+		end
+		if not best then
+			return nil
+		end
+		local onRoof = pos.Y > best.centre.Y + best.height + 1
+			and math.abs(pos.X - best.centre.X) < HOUSE_W / 2 + 3
+			and math.abs(pos.Z - best.centre.Z) < HOUSE_W / 2 + 3
+		return if onRoof then best.centre + Vector3.new(0, best.height + 3, 0) else best.ladder
+	end)
 
 	-- ===== the round =====
 	local doors = doorInfos()
