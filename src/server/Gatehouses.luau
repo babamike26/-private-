@@ -134,49 +134,40 @@ local function buildGates(parent: Instance, floorY: number): { Gate }
 		end
 		archFill("Shadow", 0.15, black, Enum.Material.Neon, 0)
 		for i = 1, GATE_VEILS do
-			archFill("ShadowVeil", -(i - 0.5) * (D * 0.8 / GATE_VEILS), black, Enum.Material.SmoothPlastic, 0.5)
+			archFill("ShadowVeil", -(i - 0.5) * (D * 0.8 / GATE_VEILS), black, Enum.Material.Neon, 0.5)
 		end
-		-- the lining of the passage darkens with depth
-		local slices = 4
+		-- the lining of the passage is one unlit black all the way in: no bands, and the veils leave no line on it
 		local ring = 12
-		for i = 1, slices do
-			local k = (i - 0.5) / slices -- 0 at the mouth, 1 at the back
-			local z = -D + (i - 0.5) * (D / slices)
-			local shade = Color3.fromRGB(78, 68, 58):Lerp(black, 0.25 + 0.75 * k)
-			local len = D / slices + 0.05
-			for _, s in ipairs({ -1, 1 }) do
-				block(
-					"PassageWall",
-					Vector3.new(0.4, S, len),
-					CFrame.new(s * (R - 0.2), S / 2, z),
-					shade,
-					Enum.Material.Concrete,
-					false
-				)
-			end
-			for j = 1, ring do
-				local a = (j - 0.5) / ring * math.pi
-				local cf = CFrame.new(math.cos(a) * (R - 0.2), S + math.sin(a) * (R - 0.2), z)
-					* CFrame.Angles(0, 0, a - math.pi / 2)
-				block(
-					"PassageVault",
-					Vector3.new(math.pi * R / ring + 0.15, 0.4, len),
-					cf,
-					shade,
-					Enum.Material.Concrete,
-					false
-				)
-			end
-			local ground = Color3.fromRGB(150, 128, 92):Lerp(black, k)
-			block(
-				"PassageFloor",
-				Vector3.new(R * 2, 0.12, len),
-				CFrame.new(0, 0.5, z),
-				ground,
-				Enum.Material.Sand,
-				false
-			)
+		block(
+			"PassageWall",
+			Vector3.new(0.4, S, D),
+			CFrame.new(-(R - 0.2), S / 2, -D / 2),
+			black,
+			Enum.Material.Neon,
+			false
+		)
+		block(
+			"PassageWall",
+			Vector3.new(0.4, S, D),
+			CFrame.new(R - 0.2, S / 2, -D / 2),
+			black,
+			Enum.Material.Neon,
+			false
+		)
+		for j = 1, ring do
+			local a = (j - 0.5) / ring * math.pi
+			local cf = CFrame.new(math.cos(a) * (R - 0.2), S + math.sin(a) * (R - 0.2), -D / 2)
+				* CFrame.Angles(0, 0, a - math.pi / 2)
+			block("PassageVault", Vector3.new(math.pi * R / ring + 0.15, 0.4, D), cf, black, Enum.Material.Neon, false)
 		end
+		block(
+			"PassageFloor",
+			Vector3.new(R * 2, 0.12, D - 1),
+			CFrame.new(0, 0.5, -(D - 1) / 2),
+			black,
+			Enum.Material.Neon,
+			false
+		)
 		-- the stone archway: piers, imposts and a ring of voussoirs with a keystone
 		local T = 4 -- thickness of the stonework around the opening
 		for _, s in ipairs({ -1, 1 }) do
