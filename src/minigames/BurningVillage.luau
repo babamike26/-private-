@@ -362,8 +362,8 @@ local function buildHouse(parent: Instance, base: CFrame, storeys: number, rng: 
 					"Wall",
 					Vector3.new(1, wallH, HOUSE_W - 2),
 					base * CFrame.new(x * (half - 0.5), y0 + wallH / 2, 0),
-					if k % 2 == 0 then TIMBER else wall,
-					if k % 2 == 0 then Enum.Material.WoodPlanks else Enum.Material.Plaster
+					wall,
+					Enum.Material.Plaster
 				)
 			)
 		end
