@@ -55,6 +55,9 @@ local FINALE_CHARIOTS = 13
 local CRASH_FIRST, CRASH_EVERY = 16, 11 -- seconds: the first crash or lost wheel, then roughly this often
 local WRECK_TIME = 5 -- a wrecked cart knocks players down for this long
 local WRECK_R = 9
+local HERD = 4 -- riderless horse teams kept running among the chariots
+local HERD_FIRST, HERD_EVERY = 8, 5 -- seconds: the first one out of a gate, then one this often while short
+local HERD_TIME = 24 -- about this long on the sand before a herd team heads back to a gate
 local LOOSE_TIME = 11 -- loose horses run wild this long, then head back to a gate
 local ENDING_TIME = 7 -- at most this long for the chariots to drive back into the gates after the round
 local FALL_DEPTH = 14 -- this far under the sand you are in the lava of a fallen band
@@ -1297,7 +1300,8 @@ function ChariotDodge.Run(ctx: any): { Player }
 	end
 
 	-- a chariot drives out of a gate onto the outer loop; it reaches the inner loops by swerving
-	local function addChariot(speed: number)
+	local pendingHerd = 0
+	local function addChariot(speed: number, herd: boolean?)
 		local open: { Gate } = {}
 		for _, g in ipairs(gates) do
 			local a = mergeAngle(g)
@@ -1321,15 +1325,61 @@ function ChariotDodge.Run(ctx: any): { Player }
 			return -- no gate has room right now; try again next time
 		end
 		local gate = open[math.random(1, #open)]
-		pending += 1
+		if herd then
+			pendingHerd += 1
+		else
+			pending += 1
+		end
 		flash(rings[#LOOPS], WARN_TIME)
 		task.delay(WARN_TIME, function()
-			pending -= 1
+			if herd then
+				pendingHerd -= 1
+			else
+				pending -= 1
+			end
 			if roundOver then
 				return
 			end
 			local model, bones = buildChariot(folder, floorY)
 			local pace = 0.75 + math.random() * 0.55
+			if herd then
+				-- horses only: the cart, wheels and driver never leave the gate
+				pace = 1.05 + math.random() * 0.45
+				local keep: { Bone } = {}
+				local drop: { Bone } = {}
+				local horse: BasePart? = nil
+				local kept: { [Instance]: boolean } = {}
+				for _, b in ipairs(bones) do
+					if b.kind == "cart" or b.kind == "wheel" or b.kind == "driver" or b.kind == "cape" then
+						table.insert(drop, b)
+					else
+						table.insert(keep, b)
+						kept[b.part] = true
+						for _, joined in ipairs(b.part:GetConnectedParts(true)) do
+							kept[joined] = true
+						end
+						if b.kind == "body" then
+							horse = horse or b.part
+						end
+					end
+				end
+				for _, b in ipairs(drop) do
+					for _, child in ipairs(b.part:GetChildren()) do
+						if horse and (child:IsA("Sound") or child:IsA("ParticleEmitter")) then
+							child.Parent = horse
+						end
+					end
+					for _, joined in ipairs(b.part:GetConnectedParts(true)) do
+						if not kept[joined] then
+							joined:Destroy()
+						end
+					end
+					if not kept[b.part] then
+						b.part:Destroy()
+					end
+				end
+				bones = keep
+			end
 			table.insert(chariots, {
 				model = model,
 				anim = bones,
@@ -1346,8 +1396,8 @@ function ChariotDodge.Run(ctx: any): { Player }
 				entry = 0,
 				pos = gate.out * ENTRY_R,
 				dir = -gate.out,
-				loose = false,
-				looseUntil = 0,
+				loose = herd == true,
+				looseUntil = if herd then os.clock() + HERD_TIME * (0.7 + math.random() * 0.6) else 0,
 				ram = nil,
 				leaving = false,
 				exit = nil,
@@ -1707,6 +1757,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 		local warning: string? = nil
 		local warnUntil = 0
 		local nextCrash = CRASH_FIRST
+		local nextHerd = HERD_FIRST
 		while ctx.ShouldContinue() do
 			local t = os.clock() - t0
 			if t > ROUND_TIME then
@@ -1730,7 +1781,19 @@ function ChariotDodge.Run(ctx: any): { Player }
 				maxChariots = FINALE_CHARIOTS
 				speed *= 1.08
 			end
-			if t >= nextAdd and #chariots + pending < maxChariots then
+			local teams, herdNow = 0, 0
+			for _, c in ipairs(chariots) do
+				if not c.loose then
+					teams += 1
+				elseif not c.leaving then
+					herdNow += 1
+				end
+			end
+			if t >= nextHerd and t < ROUND_TIME - 6 and herdNow + pendingHerd < HERD then
+				nextHerd = t + HERD_EVERY * (0.7 + math.random() * 0.6)
+				addChariot(speed, true)
+			end
+			if t >= nextAdd and teams + pending < maxChariots then
 				nextAdd = t + (if finale then 0.7 else 1.7)
 				addChariot(speed)
 			end
