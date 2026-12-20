@@ -1,8 +1,8 @@
 --!strict
 -- BurningVillage (ModuleScript in ServerStorage > MiniGames)
 -- A Roman village of tall houses stands round the arena. The pit doors slide open and a volcano rises out
--- of the pit while the pit fills with lava to the brim; then it erupts. Rivers of lava run down the
--- mountain to the pit. Lava bombs arc out of the crater: a bomb sets fire to any house it lands on
+-- of the pit while the pit fills with lava to the brim; then it erupts. Lava cascades down the mountain
+-- step by step (a fall down each step, a pool across it) to the pit. Lava bombs arc out of the crater: a bomb sets fire to any house it lands on
 -- or beside, and anyone it lands on is out. Lava runs down the mountain (its rock is deadly to touch once
 -- it erupts), floods the arena and keeps rising until one player is left.
 -- The houses are built from real physics pieces welded together on a stone footing (stucco walls, a red
@@ -45,8 +45,8 @@ local CONE_LAYER_H = 5.5 -- 77 studs tall
 local CONE_BASE_R = 104 -- the pit is 109
 local CONE_TOP_R = 26
 local RIVERS = 7 -- rivers of lava running down the mountain
-local RIVER_TIME = 11 -- seconds for a river to run from the crater to the foot of the mountain
-local RIVER_PULSES = 4 -- bright surges moving down each river
+local RIVER_TIME = 13 -- seconds for a river to pour from the crater down to the pit
+local RIVER_PULSES = 5 -- bright surges running down each river
 local PIT_R = 108.6 -- the lava in the pit, round the foot of the mountain
 local PIT_LAVA_Y = -40
 
@@ -92,6 +92,8 @@ local ROOF = Color3.fromRGB(184, 88, 52)
 local ROOF_DARK = Color3.fromRGB(160, 74, 46)
 local CHARRED = Color3.fromRGB(45, 32, 26)
 local LAVA = Color3.fromRGB(255, 100, 20)
+local LAVA_BRIGHT = Color3.fromRGB(255, 128, 28)
+local LAVA_HOT = Color3.fromRGB(255, 210, 100)
 local ROCK = Color3.fromRGB(52, 46, 44)
 local ROCK_DARK = Color3.fromRGB(36, 32, 32)
 
@@ -665,133 +667,6 @@ function BurningVillage.Run(ctx: any): { Player }
 		pitLava.CFrame = CFrame.new(0, PIT_LAVA_Y + h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
 	end
 
-	-- ===== rivers of lava down the mountain =====
-	-- Each river is one glowing strip lying on the corners of the steps. It grows from the crater down to
-	-- the brim of the pit, with fire at its head, and bright surges keep sliding down it.
-	type River = {
-		strip: BasePart,
-		head: BasePart,
-		pulses: { BasePart },
-		from: Vector3,
-		dir: Vector3,
-		length: number,
-		width: number,
-		delay: number,
-		speed: number,
-		phase: number,
-	}
-	local rivers: { River } = {}
-	local function buildRivers()
-		local yTop = floorY - 1 + CONE_LAYERS * CONE_LAYER_H
-		local yBottom = floorY - 1 + CONE_LAYER_H
-		local rTop = coneRadius(yTop - CONE_LAYER_H + 1, floorY)
-		local rBottom = coneRadius(floorY, floorY)
-		local slope = (yTop - yBottom) / (rTop - rBottom) -- height lost per stud outward (negative)
-		local rEnd = rBottom + (floorY - 0.4 - yBottom) / slope
-		for i = 1, RIVERS do
-			local a = (i + math.random() * 0.5) / RIVERS * 2 * math.pi
-			local out = Vector3.new(math.cos(a), 0, math.sin(a))
-			local from = out * (rTop - 2) + Vector3.new(0, yTop + 0.6 - slope * 2, 0)
-			local to = out * rEnd + Vector3.new(0, floorY + 0.2, 0)
-			local width = 6 + math.random() * 6
-			local strip =
-				part(fx, "LavaRiver", Vector3.new(width, 1.6, 0.2), CFrame.new(from), LAVA, Enum.Material.Neon)
-			strip.CanCollide = false
-			strip.CanQuery = false
-			strip.CastShadow = false
-			strip.Transparency = 1
-			local head = part(fx, "RiverHead", Vector3.one, CFrame.new(from), LAVA, Enum.Material.SmoothPlastic)
-			head.Transparency = 1
-			head.CanCollide = false
-			head.CanQuery = false
-			local fire = Instance.new("Fire")
-			fire.Size = 14
-			fire.Heat = 6
-			fire.Color = Color3.fromRGB(255, 120, 30)
-			fire.SecondaryColor = Color3.fromRGB(255, 220, 60)
-			fire.Enabled = false
-			fire.Parent = head
-			local smoke = Instance.new("Smoke")
-			smoke.Color = Color3.fromRGB(60, 52, 48)
-			smoke.Opacity = 0.25
-			smoke.Size = 8
-			smoke.RiseVelocity = 8
-			smoke.Enabled = false
-			smoke.Parent = head
-			local light = Instance.new("PointLight")
-			light.Color = LAVA
-			light.Range = 36
-			light.Brightness = 2
-			light.Enabled = false
-			light.Parent = head
-			local pulses: { BasePart } = {}
-			for _ = 1, RIVER_PULSES do
-				local pulse = part(
-					fx,
-					"LavaSurge",
-					Vector3.new(width * 0.62, 2, 4 + math.random() * 5),
-					CFrame.new(from),
-					Color3.fromRGB(255, 205, 90),
-					Enum.Material.Neon
-				)
-				pulse.CanCollide = false
-				pulse.CanQuery = false
-				pulse.CastShadow = false
-				pulse.Transparency = 1
-				table.insert(pulses, pulse)
-			end
-			table.insert(rivers, {
-				strip = strip,
-				head = head,
-				pulses = pulses,
-				from = from,
-				dir = (to - from).Unit,
-				length = (to - from).Magnitude,
-				width = width,
-				delay = math.random() * 4,
-				speed = 0.8 + math.random() * 0.5,
-				phase = math.random(),
-			})
-		end
-	end
-	local function stepRivers(t: number)
-		for _, r in ipairs(rivers) do
-			local k = math.clamp((t - r.delay) * r.speed / RIVER_TIME, 0, 1)
-			if k <= 0 then
-				continue
-			end
-			local reach = r.length * (1 - (1 - k) * (1 - k) * 0.35 - 0.65 * (1 - k)) -- quick at first, slowing at the foot
-			reach = math.max(1, math.min(r.length, reach))
-			local look = CFrame.lookAt(r.from, r.from + r.dir)
-			r.strip.Transparency = 0
-			r.strip.Size = Vector3.new(r.width, 1.6, reach)
-			r.strip.CFrame = look * CFrame.new(0, 0, -reach / 2)
-			r.head.CFrame = look * CFrame.new(0, 1, -reach)
-			for _, child in ipairs(r.head:GetChildren()) do
-				if child:IsA("Fire") or child:IsA("Smoke") or child:IsA("PointLight") then
-					(child :: any).Enabled = true
-				end
-			end
-			-- surges slide down the part of the river that is flowing
-			for i, pulse in ipairs(r.pulses) do
-				local along = ((t * 0.16 * r.speed + r.phase + i / RIVER_PULSES) % 1) * r.length
-				if along < reach - 3 then
-					pulse.Transparency = 0.15 + 0.25 * math.abs(math.sin(t * 3 + i))
-					pulse.CFrame = look * CFrame.new(0, 0.25, -along)
-				else
-					pulse.Transparency = 1
-				end
-			end
-		end
-	end
-	local function setLava(level: number)
-		lavaLevel = level
-		local h = math.max(0.2, level - (floorY - 1.1))
-		lava.Transparency = if level > floorY - 1 then 0 else 1
-		lava.Size = Vector3.new(h, LAVA_R * 2, LAVA_R * 2)
-		lava.CFrame = CFrame.new(0, floorY - 1.1 + h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
-	end
-
 	-- ===== fire =====
 	local function embers(pos: Vector3, big: boolean?)
 		local holder = part(fx, "Embers", Vector3.one, CFrame.new(pos), LAVA, Enum.Material.SmoothPlastic)
@@ -983,6 +858,205 @@ function BurningVillage.Run(ctx: any): { Player }
 		end
 	end
 
+	-- ===== lava cascading down the mountain =====
+	-- A river is a chain of pieces that follow the steps of the cone: a sheet of lava falling down the face
+	-- of a step, then a pool spreading across the step below, then the next fall, wandering a little to one
+	-- side or the other as it goes and getting wider on the way down. The pieces appear one after another
+	-- (each fall pours down, each pool spreads out) from the crater to the pit, and bright surges keep
+	-- running down the chain: dropping down the falls, sliding across the pools.
+	type Segment = {
+		part: BasePart,
+		fall: boolean, -- a fall down a step face (else a pool on a step)
+		at: CFrame, -- where the lava enters this piece: -Z is the way it flows, Y is up
+		length: number,
+		width: number,
+		start: number, -- seconds after the river starts
+		time: number,
+		done: boolean,
+	}
+	type River = {
+		segments: { Segment },
+		pulses: { BasePart },
+		head: BasePart,
+		total: number, -- seconds for the lava to reach the pit
+		delay: number,
+		phase: number,
+	}
+	local rivers: { River } = {}
+	local function buildRivers()
+		local function layerRadius(k: number): number
+			return coneRadius(floorY - 1 + (k - 1) * CONE_LAYER_H + 1, floorY)
+		end
+		local function layerTop(k: number): number
+			return floorY - 1 + k * CONE_LAYER_H
+		end
+		for i = 1, RIVERS do
+			local angle = (i + math.random() * 0.5) / RIVERS * 2 * math.pi
+			local width = 4 + math.random() * 3
+			local segments: { Segment } = {}
+			local clock = 0
+			local function add(fall: boolean, at: CFrame, length: number, seconds: number)
+				local p = part(
+					fx,
+					if fall then "LavaFall" else "LavaPool",
+					Vector3.new(width, 0.2, 0.2),
+					at,
+					if #segments % 2 == 0 then LAVA else LAVA_BRIGHT,
+					Enum.Material.Neon
+				)
+				p.CanCollide = false
+				p.CanQuery = false
+				p.CastShadow = false
+				p.Transparency = 1
+				table.insert(segments, {
+					part = p,
+					fall = fall,
+					at = at,
+					length = length,
+					width = width,
+					start = clock,
+					time = seconds,
+					done = false,
+				})
+				clock += seconds
+			end
+			-- out of the crater across the top step, then down: a fall and a pool for every step
+			local rIn = CONE_TOP_R - 5
+			for k = CONE_LAYERS, 1, -1 do
+				local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+				local r = layerRadius(k)
+				local top = layerTop(k)
+				local from = out * rIn + Vector3.new(0, top + 0.3, 0)
+				add(false, CFrame.lookAt(from, from + out), r - rIn + 0.9, 0.5 + math.random() * 0.25)
+				-- over the edge and down the face of this step (the last one drops into the pit)
+				local drop = if k > 1 then CONE_LAYER_H else top - (floorY - 0.7)
+				local lip = out * (r + 0.45) + Vector3.new(0, top + 0.3, 0)
+				add(true, CFrame.lookAt(lip, lip - Vector3.yAxis, out), drop + 0.3, 0.28 + math.random() * 0.12)
+				rIn = r
+				-- it wanders and spreads as it goes down
+				angle += (math.random() - 0.5) * 5 / r
+				width = math.min(13, width * (1.02 + math.random() * 0.1))
+			end
+			local head = part(fx, "RiverHead", Vector3.one, segments[1].at, LAVA, Enum.Material.SmoothPlastic)
+			head.Transparency = 1
+			head.CanCollide = false
+			head.CanQuery = false
+			local fire = Instance.new("Fire")
+			fire.Size = 12
+			fire.Heat = 6
+			fire.Color = Color3.fromRGB(255, 120, 30)
+			fire.SecondaryColor = Color3.fromRGB(255, 220, 60)
+			fire.Enabled = false
+			fire.Parent = head
+			local smoke = Instance.new("Smoke")
+			smoke.Color = Color3.fromRGB(60, 52, 48)
+			smoke.Opacity = 0.25
+			smoke.Size = 8
+			smoke.RiseVelocity = 8
+			smoke.Enabled = false
+			smoke.Parent = head
+			local light = Instance.new("PointLight")
+			light.Color = LAVA
+			light.Range = 36
+			light.Brightness = 2
+			light.Enabled = false
+			light.Parent = head
+			local pulses: { BasePart } = {}
+			for _ = 1, RIVER_PULSES do
+				local pulse = part(fx, "LavaSurge", Vector3.one, segments[1].at, LAVA_HOT, Enum.Material.Neon)
+				pulse.CanCollide = false
+				pulse.CanQuery = false
+				pulse.CastShadow = false
+				pulse.Transparency = 1
+				table.insert(pulses, pulse)
+			end
+			table.insert(rivers, {
+				segments = segments,
+				pulses = pulses,
+				head = head,
+				total = clock,
+				delay = math.random() * 4,
+				phase = math.random(),
+			})
+		end
+	end
+
+	-- one piece, `amount` (0 to 1) of the way poured or spread from where the lava enters it
+	local function placeSegment(seg: Segment, amount: number)
+		local len = math.max(0.2, seg.length * amount)
+		seg.part.Transparency = 0
+		if seg.fall then
+			seg.part.Size = Vector3.new(seg.width * 0.92, 0.7, len)
+		else
+			seg.part.Size = Vector3.new(seg.width, 0.6, len)
+		end
+		seg.part.CFrame = seg.at * CFrame.new(0, 0, -len / 2)
+	end
+
+	local function stepRivers(t: number)
+		for _, r in ipairs(rivers) do
+			local local_t = (t - r.delay) * r.total / RIVER_TIME -- the whole run takes RIVER_TIME seconds
+			if local_t <= 0 then
+				continue
+			end
+			local front: Segment? = nil
+			local frontAmount = 1
+			for _, seg in ipairs(r.segments) do
+				if seg.done then
+					front = seg
+					continue
+				end
+				local amount = (local_t - seg.start) / seg.time
+				if amount <= 0 then
+					break
+				end
+				amount = math.min(1, amount)
+				placeSegment(seg, if seg.fall then amount * amount else 1 - (1 - amount) * (1 - amount))
+				front, frontAmount = seg, amount
+				if amount >= 1 then
+					seg.done = true
+					if seg.fall then
+						-- the fall hits the step below (or the pit) and spatters
+						embers((seg.at * CFrame.new(0, 0, -seg.length)).Position)
+					end
+				end
+			end
+			if front then
+				r.head.CFrame = front.at * CFrame.new(0, 0, -front.length * frontAmount) + Vector3.new(0, 1, 0)
+				for _, child in ipairs(r.head:GetChildren()) do
+					if child:IsA("Fire") or child:IsA("Smoke") or child:IsA("PointLight") then
+						(child :: any).Enabled = true
+					end
+				end
+			end
+			-- surges: each one runs down the chain again and again, only over the part that is already flowing
+			for i, pulse in ipairs(r.pulses) do
+				local u = ((t * 0.11 + r.phase + i / RIVER_PULSES) % 1) * r.total
+				local shown = false
+				if u < local_t - 0.2 then
+					for _, seg in ipairs(r.segments) do
+						if u >= seg.start and u < seg.start + seg.time then
+							local k = (u - seg.start) / seg.time
+							local along = seg.length * (if seg.fall then k * k else k)
+							if seg.fall then
+								pulse.Size = Vector3.new(seg.width * 0.55, 1.1, 2.6)
+							else
+								pulse.Size = Vector3.new(seg.width * 0.6, 0.9, 2.2)
+							end
+							pulse.CFrame = seg.at * CFrame.new(0, 0, -along)
+							pulse.Transparency = 0.1
+							shown = true
+							break
+						end
+					end
+				end
+				if not shown then
+					pulse.Transparency = 1
+				end
+			end
+		end
+	end
+
 	-- ===== lava bombs =====
 	type Bomb = { ball: BasePart, from: Vector3, to: Vector3, t0: number, time: number, arc: number }
 	local bombs: { Bomb } = {}
@@ -1100,8 +1174,12 @@ function BurningVillage.Run(ctx: any): { Player }
 		end
 	end
 
+	local eruptedAt: number? = nil
 	local bombStep = RunService.Heartbeat:Connect(function()
 		local now = os.clock()
+		if eruptedAt then
+			stepRivers(now - eruptedAt)
+		end
 		for i = #bombs, 1, -1 do
 			local b = bombs[i]
 			local k = (now - b.t0) / b.time
@@ -1178,6 +1256,7 @@ function BurningVillage.Run(ctx: any): { Player }
 		local t0 = os.clock()
 		local nextBomb = 1.5
 		buildRivers()
+		eruptedAt = t0
 		while true do
 			local t = os.clock() - t0
 			roundTime = t
@@ -1185,8 +1264,6 @@ function BurningVillage.Run(ctx: any): { Player }
 			if t >= FLOOD_START then
 				setLava(floorY - 1 + (LAVA_TOP + 1) * (t - FLOOD_START) / (ROUND_LIMIT - FLOOD_START))
 			end
-			-- lava runs down the mountain
-			stepRivers(t)
 			-- lava bombs: more and more of them
 			if t >= nextBomb then
 				local k = math.clamp(t / ROUND_LIMIT, 0, 1)
@@ -1271,9 +1348,12 @@ function BurningVillage.Run(ctx: any): { Player }
 			task.wait()
 		end
 		lava.Transparency = 1
+		eruptedAt = nil
 		for _, r in ipairs(rivers) do
-			r.strip:Destroy()
 			r.head:Destroy()
+			for _, seg in ipairs(r.segments) do
+				seg.part:Destroy()
+			end
 			for _, pulse in ipairs(r.pulses) do
 				pulse:Destroy()
 			end
