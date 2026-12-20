@@ -1061,6 +1061,13 @@ local function knock(player: Player, velocity: Vector3)
 	end
 	root.AssemblyLinearVelocity = velocity
 	root.AssemblyAngularVelocity = Vector3.new(math.random(-8, 8), math.random(-5, 5), math.random(-8, 8))
+	if humanoid and TestBots.isBot(player) then
+		task.delay(RAGDOLL_TIME, function()
+			if humanoid.Parent and humanoid:GetState() == Enum.HumanoidStateType.Physics then
+				humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
+		end)
+	end
 	if typeof(player) == "Instance" then
 		player:SetAttribute(BLAST_ATTRIBUTE, velocity)
 		player:SetAttribute(RAGDOLL_ATTRIBUTE, workspace:GetServerTimeNow() + RAGDOLL_TIME)
@@ -1094,6 +1101,129 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 			end
 		end
 		return list
+	end
+
+	-- ===== Studio test players =====
+	-- A bot hops from column to column: it waits a moment, picks a standing neighbour it can jump to, runs
+	-- at it and jumps at the edge. Holding a torch it heads for the nearest player to pass it on; with a
+	-- torch near it runs away; on a column that is giving way it leaves at once.
+	type Mind = { target: Column?, from: Column?, waitUntil: number }
+	local botMind: { [any]: Mind } = {}
+
+	local function columnUnder(pos: Vector3): Column?
+		for _, col in ipairs(columns) do
+			if col.state ~= "gone" and pos.Y > col.y - 1 then
+				local dx, dz = pos.X - col.x, pos.Z - col.z
+				local inside = if col.dais
+					then dx * dx + dz * dz <= (DAIS_SIZE / 2) ^ 2
+					else math.abs(dx) <= COLUMN_SIZE / 2 + 0.3 and math.abs(dz) <= COLUMN_SIZE / 2 + 0.3
+				if inside then
+					return col
+				end
+			end
+		end
+		return nil
+	end
+
+	local function botStep(t: number)
+		local holders: { [any]: boolean } = {}
+		for _, torch in ipairs(torches) do
+			if not torch.gone and torch.holder then
+				holders[torch.holder] = true
+			end
+		end
+		for _, bot in ipairs(ctx.GetAlive()) do
+			if not TestBots.isBot(bot) or out[bot] then
+				continue
+			end
+			local root = getRoot(bot)
+			local humanoid = getHumanoid(bot)
+			if not root or not humanoid then
+				continue
+			end
+			local state = humanoid:GetState()
+			if state == Enum.HumanoidStateType.Physics or humanoid.PlatformStand then
+				continue -- thrown by a blast
+			end
+			local mind = botMind[bot]
+			if not mind then
+				mind = { target = nil, from = nil, waitUntil = t + 1 + math.random() * 2 }
+				botMind[bot] = mind
+			end
+			local pos = root.Position
+			local on = columnUnder(pos)
+			local target = mind.target
+			if
+				target
+				and (target.state ~= "up" or (on == target and (pos.X - target.x) ^ 2 + (pos.Z - target.z) ^ 2 < 6))
+			then
+				target = nil
+				mind.target = nil
+				mind.waitUntil = t + (if holders[bot] then 0.1 else 0.4 + math.random() * 2.2)
+			end
+			if not target and on then
+				-- the nearest torch held by someone else, and the nearest player to hand a torch to
+				local threat: Vector3? = nil
+				local prey: Vector3? = nil
+				local threatD, preyD = 45, math.huge
+				for _, other in ipairs(alivePlayers()) do
+					local otherRoot = if other ~= bot then getRoot(other) else nil
+					if otherRoot then
+						local d = (otherRoot.Position - pos).Magnitude
+						if holders[other] and d < threatD then
+							threat, threatD = otherRoot.Position, d
+						elseif holders[bot] and not holders[other] and d < preyD then
+							prey, preyD = otherRoot.Position, d
+						end
+					end
+				end
+				if on.state == "sinking" or prey or threat or t >= mind.waitUntil then
+					local best: Column? = nil
+					local bestScore = -math.huge
+					for _, col in ipairs(columns) do
+						local reach = if col.dais or on.dais then 24 else COLUMN_SPACING * 1.1
+						local d = math.sqrt((col.x - on.x) ^ 2 + (col.z - on.z) ^ 2)
+						if col ~= on and col.state == "up" and d <= reach and col.y - on.y <= COLUMN_STEP + 0.3 then
+							local at = Vector3.new(col.x, pos.Y, col.z)
+							local score = math.random() * 10
+							if prey then
+								score -= (at - prey).Magnitude
+							elseif threat then
+								score += (at - threat).Magnitude
+							end
+							score -= math.sqrt(col.x * col.x + col.z * col.z) * 0.08 -- drift toward the middle
+							if score > bestScore then
+								best, bestScore = col, score
+							end
+						end
+					end
+					if best then
+						target = best
+						mind.target = best
+						mind.from = on
+					else
+						mind.waitUntil = t + 1
+					end
+				end
+			end
+			if target then
+				local away = Vector3.new(target.x - pos.X, 0, target.z - pos.Z)
+				local dir = if away.Magnitude > 0.1 then away.Unit else Vector3.zero
+				humanoid:Move(dir)
+				-- jump as it comes to the edge of the column it is leaving
+				if on and on ~= target then
+					local along = (pos.X - on.x) * dir.X + (pos.Z - on.z) * dir.Z
+					local edge = if on.dais then DAIS_SIZE / 2 - 1.6 else COLUMN_SIZE / 2 - 1.4
+					if along >= edge then
+						humanoid.Jump = true
+					end
+				end
+			elseif on then
+				-- waiting: stay near the middle of the column
+				local back = Vector3.new(on.x - pos.X, 0, on.z - pos.Z)
+				humanoid:Move(if back.Magnitude > 2.5 then back.Unit else Vector3.zero)
+			end
+		end
 	end
 
 	local function holdsTorch(player: Player, except: Torch?): boolean
@@ -1406,19 +1536,18 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 			local col = table.remove(free, math.random(1, #free)) :: Column
 			ctx.Teleport(player, CFrame.new(col.x, col.top + 3.5, col.z))
 		end
-		-- Studio test players stay on the nearest column that still stands (they would wander off the edge)
-		TestBots.setGoal(function(_bot: any, pos: Vector3): Vector3?
-			local best: Column? = nil
-			local bestD = math.huge
-			for _, col in ipairs(columns) do
-				if col.state == "up" then
-					local d = (col.x - pos.X) ^ 2 + (col.z - pos.Z) ^ 2
-					if d < bestD then
-						best, bestD = col, d
-					end
+		-- Studio test players: this game steers them itself (botStep, every frame), because their own
+		-- wandering walks them off the columns. The goal only tells TestBots to leave them alone.
+		TestBots.setGoal(function(bot: any, pos: Vector3): Vector3?
+			bot._stuck = 0
+			bot._detourUntil = 0
+			if not botMind[bot] then
+				local humanoid = getHumanoid(bot)
+				if humanoid then
+					humanoid:Move(Vector3.zero)
 				end
 			end
-			return if best then Vector3.new(best.x, best.y, best.z) else nil
+			return pos
 		end)
 		for i = 3, 1, -1 do
 			ctx.SetStatus("Pass the torch! Don't fall in the lava!  " .. i)
@@ -1454,6 +1583,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 				return
 			end
 			local t = os.clock()
+			botStep(t)
 
 			-- lava and sand checks
 			for _, player in ipairs(alivePlayers()) do
