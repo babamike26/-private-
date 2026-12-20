@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
+local Gatehouses = require(game:GetService("ServerScriptService"):WaitForChild("Gatehouses"))
 
 local LionPit = {}
 LionPit.Name = "Lion Pit"
@@ -173,6 +174,7 @@ local gateLift = 0
 
 local function liftGates(gates: { Gate }, amount: number)
 	gateLift = amount
+	Gatehouses.set(amount)
 	for _, g in ipairs(gates) do
 		for _, gp in ipairs(g.parts) do
 			gp.part.CFrame = gp.closed + Vector3.new(0, GATE_LIFT * amount, 0)
