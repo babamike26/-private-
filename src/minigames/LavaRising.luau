@@ -1419,10 +1419,12 @@ function LavaRising.Run(ctx)
 	end
 
 	-- the summit tiles drop in the last seconds, outside first, until only the cap is left
+	local tileOrder = {}
+	for _, tile in ipairs(summitTiles) do
+		tileOrder[tile] = math.max(math.abs(tile.Position.X), math.abs(tile.Position.Z)) + math.random() * 3
+	end
 	table.sort(summitTiles, function(a, b)
-		local da = math.max(math.abs(a.Position.X), math.abs(a.Position.Z)) + math.random() * 3
-		local db = math.max(math.abs(b.Position.X), math.abs(b.Position.Z)) + math.random() * 3
-		return da > db
+		return tileOrder[a] > tileOrder[b]
 	end)
 	local summitIndex = 0
 	local function stepSummit(t, total)
