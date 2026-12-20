@@ -999,8 +999,11 @@ function BallSumo.Run(ctx: any): { Player }
 					end
 				end
 			end
-			if dir and dir.Magnitude > 0.1 and dir.Magnitude < 22 and os.clock() >= (botDash[r.player] or 0) then
-				botDash[r.player] = os.clock() + 3 + math.random() * 3
+			if not botDash[r.player] then
+				botDash[r.player] = os.clock() + 4 + math.random() * 6 -- not all at once at the start
+			end
+			if dir and dir.Magnitude > 0.1 and dir.Magnitude < 22 and os.clock() >= botDash[r.player] then
+				botDash[r.player] = os.clock() + 4 + math.random() * 5
 				r.ball:ApplyImpulse(dir.Unit * r.ball.AssemblyMass * BOT_DASH)
 			end
 			if dir and dir.Magnitude > 0.1 then
