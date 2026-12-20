@@ -294,7 +294,7 @@ local function tileRing(
 end
 
 type Band = { name: string, r0: number, r1: number, tiles: { Part }, fallen: boolean, open: () -> () }
-type Floor = { restore: () -> (), bands: { Band }, drop: (band: Band) -> () }
+type Floor = { restore: () -> (), bands: { Band }, drop: (band: Band) -> (), close: (seconds: number) -> () }
 
 local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 	local sand, collision, patterns, props, lavaMoat = sandRefs()
@@ -435,6 +435,8 @@ local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 	end
 
 	-- the tiles go in a wave from a random place in a random direction, or scattered at random
+	local homes: { [Part]: CFrame } = {}
+	local closing = false
 	local function drop(band: Band)
 		band.fallen = true
 		band.open()
@@ -446,12 +448,13 @@ local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 			local order = ((i - start) * dirSign) % n
 			local wait = if scatter then math.random() * 2.2 else order * 0.045 + math.random() * 0.12
 			task.delay(wait, function()
-				if not tile.Parent then
+				if not tile.Parent or closing then
 					return
 				end
 				tile.CanCollide = false
 				tile.CanQuery = false
 				local from = tile.CFrame
+				homes[tile] = from
 				local tilt = CFrame.Angles(math.rad(math.random(-25, 25)), 0, math.rad(math.random(-25, 25)))
 				local steps = 45
 				for k = 1, steps do
@@ -459,6 +462,9 @@ local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 					tile.CFrame = (from - Vector3.new(0, 42 * e * e, 0)) * tilt:Lerp(CFrame.identity, 1 - e)
 					tile.Transparency = math.max(0, (e - 0.75) * 4)
 					task.wait(1 / 30)
+					if closing then
+						return
+					end
 				end
 				tile.Transparency = 1
 			end)
@@ -511,6 +517,52 @@ local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 		},
 	}
 
+	-- the fallen bands come back while the pit doors close: each tile slides out from under the ring inside
+	-- it, a little below the surface, and rises into place at the end (the floor spreads out from the middle)
+	local function close(seconds: number)
+		closing = true
+		local sunk = SAND_TOP - SAND_BOTTOM + 0.05
+		local moving: { BasePart } = {}
+		local from: { CFrame } = {}
+		local to: { CFrame } = {}
+		for _, band in ipairs(bands) do
+			local width = band.r1 - band.r0
+			for _, tile in ipairs(band.tiles) do
+				local home = homes[tile]
+				if home and tile.Parent then
+					local flat = Vector3.new(home.Position.X, 0, home.Position.Z)
+					local inward = if flat.Magnitude > 1 then -flat.Unit else Vector3.zero
+					tile.Transparency = 0
+					table.insert(moving, tile)
+					table.insert(from, home + inward * width - Vector3.new(0, sunk, 0))
+					table.insert(to, home)
+				end
+			end
+		end
+		local t0 = os.clock()
+		local now = table.create(#moving)
+		while #moving > 0 do
+			local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
+			local slide = math.clamp(t / 0.8, 0, 1)
+			slide = slide * slide * (3 - 2 * slide)
+			local rise = math.clamp((t - 0.8) / 0.2, 0, 1)
+			rise = rise * rise * (3 - 2 * rise)
+			for i, a in ipairs(from) do
+				local b = to[i]
+				local flat = a.Position:Lerp(Vector3.new(b.Position.X, a.Position.Y, b.Position.Z), slide)
+				now[i] = b.Rotation + Vector3.new(flat.X, a.Position.Y + (b.Position.Y - a.Position.Y) * rise, flat.Z)
+			end
+			workspace:BulkMoveTo(moving, now, Enum.BulkMoveMode.FireCFrameChanged)
+			if t >= 1 then
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+		for _, tile in ipairs(moving) do
+			tile.CanCollide = true
+		end
+	end
+
 	local function restore()
 		setMoatOpen(lavaMoat, false)
 		for _, s0 in ipairs(saved) do
@@ -522,7 +574,7 @@ local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 		f:Destroy()
 	end
 
-	return { restore = restore, bands = bands, drop = drop }
+	return { restore = restore, bands = bands, drop = drop, close = close }
 end
 
 -- ===== chariot model =====
@@ -1748,9 +1800,13 @@ function ChariotDodge.Run(ctx: any): { Player }
 		end
 		stepConn:Disconnect()
 		Gatehouses.move(false, 1.5)
+		for _, c in ipairs(chariots) do
+			c.model:Destroy()
+		end
+		task.spawn(tiled.close, 3.5)
+		moveTrapDoors(doors, false, 3.5)
 		tiled.restore()
 		folder:Destroy()
-		moveTrapDoors(doors, false, 3.5)
 		setPitOpen(false)
 	end)
 	return winners
