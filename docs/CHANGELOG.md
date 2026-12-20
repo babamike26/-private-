@@ -25,6 +25,20 @@ File: `src/minigames/CannonSiege.luau`.
 - End: players go to the box, the tower and water sink in 5 s, the doors close, lava and FloorDecor are restored before the round returns.
 
 Tested in Studio: opening, tower rise, a round with the tower blown down and no rubble left, water seen from the box, the new gun. Not seen: firing effects close up, the foundation collapse, the ending.
+## Dec 19, 2026 (12:55 PT) - ohBabamiki + Claude
+
+### Lion Pit: ruins rise from the pit, leaping lions, temple roof fight (repo change)
+
+Files: `src/minigames/LionPit.luau` (rewritten), `src/client/LionPitClient.client.luau` (new), `src/shared/Net/Remotes.luau` (new entry `LionPit`: toServer `Shove`, toClient `Push`).
+
+- Start: players wait in the Emperor's Box, the pit doors open, a stone plaza (radius 108.6) rises 70 studs out of the pit and plugs it. Four ruin clusters (steps 5 to 25) and four braziers stand on it; five clusters (steps 5 to 20) rise through the sand at radius 162. Players are then placed on the sand at radius 120 to 134.
+- Lions: 2 per player (6 to 36), speed 13.5 -> 16.5. They crouch 0.3 s and leap onto ruins at a player in reach within 16 studs (aim follows for the first half of the leap); out of reach they circle and snap. Reach: 6 at 0 s, 11 at 25 s, 16 at 45 s, 21 at 60 s, 26 at 72 s, 36 at 84 s. New part-built model; legs, jaw and tail are animated on the client through Welds named LegFL, LegFR, LegBL, LegBR, Jaw, Tail and the model attribute `Pose`.
+- Squeeze: ground shakes at 17 s, outer clusters sink from 20 s (one every 5 s), temple rises at 30 s (warning at 26 s), plaza clusters sink from 55 s (one every 6 s). Round 105 -> 110 s.
+- Temple: 12 columns at radius 38 with a walkway at 20, four stairways (5, 10, 15), bridge blocks at 25, inner ring at 30, two piers at 35, open roof (radius 15.5) at 40.
+- Shove: click (or R2) pushes the player in front, range 7.5, cooldown 1 s, same values as Shark Platform.
+- End: everything sinks back, the doors close, FloorDecor over the pit is restored.
+
+Tested in Studio (solo and with 15 test players): opening, lions hunting and catching on the sand, round end and floor restore. Not seen: leaps onto ruins, sinking clusters, temple rise, shove, a win.
 
 ## Dec 18, 2026 (23:20 PT) - JROSE + Claude
 
