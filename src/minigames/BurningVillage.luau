@@ -16,8 +16,9 @@
 -- bridge burns through and drops when a house at either end catches fire.
 -- Touch the lava and you're out. Last player standing wins.
 -- Nothing on the ground warns where a bomb will land: you see it coming through the air.
--- Everything is made by this script and removed after the round: the lava drains, the volcano sinks back
--- and the pit doors close (door code copied from ChariotDodge). Server-only; no client script.
+-- Everything is made by this script and removed after the round: every house left burns down into the
+-- lava at once, the wreckage goes down with the lava as it drains, the volcano sinks back and the pit
+-- doors close over it (door code copied from ChariotDodge). Server-only; no client script.
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -79,6 +80,7 @@ local TOPPLE_SPIN = 0.7 -- how hard a collapsing house tips over (radians per se
 local BREAKUP_TIME = 3.5 -- seconds a collapsing house keeps breaking apart
 local BREAKUP_STEP = 0.08
 local WRECK_LIFE = 18 -- seconds before the wreckage is removed
+local END_BURN = 2.2 -- seconds at the end of the round for every house left to burn down into the lava
 local CLIMB_RATE = 9 -- pieces of a burning house the fire climbs past each second
 local HOUSE_FIRES = 9 -- flames on one burning house at most
 
@@ -1583,13 +1585,59 @@ function BurningVillage.Run(ctx: any): { Player }
 
 	-- after everyone has been moved out: the lava drains, the mountain sinks back, the pit closes
 	task.delay(0.5, function()
+		-- the ending: every house still up goes up in flames at once and comes down into the lava
+		for _, br in ipairs(bridges) do
+			if br.state == "up" then
+				burnBridge(br)
+			end
+		end
+		for _, h in ipairs(houses) do
+			if h.state ~= "collapsed" then
+				task.delay(math.random() * 1.2, function()
+					if h.state == "standing" then
+						igniteHouse(h)
+					end
+					for _, p in ipairs(h.pieces) do
+						if p.Parent and p.Name ~= "Window" then
+							p.Color = p.Color:Lerp(CHARRED, 0.5 + math.random() * 0.4)
+						end
+					end
+					while h.state == "burning" and #h.ground > 0 do
+						burnWall(h)
+					end
+				end)
+			end
+		end
+		task.wait(END_BURN)
+		-- the wreckage goes down with the lava: nothing is left lying on the sand
+		for _, h in ipairs(houses) do
+			if h.model.Parent then
+				for _, d in ipairs(h.model:GetDescendants()) do
+					if d:IsA("BasePart") then
+						if d.Anchored then
+							d:Destroy() -- the stone footing
+						else
+							d.CanCollide = false
+						end
+					end
+				end
+			end
+		end
+		for _, br in ipairs(bridges) do
+			for _, plank in ipairs(br.planks) do
+				if plank.Parent then
+					plank.Anchored = false
+					plank.CanCollide = false
+				end
+			end
+		end
 		volcano.smoke.Enabled = false
 		volcano.fire.Enabled = false
 		local from = lavaLevel
 		local d0 = os.clock()
-		while os.clock() - d0 < 3 do
-			local k = (os.clock() - d0) / 3
-			setLava(from + (floorY - 2 - from) * k)
+		while os.clock() - d0 < 2.5 do
+			local k = (os.clock() - d0) / 2.5
+			setLava(from + (floorY - 2 - from) * k * k)
 			task.wait()
 		end
 		lava.Transparency = 1
@@ -1603,7 +1651,7 @@ function BurningVillage.Run(ctx: any): { Player }
 				pulse:Destroy()
 			end
 		end
-		moveVolcano(volcano, false, 3.5, setPitLava)
+		moveVolcano(volcano, false, 3, setPitLava)
 		bombStep:Disconnect()
 		folder:Destroy()
 		if pitOpened then
