@@ -29,7 +29,7 @@ local function showHint(on: boolean)
 		local label = Instance.new("TextLabel")
 		label.AnchorPoint = Vector2.new(0.5, 1)
 		label.Position = UDim2.new(0.5, 0, 1, -110)
-		label.Size = UDim2.fromOffset(360, 36)
+		label.Size = UDim2.fromOffset(470, 36)
 		label.BackgroundColor3 = Color3.fromRGB(60, 25, 10)
 		label.BackgroundTransparency = 0.25
 		label.TextColor3 = Color3.fromRGB(255, 200, 90)
