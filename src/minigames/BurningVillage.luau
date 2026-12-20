@@ -1,6 +1,7 @@
 --!strict
 -- BurningVillage (ModuleScript in ServerStorage > MiniGames)
--- A Roman village of tall houses stands round the arena. The pit doors slide open and a volcano rises out
+-- A Roman village of tall houses stands round the arena. The pit doors slide open and a volcano (a craggy
+-- mountain of boulders with ridges and gullies, steep near the top) rises out
 -- of the pit while the pit fills with lava to the brim; then it erupts. Lava cascades down the mountain
 -- step by step (a fall down each step, a pool across it) to the pit. Lava bombs arc out of the crater: a bomb sets fire to any house it lands on
 -- or beside, and anyone it lands on is out. Lava runs down the mountain (its rock is deadly to touch once
@@ -46,7 +47,7 @@ local CONE_LAYERS = 12
 local CONE_LAYER_H = 6.5 -- 78 studs tall
 local CHANNEL_OUT = 1.8 -- a river's bed of rock stands this far out of the boulders round it
 local CHANNEL_UP = 2.1 -- and this far above them
-local CONE_BASE_R = 104 -- the pit is 109
+local CONE_BASE_R = 100 -- the pit is 109
 local CONE_TOP_R = 26
 local RIVERS = 7 -- rivers of lava running down the mountain
 local RIVER_TIME = 13 -- seconds for a river to pour from the crater down to the pit
@@ -1537,7 +1538,8 @@ function BurningVillage.Run(ctx: any): { Player }
 						news = player.Name .. " fell into the lava!"
 						out = true
 					elseif
-						r < coneRadius(p.Y - 5, floorY) * 1.2 + 4 and p.Y < floorY + CONE_LAYERS * CONE_LAYER_H + 14
+						r < math.min(112, coneRadius(p.Y - 5, floorY) * 1.19 + 3)
+						and p.Y < floorY + CONE_LAYERS * CONE_LAYER_H + 14
 					then
 						news = player.Name .. " touched the volcano!"
 						out = true
