@@ -4,9 +4,10 @@
 -- flame rises out of it: a round altar with a burning brazier in the middle and a network of square Roman
 -- columns around it (winding paths and choke points). Everyone is put on
 -- the columns. A lit torch drifts over to the nearest player and floats above their head. Pass it on by
--- touching someone, or press Throw once (E / button) to throw it where you aim: it flies in an arc, anyone
+-- touching someone, or throw it once (left click / button) where you aim: it flies in an arc, anyone
 -- it passes catches it, and when it lands it chases the closest player. The fuse keeps running throughout.
--- It's on a hidden fuse: it ticks faster and burns bigger as it gets close.
+-- The fuse is shown: a number over the flame and in the status bar counts down to the blast (ticking once
+-- a second, faster at the end), and whoever holds the torch glows, pulsing faster as it runs down.
 -- When it goes off, the blast throws the holder hard and pushes anyone nearby. Land in the lava, or
 -- back on the sand, and you're out; land on a column and you're still in. The torch then drifts to the next
 -- player. With a big crowd there are several torches. Last one standing wins.
@@ -778,6 +779,8 @@ type Torch = {
 	fire: Fire,
 	light: PointLight,
 	tick: Sound,
+	glow: Highlight, -- lights up whoever holds the torch
+	count: TextLabel, -- seconds left on the fuse, shown over the flame
 	holder: Player?,
 	fuseStart: number,
 	fuse: number,
@@ -856,9 +859,37 @@ local function makeTorch(parent: Instance, at: Vector3): Torch
 	tick.RollOffMaxDistance = 120
 	tick.Parent = head
 
+	local glow = Instance.new("Highlight")
+	glow.Name = "HolderGlow"
+	glow.FillColor = FLAME
+	glow.OutlineColor = Color3.fromRGB(255, 220, 120)
+	glow.FillTransparency = 0.7
+	glow.DepthMode = Enum.HighlightDepthMode.Occluded
+	glow.Enabled = false
+	glow.Parent = model
+	local board = Instance.new("BillboardGui")
+	board.Name = "FuseCount"
+	board.Size = UDim2.fromOffset(90, 60)
+	board.StudsOffset = Vector3.new(0, 4.5, 0)
+	board.AlwaysOnTop = true
+	board.MaxDistance = 400
+	board.Parent = head
+	local count = Instance.new("TextLabel")
+	count.Size = UDim2.fromScale(1, 1)
+	count.BackgroundTransparency = 1
+	count.Font = Enum.Font.GothamBlack
+	count.TextScaled = true
+	count.TextColor3 = Color3.fromRGB(255, 235, 170)
+	count.TextStrokeColor3 = Color3.fromRGB(70, 20, 0)
+	count.TextStrokeTransparency = 0
+	count.Text = ""
+	count.Parent = board
+
 	model.PrimaryPart = stick
 	model.Parent = parent
 	return {
+		glow = glow,
+		count = count,
 		model = model,
 		stick = stick,
 		head = head,
@@ -1133,12 +1164,27 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 	-- the fuse: ticks faster and the flame grows as it burns down; returns how far it has burned (0 to 1)
 	local function burnFuse(torch: Torch, t: number): number
 		local progress = math.clamp((t - torch.fuseStart) / math.max(torch.fuse, 0.01), 0, 1)
+		local left = math.max(0, torch.fuse - (t - torch.fuseStart))
 		torch.fire.Size = 3 + progress * 7
 		torch.light.Range = 10 + progress * 10
+		-- the number over the flame is the fuse itself; it ticks once a second, then faster at the end
+		torch.count.Text = tostring(math.ceil(left))
+		torch.count.TextColor3 = if left <= 3 then Color3.fromRGB(255, 70, 40) else Color3.fromRGB(255, 235, 170)
 		if t >= torch.nextTick then
-			torch.tick.PlaybackSpeed = 1 + progress * 0.8
+			torch.tick.PlaybackSpeed = if left <= 3 then 1.6 else 1
 			torch.tick:Play()
-			torch.nextTick = t + (0.9 - progress * 0.78)
+			local every = if left > 3 then 1 elseif left > 1 then 0.5 else 0.2
+			torch.nextTick = t + math.min(every, math.max(0.05, left - math.floor((left - 0.001) / every) * every))
+		end
+		-- the holder glows, pulsing faster and brighter as the fuse runs down
+		local character = torch.holder and torch.holder.Character
+		torch.glow.Adornee = character
+		torch.glow.Enabled = character ~= nil
+		if character then
+			local pulse = 0.5 + 0.5 * math.sin(t * (4 + 14 * progress))
+			torch.glow.FillTransparency = 0.8 - 0.45 * pulse * (0.4 + 0.6 * progress)
+			torch.glow.OutlineTransparency = 0.5 * (1 - pulse)
+			torch.glow.FillColor = FLAME:Lerp(Color3.fromRGB(255, 50, 20), progress)
 		end
 		return progress
 	end
@@ -1343,6 +1389,12 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 			for _, torch in ipairs(torches) do
 				if torch.gone then
 					continue
+				end
+				if not torch.holder then
+					torch.glow.Enabled = false
+					if torch.flyingTo and not torch.thrown then
+						torch.count.Text = "" -- on its way with a fresh fuse: not burning yet
+					end
 				end
 
 				-- thrown: flying in an arc where the thrower aimed
@@ -1594,7 +1646,7 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 				end
 			end
 			if os.clock() >= nextStatus then
-				nextStatus = os.clock() + 1
+				nextStatus = os.clock() + 0.2
 				local names = {}
 				for _, torch in ipairs(torches) do
 					if not torch.gone and torch.holder then
@@ -1602,7 +1654,17 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 					end
 				end
 				local who = if #names > 0 then "Torch: " .. table.concat(names, ", ") else "The torch is on its way..."
-				ctx.SetStatus(string.format("%s  |  %d left  |  %ds", who, #alive, math.ceil(left)))
+				-- the timer is the fuse of the torch that goes off first, not the round clock
+				local soonest = math.huge
+				for _, torch in ipairs(torches) do
+					if not torch.gone and (torch.holder or torch.thrown or torch.flying or torch.chasing) then
+						soonest = math.min(soonest, torch.fuse - (os.clock() - torch.fuseStart))
+					end
+				end
+				local fuseText = if soonest < math.huge
+					then string.format("blows in %d", math.max(0, math.ceil(soonest)))
+					else "..."
+				ctx.SetStatus(string.format("%s  |  %s  |  %d left", who, fuseText, #alive))
 			end
 		end
 		done = true

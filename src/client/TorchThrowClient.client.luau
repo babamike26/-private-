@@ -1,7 +1,7 @@
 --!strict
 -- TorchThrowClient (LocalScript in StarterPlayerScripts)
 -- Hot Potato Torch: while the server says you may throw the torch (player attribute "TorchThrow" is true),
--- shows a Throw button (E on keyboard, X / R2 on a controller, an on-screen button on phones) and a hint.
+-- shows a Throw button (left mouse button, X / R2 on a controller, an on-screen button on phones) and a hint.
 -- Pressing it tells the server which way you're aiming (where the mouse points, or the middle of the screen on
 -- a controller or phone); the server throws the torch that way and checks everything.
 
@@ -31,7 +31,7 @@ local function showHint(on: boolean)
 		label.TextColor3 = Color3.fromRGB(255, 200, 90)
 		label.Font = Enum.Font.GothamBold
 		label.TextScaled = true
-		label.Text = "You have the torch! Aim and press E to throw it (1 per round)"
+		label.Text = "You have the torch! Aim and left click to throw it (1 per round)"
 		label.Parent = gui
 		gui.Parent = player:WaitForChild("PlayerGui")
 		hint = gui
@@ -48,7 +48,10 @@ local function aimDirection(input: InputObject): Vector3?
 		return nil
 	end
 	local ray: Ray
-	if input.UserInputType == Enum.UserInputType.Keyboard and UserInputService.MouseEnabled then
+	if
+		(input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Keyboard)
+		and UserInputService.MouseEnabled
+	then
 		local mouse = UserInputService:GetMouseLocation()
 		ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
 	else
@@ -97,7 +100,14 @@ end
 local function update()
 	local canThrow = player:GetAttribute(ATTRIBUTE) == true
 	if canThrow then
-		ContextActionService:BindAction(ACTION, throw, true, Enum.KeyCode.E, Enum.KeyCode.ButtonX, Enum.KeyCode.ButtonR2)
+		ContextActionService:BindAction(
+			ACTION,
+			throw,
+			true,
+			Enum.UserInputType.MouseButton1,
+			Enum.KeyCode.ButtonX,
+			Enum.KeyCode.ButtonR2
+		)
 		ContextActionService:SetTitle(ACTION, "Throw")
 	else
 		ContextActionService:UnbindAction(ACTION)
