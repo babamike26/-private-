@@ -81,8 +81,14 @@ local function ordinal(n: number): string
 	return n .. "th"
 end
 
+local knockConnection: RBXScriptConnection? = nil
+
 local function stopRolling()
 	ball = nil
+	if knockConnection then
+		knockConnection:Disconnect()
+		knockConnection = nil
+	end
 	local camera = workspace.CurrentCamera
 	local humanoid = getHumanoid()
 	if camera and humanoid then
@@ -97,7 +103,23 @@ local function startRolling(newBall: BasePart)
 	local camera = workspace.CurrentCamera
 	if camera then
 		camera.CameraSubject = newBall
+		-- a game can ask for the camera to start out looking at a point (Ball Sumo: the middle of the platform)
+		local lookAt = newBall:GetAttribute("LookAt")
+		if typeof(lookAt) == "Vector3" then
+			local toward = Vector3.new(lookAt.X - newBall.Position.X, 0, lookAt.Z - newBall.Position.Z)
+			if toward.Magnitude > 1 then
+				local from = newBall.Position - toward.Unit * 22 + Vector3.new(0, 11, 0)
+				camera.CFrame = CFrame.lookAt(from, newBall.Position + toward.Unit * 6)
+			end
+		end
 	end
+	-- a knock the server asks for (Ball Sumo collisions): this computer simulates the ball, so it applies it
+	knockConnection = newBall:GetAttributeChangedSignal("KnockId"):Connect(function()
+		local velocity = newBall:GetAttribute("Knock")
+		if typeof(velocity) == "Vector3" and velocity.Magnitude <= 120 and not newBall.Anchored then
+			newBall:ApplyImpulse(velocity * newBall.AssemblyMass)
+		end
+	end)
 end
 
 -- watch for the server putting this player in a ball (and taking them out)
