@@ -12,6 +12,45 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Hot Potato Torch overhaul (repo change)
+
+Files: `src/minigames/HotPotatoTorch.luau`, `src/client/TorchThrowClient.client.luau`, `src/shared/Net/Remotes.luau` (`TorchThrow` takes a charge, `Guard.number(0, 1)`).
+
+- Arena: sliding pit doors; square fluted Roman columns with capitals and a round altar with a brazier in the middle; the sand ring crumbles and slides back at the end. From 15 s the outermost columns sink; a blast drops the column under it. Round limit 150 s. An invisible wall at radius 133 keeps players over the pit.
+- Torch: hidden fuse; the tick starts slow and speeds up to the blast (interval 0.07 + 1.0 x (1 - progress)^1.6 s) and keeps going while the torch travels to the next player. The holder glows.
+- Throw: hold the left mouse button to charge (full at 1.2 s), release to throw; range 40 to 115 studs. The server clamps the charge.
+- Blast: 24-stud shockwave; everyone in it ragdolls for 3 s and watches the fall in first person; the camera moves back out afterwards.
+- Studio test players hop between columns, chase and flee the torch.
+
+Tested in Studio: opening, columns and altar, holding with glow and hint, a blast with first-person fall and camera recovery, test players playing a round. Not seen: a column sinking or breaking, a charged throw, a bystander ragdoll, the wall.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Chariot Dodge overhaul and permanent gatehouses (repo change)
+
+Files: `src/minigames/ChariotDodge.luau`, `src/client/ChariotDodgeClient.client.luau`, `src/server/Gatehouses.luau` (new), `src/server/GatehouseBoot.server.luau` (new), `src/minigames/LionPit.luau`, `src/shared/Net/Remotes.luau` (new `ChariotDodge` entry).
+
+- Gatehouses: three marble arch gatehouses at the arena gates (0, 180, 270 degrees) are built once at server start into `workspace.Gatehouses` and stay for every game. API: `Gatehouses.get()`, `.set(amount)`, `.move(open, seconds)`. The passage is one unlit black with a black back 3 studs in front of the wall. They are hidden while `ChariotRaceArena` or `GladiatorGauntlet` exists in `workspace.Arenas` (not tested). Lion Pit's `liftGates` also opens them.
+- Chariots drive out of the gates, each with its own pace and swerve; new chariot model; knockback, ragdoll on a hit (any rig, test players too), dive roll, close dodge, crashes and loose horses. Loose horses run back out through a gate. A herd of 4 riderless horse teams joins from 8 s, one every 5 s.
+- Pit doors drop 3.2 studs and slide open, hidden while open. Sand rings fall at 8, 30 and 52 s. No warnings: no red paths, glowing loops, trembling bands or collapse text.
+- Ending: every chariot speeds up and drives back into a gate (7 s), the grilles shut, the fallen rings slide back out in 3.5 s while the pit doors close.
+
+Tested in Studio: gatehouses between rounds, the herd, sliding doors with hidden panels, clean arch holes, no warnings, whole floor after rounds. Not seen: chariots and horses driving in at the end, the ring slide in motion, a ragdoll hit.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Lava Rising: side towers, weak floors, charged lightning, shields (repo change)
+
+Files: `src/minigames/LavaRising.luau`, `src/client/LavaBoltClient.client.luau`, `src/shared/Net/Remotes.luau` (`Strike` takes a charge, `Guard.number(0, 1)`).
+
+- Two side towers with stairs from the ground and bridges and ground gangways to the main tower; a stone summit; weak floors that give way; lava fountains; slower lava.
+- Lightning: the left mouse button strikes; holding it charges the bolt. The server checks the charge, the cooldown and the reach.
+- Shields: up to 4 pickups on the tower; a carried shield blocks one bolt and breaks. Plain part for now (model request M-010).
+
+Tested in Studio by Mike over several rounds while it was built (Dec 19). Not seen again after the last two commits.
+
 ## Dec 19, 2026 (13:00 PT) - ohBabamiki + Claude
 
 ### Cannon Siege: tower rises from the pit, rubble crumbles, new cannons (repo change)
