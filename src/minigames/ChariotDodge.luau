@@ -2,47 +2,60 @@
 -- ChariotDodge (ModuleScript in ServerStorage > MiniGames)
 -- The arena floor opens over the lava pit and chariots race laps around it, following the raked
 -- loops in the sand (radius 140, 170 and 200). Stand on the sand between the loops and dodge.
--- A loop glows red just before a chariot enters it; later chariots swerve onto the next loop
--- (a red path flashes first). Get hit and you're flung out. Fall in the pit and you burn.
--- After COLLAPSE_AT seconds the 3rd sand band (between the middle and outer loops) cracks and
--- falls away into Floor.LavaMoat (a permanent hidden moat as deep as the centre pit). Chariots keep
--- running along its edges but stop swerving across it. Gladiator props are hidden for the round.
--- At 20 s the 1st band (pit edge to loop 1) falls too, widening the lava pit (lava ring built by this script).
+-- The three gates in the arena wall get a stone gatehouse for the round (a porch with a pitch-dark passage
+-- and a portcullis); chariots drive out of the dark onto the outer loop and swerve to the inner loops
+-- (a red path flashes first). Get hit and you're flung, tumbling. Fall in the lava and you burn.
+-- The sand between the tracks falls away band by band: the band by the wall first (so nobody can hide
+-- against the wall; a causeway stays in front of each gate), then two of the other three in a random order.
+-- A band trembles and darkens before it goes, and falls in a wave from a random place or scattered.
+-- Chariots leap a fallen band when they swerve across it.
 -- The round starts with an explosion: the pit doors swing down like trap doors and sink into the lava,
 -- then rise and swing shut again in cleanup (they end exactly at ClosedPivot).
 -- For the round the arena sand is swapped for a tiled copy (so bands can fall); the original
 -- ArenaSand, loop patterns and SandCollision are restored in cleanup.
 -- All chariots race the same way round (like a Roman circus race) and keep a gap: they slow behind
--- the one in front, only enter a loop where there's room and only swerve into a clear lane.
--- Horses gallop (legs swing, bodies and heads bob) and wheels spin while they run.
--- Everything else is built by this script.
+-- the one in front and only swerve into a clear lane.
+-- Client: ChariotDodgeClient applies the knockback. Remote: ReplicatedStorage.ChariotDodge (this round only).
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
 
 local ChariotDodge = {}
 ChariotDodge.Name = "Chariot Dodge"
-ChariotDodge.Description = "The pit is open and chariots are racing laps around it! Stay between the loops, dodge the chariots and don't fall in the lava!"
+ChariotDodge.Description =
+	"The pit is open and chariots are racing laps around it! Stay between the loops, dodge the chariots and don't fall in the lava!"
 
 local ROUND_TIME = 75 -- seconds of racing
 local LOOPS = { 140, 170, 200 } -- radii of the raked loops in the sand
-local SAFE_BANDS = { { 116, 132 }, { 148, 162 }, { 178, 192 }, { 207, 214 } } -- where players start (bands 1 and 3 fall later)
+local SAFE_BANDS = { { 116, 132 }, { 148, 162 }, { 178, 192 } } -- where players start
 local HIT_HALF_WIDTH = 5.5 -- half the width of a chariot (two horses side by side)
 local HIT_FRONT, HIT_BACK = 10.5, 10 -- hit box: horse heads in front, cart wheels behind the pivot
 local HIT_HEIGHT = 14 -- players higher than this above the sand are safe
-local FLING_SPEED = 85
-local KNOCKOUT_DELAY = 1.0
-local LAVA_TOUCH = -36 -- pit lava surface is at -40
+local FLING_SPEED = 95 -- along the chariot's path
+local FLING_UP = 78
+local KNOCKOUT_DELAY = 1.7 -- you fly and tumble this long before you are out
+local FALL_DEPTH = 14 -- this far under the sand you are in the lava of a fallen band
 local BURN_TIME = 1.2
 local WARN_TIME = 1.6 -- loop glows this long before a chariot enters
 local SWERVE_WARN = 1.2 -- red path shows this long before a chariot changes loop
 local SWERVE_TIME = 1.4 -- seconds a swerve takes
 local RING_SEGMENTS = 64
-local COLLAPSE_AT = 10 -- seconds into the round when the 3rd band falls
-local INNER_COLLAPSE_AT = 20 -- seconds into the round when the 1st band falls
-local INNER_INNER, INNER_OUTER = 109.3, 134 -- the 1st band (loop 1 track at 140 stays)
-local COLLAPSE_WARN = 3 -- seconds of cracking before it falls
+local COLLAPSE_TIMES = { 8, 24, 40 } -- seconds into the round when the bands fall (the one by the wall first)
+local INNER_INNER, INNER_OUTER = 109.3, 134 -- the band by the pit (loop 1 track at 140 stays)
+local MID1_INNER, MID1_OUTER = 146, 164 -- the band between loops 1 and 2
+local OUTER_INNER = 206 -- the band by the wall runs from here to the edge of the sand
+local COLLAPSE_WARN = 3 -- seconds of trembling before a band falls
+local GATE_CAUSEWAY = 0.11 -- radians either side of a gate where the outer band stays (the way in)
+local GATE_FACE_R = 220.5 -- the arena wall's inner face
+local GATE_DEPTH = 9 -- how far the gatehouse porch reaches into the arena
+local GATE_MIN_WIDTH = 16
+local ENTRY_R = 236 -- chariots start this far out, inside the wall behind the dark
+local TURN_R = 14 -- radius of the turn from the gate onto the outer loop
+local LEAP_HEIGHT = 4.5 -- a chariot leaps this high when it swerves across a fallen band
 local SAND_INNER, SAND_OUTER = 109.3, 221 -- arena sand ring (the pit is inside 109)
-local MOAT_INNER, MOAT_OUTER = 176, 194 -- the band that collapses (loop tracks at 170 and 200 stay)
+local MOAT_INNER, MOAT_OUTER = 176, 194 -- the band between loops 2 and 3, over Floor.LavaMoat
 local SAND_BOTTOM, SAND_TOP = -0.4, 1.0 -- same height as the SandCollision blocks
 local TILE_COUNT = 64
 local RACE_DIR = 1 -- every chariot laps the same way round, so none run head-on
@@ -54,16 +67,21 @@ local STRIDE = 13 -- studs travelled per gallop stride
 local function settings(t: number): (number, number, number)
 	local maxChariots = 1 + math.floor(t * 5.5) -- 1 -> 6 on the track
 	local speed = 55 + 55 * t -- studs per second: 55 -> 110
-	local swerveChance = t < 0.2 and 0 or 0.15 + 0.35 * t -- chance per second that a chariot changes loop
+	local swerveChance = t < 0.06 and 0 or 0.22 + 0.3 * t -- chance per second that a chariot changes loop
 	return maxChariots, speed, swerveChance
 end
 
-local WOOD = Color3.fromRGB(120, 35, 30)
-local GOLD = Color3.fromRGB(212, 175, 55)
-local HORSE_COLORS = { Color3.fromRGB(110, 70, 40), Color3.fromRGB(235, 230, 220), Color3.fromRGB(40, 30, 25) }
 local WARN_COLOR = Color3.fromRGB(255, 40, 30)
 
-local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+local function part(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	mat: Enum.Material,
+	shape: Enum.PartType?
+): Part
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Anchored = true
@@ -132,9 +150,12 @@ local function worldBounds(model: Model): (Vector3, Vector3)
 		if p:IsA("BasePart") then
 			local c, sz, cf = p.Position, p.Size, p.CFrame
 			local e = Vector3.new(
-				(math.abs(cf.RightVector.X) * sz.X + math.abs(cf.UpVector.X) * sz.Y + math.abs(cf.LookVector.X) * sz.Z) / 2,
-				(math.abs(cf.RightVector.Y) * sz.X + math.abs(cf.UpVector.Y) * sz.Y + math.abs(cf.LookVector.Y) * sz.Z) / 2,
-				(math.abs(cf.RightVector.Z) * sz.X + math.abs(cf.UpVector.Z) * sz.Y + math.abs(cf.LookVector.Z) * sz.Z) / 2
+				(math.abs(cf.RightVector.X) * sz.X + math.abs(cf.UpVector.X) * sz.Y + math.abs(cf.LookVector.X) * sz.Z)
+					/ 2,
+				(math.abs(cf.RightVector.Y) * sz.X + math.abs(cf.UpVector.Y) * sz.Y + math.abs(cf.LookVector.Y) * sz.Z)
+					/ 2,
+				(math.abs(cf.RightVector.Z) * sz.X + math.abs(cf.UpVector.Z) * sz.Y + math.abs(cf.LookVector.Z) * sz.Z)
+					/ 2
 			)
 			mn = mn:Min(c - e)
 			mx = mx:Max(c + e)
@@ -160,7 +181,10 @@ local function doorInfos(): { DoorInfo }
 			end
 		end
 		local hingePos = out * reach + Vector3.new(0, mx.Y, 0)
-		table.insert(infos, { door = door, closed = closed, hinge = CFrame.new(hingePos), axis = out:Cross(Vector3.yAxis) })
+		table.insert(
+			infos,
+			{ door = door, closed = closed, hinge = CFrame.new(hingePos), axis = out:Cross(Vector3.yAxis) }
+		)
 	end
 	return infos
 end
@@ -268,7 +292,18 @@ local function setMoatOpen(moat: Instance?, on: boolean)
 end
 
 -- One ring of tiles between r0 and r1; returns the tiles.
-local function tileRing(parent: Instance, name: string, r0: number, r1: number, y0: number, y1: number, look: BasePart?, color: Color3, mat: Enum.Material, collide: boolean): { Part }
+local function tileRing(
+	parent: Instance,
+	name: string,
+	r0: number,
+	r1: number,
+	y0: number,
+	y1: number,
+	look: BasePart?,
+	color: Color3,
+	mat: Enum.Material,
+	collide: boolean
+): { Part }
 	local tiles = {}
 	local width = 2 * r1 * math.sin(math.pi / TILE_COUNT) + 0.3
 	for i = 1, TILE_COUNT do
@@ -289,9 +324,11 @@ local function tileRing(parent: Instance, name: string, r0: number, r1: number, 
 	return tiles
 end
 
-type Floor = { restore: () -> (), collapse: () -> (), cracks: { Part }, collapseInner: () -> (), innerCracks: { Part } }
+type Band = { name: string, r0: number, r1: number, tiles: { Part }, fallen: boolean, warning: string, open: () -> () }
+type Floor =
+	{ restore: () -> (), bands: { Band }, shake: (band: Band, seconds: number) -> (), drop: (band: Band) -> () }
 
-local function buildTiledFloor(parent: Instance): Floor
+local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 	local sand, collision, patterns, props, lavaMoat = sandRefs()
 	local saved: { { inst: BasePart, transparency: number, collide: boolean } } = {}
 	local function hide(p: BasePart, keepCollide: boolean?)
@@ -302,38 +339,44 @@ local function buildTiledFloor(parent: Instance): Floor
 		end
 	end
 	local sandColor = Color3.fromRGB(214, 186, 132)
+	local sandMat = Enum.Material.Sand
 	local f = Instance.new("Folder")
 	f.Name = "TiledFloor"
 	f.Parent = parent
-	-- tiled copy of the sand: inner part, the band that will fall, outer part
-	local innerBand = tileRing(f, "InnerBandTile", INNER_INNER, INNER_OUTER, SAND_BOTTOM, SAND_TOP, sand, sandColor, Enum.Material.Sand, true)
-	tileRing(f, "SandTile", INNER_OUTER, MOAT_INNER, SAND_BOTTOM, SAND_TOP, sand, sandColor, Enum.Material.Sand, true)
-	local band = tileRing(f, "BandTile", MOAT_INNER, MOAT_OUTER, SAND_BOTTOM, SAND_TOP, sand, sandColor, Enum.Material.Sand, true)
-	tileRing(f, "SandTile", MOAT_OUTER, SAND_OUTER, SAND_BOTTOM, SAND_TOP, sand, sandColor, Enum.Material.Sand, true)
-	-- raked loop lines (the originals are one big piece each, hidden for the round)
+	local function sandRing(name: string, r0: number, r1: number): { Part }
+		return tileRing(f, name, r0, r1, SAND_BOTTOM, SAND_TOP, sand, sandColor, sandMat, true)
+	end
+	-- tiled copy of the sand: four bands that can fall, with the three chariot tracks between them
+	local innerTiles = sandRing("InnerBandTile", INNER_INNER, INNER_OUTER)
+	sandRing("TrackTile", INNER_OUTER, MID1_INNER)
+	local mid1Tiles = sandRing("Mid1BandTile", MID1_INNER, MID1_OUTER)
+	sandRing("TrackTile", MID1_OUTER, MOAT_INNER)
+	local mid2Tiles = sandRing("BandTile", MOAT_INNER, MOAT_OUTER)
+	sandRing("TrackTile", MOAT_OUTER, OUTER_INNER)
+	local outerAll = sandRing("OuterBandTile", OUTER_INNER, SAND_OUTER)
+	-- the outer band keeps a causeway in front of each gate, so the chariots can still drive in
+	local outerTiles = {}
+	for i, tile in ipairs(outerAll) do
+		local a = (i - 0.5) / TILE_COUNT * 2 * math.pi
+		local keep = false
+		for _, g in ipairs(gateAngles) do
+			local d = math.abs((a - g + math.pi) % (2 * math.pi) - math.pi)
+			if d < GATE_CAUSEWAY then
+				keep = true
+			end
+		end
+		if not keep then
+			table.insert(outerTiles, tile)
+		end
+	end
 	for _, r in ipairs(LOOPS) do
-		for _, t in ipairs(tileRing(f, "LoopLine", r - 0.7, r + 0.7, SAND_TOP, SAND_TOP + 0.06, nil, Color3.fromRGB(170, 140, 95), Enum.Material.Sand, false)) do
+		local line = Color3.fromRGB(170, 140, 95)
+		for _, t in
+			ipairs(tileRing(f, "LoopLine", r - 0.7, r + 0.7, SAND_TOP, SAND_TOP + 0.06, nil, line, sandMat, false))
+		do
 			t.CastShadow = false
 		end
 	end
-	-- red cracks along the band edges (shown while it cracks)
-	local cracks = {}
-	for _, r in ipairs({ MOAT_INNER + 0.6, MOAT_OUTER - 0.6, (MOAT_INNER + MOAT_OUTER) / 2 }) do
-		for _, t in ipairs(tileRing(f, "Crack", r - 0.4, r + 0.4, SAND_TOP, SAND_TOP + 0.08, nil, Color3.fromRGB(255, 80, 20), Enum.Material.Neon, false)) do
-			t.Transparency = 1
-			t.CastShadow = false
-			table.insert(cracks, t)
-		end
-	end
-	local innerCracks = {}
-	for _, r in ipairs({ INNER_OUTER - 0.6, (INNER_INNER + INNER_OUTER) / 2 }) do
-		for _, t in ipairs(tileRing(f, "InnerCrack", r - 0.4, r + 0.4, SAND_TOP, SAND_TOP + 0.08, nil, Color3.fromRGB(255, 80, 20), Enum.Material.Neon, false)) do
-			t.Transparency = 1
-			t.CastShadow = false
-			table.insert(innerCracks, t)
-		end
-	end
-	-- lava ring under the 1st band; it joins the pit's lava once the old pit wall is hidden
 	local pit = getFloor() and (getFloor() :: Instance):FindFirstChild("LavaPit")
 	local wallRef: BasePart? = nil
 	local pitWalls: { BasePart } = {}
@@ -345,24 +388,57 @@ local function buildTiledFloor(parent: Instance): Floor
 			end
 		end
 	end
-	local innerLights = {}
-	tileRing(f, "InnerLava", INNER_INNER - 0.3, INNER_OUTER + 0.5, -48, -40, nil, Color3.fromRGB(255, 90, 15), Enum.Material.CrackedLava, false)
-	for _, t in ipairs(tileRing(f, "InnerGlow", INNER_INNER - 0.3, INNER_OUTER + 0.5, -39.9, -39.7, nil, Color3.fromRGB(255, 120, 30), Enum.Material.Neon, false)) do
-		t.Transparency = 0.45
-		t.CastShadow = false
+	-- a ring of lava with basalt walls under a band; its lights come on when the band falls
+	local basalt = Enum.Material.Basalt
+	local function lavaRing(
+		name: string,
+		r0: number,
+		r1: number,
+		innerWall: boolean,
+		outerWall: boolean
+	): { PointLight }
+		local lights = {}
+		local lavaColor = Color3.fromRGB(255, 90, 15)
+		tileRing(f, name .. "Lava", r0 - 0.3, r1 + 0.5, -48, -40, nil, lavaColor, Enum.Material.CrackedLava, false)
+		local glow = Color3.fromRGB(255, 120, 30)
+		for _, t in
+			ipairs(tileRing(f, name .. "Glow", r0 - 0.3, r1 + 0.5, -39.9, -39.7, nil, glow, Enum.Material.Neon, false))
+		do
+			t.Transparency = 0.45
+			t.CastShadow = false
+		end
+		local wallColor = Color3.fromRGB(60, 45, 40)
+		local walls = {}
+		if outerWall then
+			table.insert(walls, tileRing(f, name .. "Wall", r1, r1 + 1.5, -50, -0.45, wallRef, wallColor, basalt, true))
+		end
+		if innerWall then
+			table.insert(walls, tileRing(f, name .. "Wall", r0 - 1.5, r0, -50, -0.45, wallRef, wallColor, basalt, true))
+		end
+		for _, ring in ipairs(walls) do
+			for i, t in ipairs(ring) do
+				if i % 8 == 0 then
+					local l = Instance.new("PointLight")
+					l.Range = 40
+					l.Brightness = 2.5
+					l.Color = Color3.fromRGB(255, 110, 35)
+					l.Enabled = false
+					l.Parent = t
+					table.insert(lights, l)
+				end
+			end
+		end
+		tileRing(f, name .. "Bed", r0 - 2, r1 + 1.5, -50, -48, nil, Color3.fromRGB(40, 30, 25), basalt, true)
+		return lights
 	end
-	for i, t in ipairs(tileRing(f, "InnerWall", INNER_OUTER, INNER_OUTER + 1.5, -50, -0.45, wallRef, Color3.fromRGB(60, 45, 40), Enum.Material.Basalt, true)) do
-		if i % 8 == 0 then
-			local l = Instance.new("PointLight")
-			l.Range = 40
-			l.Brightness = 2.5
-			l.Color = Color3.fromRGB(255, 110, 35)
-			l.Enabled = false
-			l.Parent = t
-			table.insert(innerLights, l)
+	local innerLights = lavaRing("Inner", INNER_INNER, INNER_OUTER, false, true)
+	local mid1Lights = lavaRing("Mid1", MID1_INNER, MID1_OUTER, true, true)
+	local outerLights = lavaRing("Outer", OUTER_INNER, SAND_OUTER, true, true)
+	local function lightUp(lights: { PointLight })
+		for _, l in ipairs(lights) do
+			l.Enabled = true
 		end
 	end
-	tileRing(f, "InnerBed", INNER_INNER - 2, INNER_OUTER + 1.5, -50, -48, nil, Color3.fromRGB(40, 30, 25), Enum.Material.Basalt, true)
 	-- swap: hide the real sand and its loop patterns, turn off the real collision
 	if sand then
 		hide(sand)
@@ -390,21 +466,59 @@ local function buildTiledFloor(parent: Instance): Floor
 		end
 	end
 
-	-- a band falls in a wave around the circle: drop, tilt, sink into the lava far below
-	local function dropTiles(tiles: { Part })
-		for i, tile in ipairs(tiles) do
-			task.delay((i % 16) * 0.06 + math.random() * 0.15, function()
+	-- before a band falls its tiles tremble and darken (no lines on the sand)
+	local function shake(band: Band, seconds: number)
+		local homes = table.create(#band.tiles)
+		local colors = table.create(#band.tiles)
+		for i, tile in ipairs(band.tiles) do
+			homes[i] = tile.CFrame
+			colors[i] = tile.Color
+		end
+		local dark = Color3.fromRGB(120, 78, 50)
+		local t0 = os.clock()
+		while os.clock() - t0 < seconds do
+			local k = (os.clock() - t0) / seconds
+			for i, tile in ipairs(band.tiles) do
+				if tile.Parent then
+					local amp = 0.05 + 0.3 * k
+					tile.CFrame = homes[i]
+						* CFrame.new(0, (math.random() - 0.5) * amp, 0)
+						* CFrame.Angles((math.random() - 0.5) * 0.02 * k, 0, (math.random() - 0.5) * 0.02 * k)
+					tile.Color = colors[i]:Lerp(dark, k * 0.6)
+				end
+			end
+			task.wait(1 / 15)
+		end
+		for i, tile in ipairs(band.tiles) do
+			if tile.Parent then
+				tile.CFrame = homes[i]
+			end
+		end
+	end
+
+	-- the tiles go in a wave from a random place in a random direction, or scattered at random
+	local function drop(band: Band)
+		band.fallen = true
+		band.open()
+		local n = #band.tiles
+		local start = math.random(1, n)
+		local dirSign = if math.random() < 0.5 then 1 else -1
+		local scatter = math.random() < 0.35
+		for i, tile in ipairs(band.tiles) do
+			local order = ((i - start) * dirSign) % n
+			local wait = if scatter then math.random() * 2.2 else order * 0.045 + math.random() * 0.12
+			task.delay(wait, function()
 				if not tile.Parent then
 					return
 				end
 				tile.CanCollide = false
 				tile.CanQuery = false
-				local start = tile.CFrame
+				local from = tile.CFrame
 				local tilt = CFrame.Angles(math.rad(math.random(-25, 25)), 0, math.rad(math.random(-25, 25)))
 				local steps = 45
 				for k = 1, steps do
 					local e = k / steps
-					tile.CFrame = (start - Vector3.new(0, 42 * e * e, 0)) * tilt:Lerp(CFrame.identity, 1 - e)
+					tile.CFrame = (from - Vector3.new(0, 42 * e * e, 0)) * tilt:Lerp(CFrame.identity, 1 - e)
 					tile.Transparency = math.max(0, (e - 0.75) * 4)
 					task.wait(1 / 30)
 				end
@@ -413,20 +527,55 @@ local function buildTiledFloor(parent: Instance): Floor
 		end
 	end
 
-	local function collapse()
-		setMoatOpen(lavaMoat, true)
-		dropTiles(band)
-	end
-
-	local function collapseInner()
-		for _, w in ipairs(pitWalls) do
-			hide(w)
-		end
-		for _, l in ipairs(innerLights) do
-			l.Enabled = true
-		end
-		dropTiles(innerBand)
-	end
+	local bands: { Band } = {
+		{
+			name = "outer",
+			r0 = OUTER_INNER,
+			r1 = SAND_OUTER,
+			tiles = outerTiles,
+			fallen = false,
+			warning = "The ground by the wall is giving way! Get off the wall!",
+			open = function()
+				lightUp(outerLights)
+			end,
+		},
+		{
+			name = "inner",
+			r0 = INNER_INNER,
+			r1 = INNER_OUTER,
+			tiles = innerTiles,
+			fallen = false,
+			warning = "The ground by the pit is giving way! Move away from the pit!",
+			open = function()
+				for _, w in ipairs(pitWalls) do
+					hide(w)
+				end
+				lightUp(innerLights)
+			end,
+		},
+		{
+			name = "mid1",
+			r0 = MID1_INNER,
+			r1 = MID1_OUTER,
+			tiles = mid1Tiles,
+			fallen = false,
+			warning = "The ground between the inner tracks is giving way!",
+			open = function()
+				lightUp(mid1Lights)
+			end,
+		},
+		{
+			name = "mid2",
+			r0 = MOAT_INNER,
+			r1 = MOAT_OUTER,
+			tiles = mid2Tiles,
+			fallen = false,
+			warning = "The ground between the outer tracks is giving way!",
+			open = function()
+				setMoatOpen(lavaMoat, true)
+			end,
+		},
+	}
 
 	local function restore()
 		setMoatOpen(lavaMoat, false)
@@ -439,62 +588,132 @@ local function buildTiledFloor(parent: Instance): Floor
 		f:Destroy()
 	end
 
-	return { restore = restore, collapse = collapse, cracks = cracks, collapseInner = collapseInner, innerCracks = innerCracks }
+	return { restore = restore, bands = bands, shake = shake, drop = drop }
 end
 
 -- ===== chariot model =====
--- Builds a chariot facing -Z (forward). Its pivot sits on the sand between the horses and the cart.
-local function buildChariot(parent: Instance, floorY: number): Model
+-- A two-horse racing chariot facing -Z (forward); its pivot sits on the sand between the horses and the cart.
+-- It is made of "bones": anchored parts that the script moves every frame, each with its other parts welded on.
+type Bone = {
+	part: BasePart,
+	offset: CFrame, -- the bone's place relative to the chariot pivot
+	kind: string,
+	hip: CFrame?, -- legs: the joint the upper leg swings about (relative to the pivot)
+	knee: CFrame?, -- lower legs: the joint below the hip
+	phase: number,
+	front: boolean,
+}
+
+local TEAMS = {
+	{ cloth = Color3.fromRGB(170, 30, 30), trim = Color3.fromRGB(212, 175, 55) },
+	{ cloth = Color3.fromRGB(40, 80, 170), trim = Color3.fromRGB(225, 225, 230) },
+	{ cloth = Color3.fromRGB(40, 130, 60), trim = Color3.fromRGB(212, 175, 55) },
+	{ cloth = Color3.fromRGB(235, 232, 220), trim = Color3.fromRGB(150, 28, 28) },
+}
+local HORSE_COATS = {
+	{ coat = Color3.fromRGB(110, 70, 40), hair = Color3.fromRGB(40, 28, 20) },
+	{ coat = Color3.fromRGB(232, 226, 214), hair = Color3.fromRGB(200, 195, 185) },
+	{ coat = Color3.fromRGB(48, 38, 32), hair = Color3.fromRGB(20, 16, 14) },
+	{ coat = Color3.fromRGB(150, 92, 48), hair = Color3.fromRGB(232, 220, 190) },
+}
+local LEATHER = Color3.fromRGB(70, 48, 32)
+local SKIN = Color3.fromRGB(230, 190, 150)
+local ALONG_Z = CFrame.Angles(0, math.rad(90), 0)
+
+local function buildChariot(parent: Instance, floorY: number): (Model, { Bone })
 	local m = Instance.new("Model")
 	m.Name = "Chariot"
 	local base = CFrame.new(0, floorY, 0)
-	local function at(x: number, y: number, z: number): CFrame
-		return base * CFrame.new(x, y, z)
+	local bones: { Bone } = {}
+	local smooth = Enum.Material.SmoothPlastic
+	local wood = Enum.Material.Wood
+	local metal = Enum.Material.Metal
+	local cloth = Enum.Material.Fabric
+	local ball = Enum.PartType.Ball
+	local cyl = Enum.PartType.Cylinder
+	local team = TEAMS[math.random(1, #TEAMS)]
+
+	local function bone(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		kind: string,
+		shape: Enum.PartType?
+	): Bone
+		local p = part(m, name, size, base * cf, color, mat, shape)
+		local b: Bone = { part = p, offset = cf, kind = kind, hip = nil, knee = nil, phase = 0, front = false }
+		table.insert(bones, b)
+		return b
 	end
-	-- cart (behind the horses, at +Z)
-	local floor = part(m, "CartFloor", Vector3.new(6, 0.6, 5), at(0, 2.4, 6), WOOD, Enum.Material.WoodPlanks)
-	part(m, "CartFront", Vector3.new(6, 3.6, 0.6), at(0, 4.5, 3.8), WOOD, Enum.Material.WoodPlanks)
-	part(m, "CartSideL", Vector3.new(0.5, 2.6, 4.6), at(-2.9, 4, 6), WOOD, Enum.Material.WoodPlanks)
-	part(m, "CartSideR", Vector3.new(0.5, 2.6, 4.6), at(2.9, 4, 6), WOOD, Enum.Material.WoodPlanks)
-	part(m, "CartRim", Vector3.new(6.4, 0.4, 0.8), at(0, 6.4, 3.8), GOLD, Enum.Material.Metal)
-	part(m, "Axle", Vector3.new(8.2, 0.4, 0.4), at(0, 2.2, 7), Color3.fromRGB(60, 45, 35), Enum.Material.Wood)
+	local function on(
+		b: Bone,
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		local p = part(m, name, size, base * cf, color, mat, shape)
+		p.Anchored = false
+		p.Massless = true
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = b.part
+		w.Part1 = p
+		w.Parent = p
+		return p
+	end
+
+	-- cart: a light platform with a curved breastwork, behind the horses at +Z
+	local cart = bone(
+		"CartFloor",
+		Vector3.new(4.6, 0.4, 3.8),
+		CFrame.new(0, 2.7, 6.4),
+		LEATHER,
+		Enum.Material.WoodPlanks,
+		"cart"
+	)
+	for i = -2, 2 do
+		local a = math.rad(i * 36)
+		local cf = CFrame.new(math.sin(a) * 2.25, 4.2, 6.9 - math.cos(a) * 2.25) * CFrame.Angles(0, -a, 0)
+		on(cart, "Breastwork", Vector3.new(1.55, 2.7, 0.3), cf, team.cloth, Enum.Material.WoodPlanks)
+		on(cart, "BreastRail", Vector3.new(1.6, 0.3, 0.42), cf * CFrame.new(0, 1.5, 0), team.trim, metal)
+		on(cart, "BreastFoot", Vector3.new(1.6, 0.25, 0.4), cf * CFrame.new(0, -1.3, 0), team.trim, metal)
+	end
+	on(cart, "Emblem", Vector3.new(0.2, 1.3, 1.3), CFrame.new(0, 4.3, 4.56) * ALONG_Z, team.trim, metal, cyl)
 	for _, s in ipairs({ -1, 1 }) do
-		part(m, "Wheel", Vector3.new(0.6, 4.4, 4.4), at(s * 3.8, 2.2, 7), Color3.fromRGB(70, 50, 35), Enum.Material.Wood, Enum.PartType.Cylinder)
-		part(m, "WheelHub", Vector3.new(0.8, 1.2, 1.2), at(s * 4.1, 2.2, 7), GOLD, Enum.Material.Metal, Enum.PartType.Cylinder)
+		on(cart, "SideRail", Vector3.new(0.3, 0.3, 2.2), CFrame.new(s * 2.2, 4.6, 7.7), team.trim, metal)
+		on(cart, "SidePost", Vector3.new(0.3, 1.9, 0.3), CFrame.new(s * 2.2, 3.75, 8.6), LEATHER, wood)
 	end
-	part(m, "Pole", Vector3.new(0.4, 0.4, 9), at(0, 3, -0.5), Color3.fromRGB(60, 45, 35), Enum.Material.Wood)
-	-- driver
-	part(m, "DriverBody", Vector3.new(2, 2.6, 1.2), at(0, 5.3, 6.4), Color3.fromRGB(170, 30, 30), Enum.Material.Fabric)
-	part(m, "DriverHead", Vector3.new(1.3, 1.3, 1.3), at(0, 7.3, 6.4), Color3.fromRGB(230, 190, 150), Enum.Material.SmoothPlastic)
-	part(m, "DriverHelmet", Vector3.new(1.5, 0.8, 1.5), at(0, 8.1, 6.4), GOLD, Enum.Material.Metal)
-	part(m, "HelmetCrest", Vector3.new(0.3, 0.9, 1.6), at(0, 8.8, 6.4), Color3.fromRGB(200, 20, 20), Enum.Material.Fabric)
-	-- two horses (in front, at -Z)
-	local horseColor = HORSE_COLORS[math.random(1, #HORSE_COLORS)]
+	on(cart, "Axle", Vector3.new(8, 0.45, 0.45), CFrame.new(0, 2.3, 6.9), LEATHER, wood, cyl)
+	local poleFrom, poleTo = Vector3.new(0, 2.7, 4.6), Vector3.new(0, 6.25, -5.7)
+	local poleCF = CFrame.lookAt((poleFrom + poleTo) / 2, poleTo)
+	on(cart, "Pole", Vector3.new(0.4, 0.4, (poleTo - poleFrom).Magnitude), poleCF, LEATHER, wood)
+	on(cart, "Yoke", Vector3.new(6.4, 0.4, 0.5), CFrame.new(0, 6.3, -5.7), LEATHER, wood)
 	for _, s in ipairs({ -1, 1 }) do
-		local x = s * 2.2
-		part(m, "HorseBody", Vector3.new(2.2, 2.6, 6), at(x, 5, -4), horseColor, Enum.Material.SmoothPlastic)
-		part(m, "HorseNeck", Vector3.new(1.4, 3, 1.6), at(x, 7, -7.2) * CFrame.Angles(math.rad(-30), 0, 0), horseColor, Enum.Material.SmoothPlastic)
-		part(m, "HorseHead", Vector3.new(1.3, 1.4, 3), at(x, 8.4, -8.8), horseColor, Enum.Material.SmoothPlastic)
-		part(m, "HorsePlume", Vector3.new(0.4, 1.2, 0.8), at(x, 9.6, -8.2), Color3.fromRGB(200, 20, 20), Enum.Material.Fabric)
-		part(m, "Harness", Vector3.new(2.4, 0.5, 0.6), at(x, 5.6, -2.2), GOLD, Enum.Material.Metal)
-		for _, lz in ipairs({ -6.4, -1.6 }) do
-			for _, lx in ipairs({ -0.7, 0.7 }) do
-				part(m, "HorseLeg", Vector3.new(0.6, 3.8, 0.6), at(x + lx, 1.9, lz), horseColor, Enum.Material.SmoothPlastic)
-			end
-		end
+		local from, to = Vector3.new(s * 0.5, 6.1, 5.2), Vector3.new(s * 2.3, 8.2, -8.6)
+		on(
+			cart,
+			"Rein",
+			Vector3.new(0.12, 0.12, (to - from).Magnitude),
+			CFrame.lookAt((from + to) / 2, to),
+			LEATHER,
+			cloth
+		)
 	end
-	-- dust trail and hooves
 	local dust = Instance.new("ParticleEmitter")
 	dust.Name = "Dust"
 	dust.Texture = "rbxasset://textures/particles/smoke_main.dds"
 	dust.Color = ColorSequence.new(Color3.fromRGB(215, 190, 140))
-	dust.Size = NumberSequence.new(2, 6)
+	dust.Size = NumberSequence.new(2, 7)
 	dust.Transparency = NumberSequence.new(0.4, 1)
-	dust.Lifetime = NumberRange.new(0.8, 1.4)
-	dust.Rate = 40
-	dust.Speed = NumberRange.new(2, 5)
+	dust.Lifetime = NumberRange.new(0.8, 1.6)
+	dust.Rate = 55
+	dust.Speed = NumberRange.new(2, 6)
 	dust.SpreadAngle = Vector2.new(40, 40)
-	dust.Parent = floor
+	dust.Parent = cart.part
 	local hooves = Instance.new("Sound")
 	hooves.Name = "Hooves"
 	hooves.SoundId = "rbxasset://sounds/action_footsteps_plastic.mp3"
@@ -502,72 +721,454 @@ local function buildChariot(parent: Instance, floorY: number): Model
 	hooves.PlaybackSpeed = 1.6
 	hooves.Volume = 0.8
 	hooves.RollOffMaxDistance = 220
-	hooves.Parent = floor
+	hooves.Parent = cart.part
 	hooves:Play()
-	m.WorldPivot = base
-	m.Parent = parent
-	return m
-end
 
--- Every part's place relative to the chariot's pivot, plus how it moves when the horses gallop.
-type AnimPart = { part: BasePart, offset: CFrame, kind: string, hip: CFrame?, phase: number }
-
-local function animParts(m: Model): { AnimPart }
-	local base = m.WorldPivot
-	local list = {}
-	for _, p in ipairs(m:GetChildren()) do
-		if p:IsA("BasePart") then
-			local offset = base:ToObjectSpace(p.CFrame)
-			local x, z = offset.Position.X, offset.Position.Z
-			local entry: AnimPart = { part = p, offset = offset, kind = "static", hip = nil, phase = 0 }
-			if p.Name == "HorseLeg" then
-				-- rotary gallop: front and back pairs out of step, left and right slightly apart
-				entry.kind = "leg"
-				entry.hip = offset * CFrame.new(0, p.Size.Y / 2, 0)
-				local front = z < -4
-				local outer = math.abs(x) > 2.2
-				entry.phase = (front and 0 or math.pi * 0.9) + (outer and 0.35 or 0) + (x > 0 and 0.2 or 0)
-			elseif p.Name == "HorseBody" or p.Name == "Harness" then
-				entry.kind = "body"
-				entry.phase = x > 0 and 0.4 or 0
-			elseif p.Name == "HorseNeck" or p.Name == "HorseHead" or p.Name == "HorsePlume" then
-				entry.kind = "head"
-				entry.phase = x > 0 and 0.4 or 0
-			elseif p.Name == "Wheel" or p.Name == "WheelHub" then
-				entry.kind = "wheel"
-			elseif p.Name:sub(1, 6) == "Driver" or p.Name == "HelmetCrest" then
-				entry.kind = "driver"
-			end
-			table.insert(list, entry)
+	-- spoked wheels
+	for _, s in ipairs({ -1, 1 }) do
+		local hub = CFrame.new(s * 3.7, 2.3, 6.9)
+		local wheel = bone("WheelHub", Vector3.new(0.9, 1, 1), hub, team.trim, metal, "wheel", cyl)
+		for i = 0, 11 do
+			local a = i * math.pi / 6
+			local cf = hub * CFrame.Angles(a, 0, 0) * CFrame.new(0, 2.15, 0)
+			on(wheel, "WheelRim", Vector3.new(0.5, 0.4, 1.25), cf, LEATHER, wood)
+		end
+		for i = 0, 3 do
+			local cf = hub * CFrame.Angles(i * math.pi / 4, 0, 0)
+			on(wheel, "Spoke", Vector3.new(0.25, 4.1, 0.25), cf, Color3.fromRGB(110, 78, 50), wood)
 		end
 	end
-	return list
+
+	-- the charioteer leans forward over the breastwork; the cape streams behind
+	local driver = bone(
+		"DriverBody",
+		Vector3.new(1.8, 2.3, 1),
+		CFrame.new(0, 5.6, 6.5) * CFrame.Angles(math.rad(-12), 0, 0),
+		team.cloth,
+		cloth,
+		"driver"
+	)
+	local dcf = driver.offset
+	on(driver, "Breastplate", Vector3.new(1.9, 1.5, 0.3), dcf * CFrame.new(0, 0.3, -0.5), team.trim, metal)
+	on(driver, "Belt", Vector3.new(1.9, 0.35, 1.1), dcf * CFrame.new(0, -0.9, 0), LEATHER, cloth)
+	on(driver, "Head", Vector3.new(1.25, 1.25, 1.25), dcf * CFrame.new(0, 1.85, 0), SKIN, smooth, ball)
+	on(driver, "Helmet", Vector3.new(1.45, 0.9, 1.45), dcf * CFrame.new(0, 2.3, 0.05), team.trim, metal)
+	on(driver, "Crest", Vector3.new(0.3, 1, 1.7), dcf * CFrame.new(0, 3.05, 0.1), team.cloth, cloth)
+	for _, s in ipairs({ -1, 1 }) do
+		on(driver, "Leg", Vector3.new(0.7, 2, 0.8), CFrame.new(s * 0.5, 3.8, 6.8), SKIN, smooth)
+		local arm = dcf * CFrame.new(s * 1.1, 0.4, -0.9) * CFrame.Angles(math.rad(-70), 0, 0)
+		on(driver, "Arm", Vector3.new(0.55, 1.9, 0.55), arm, SKIN, smooth)
+	end
+	local whipFrom, whipTo = Vector3.new(1.2, 6.4, 5.3), Vector3.new(2.6, 9.6, 2.6)
+	on(
+		driver,
+		"Whip",
+		Vector3.new(0.12, 0.12, (whipTo - whipFrom).Magnitude),
+		CFrame.lookAt((whipFrom + whipTo) / 2, whipTo),
+		LEATHER,
+		cloth
+	)
+	local cape = bone(
+		"Cape",
+		Vector3.new(1.7, 2.9, 0.15),
+		CFrame.new(0, 5.2, 7.5) * CFrame.Angles(math.rad(28), 0, 0),
+		team.cloth,
+		cloth,
+		"cape"
+	)
+	cape.hip = CFrame.new(0, 6.6, 7.1)
+
+	-- two horses in front
+	local coat = HORSE_COATS[math.random(1, #HORSE_COATS)]
+	for _, s in ipairs({ -1, 1 }) do
+		local x = s * 2.3
+		local phase = if s > 0 then 0.45 else 0
+		local body = bone(
+			"HorseBody",
+			Vector3.new(4.6, 2.5, 2.5),
+			CFrame.new(x, 5.25, -4.2) * ALONG_Z,
+			coat.coat,
+			smooth,
+			"body",
+			cyl
+		)
+		body.phase = phase
+		on(body, "Chest", Vector3.new(2.7, 2.7, 2.7), CFrame.new(x, 5.35, -6.3), coat.coat, smooth, ball)
+		on(body, "Rump", Vector3.new(2.85, 2.85, 2.85), CFrame.new(x, 5.4, -2.1), coat.coat, smooth, ball)
+		on(body, "Collar", Vector3.new(2.75, 2.75, 0.4), CFrame.new(x, 5.4, -5.7), team.trim, metal)
+		on(body, "SaddleCloth", Vector3.new(2.6, 0.2, 1.8), CFrame.new(x, 6.55, -4), team.cloth, cloth)
+		on(body, "Girth", Vector3.new(2.6, 2.6, 0.25), CFrame.new(x, 5.3, -4.4), LEATHER, cloth)
+		local neckCF = CFrame.new(x, 7.3, -7.5) * CFrame.Angles(math.rad(-38), 0, 0)
+		local neck = bone("HorseNeck", Vector3.new(1.15, 3.6, 1.6), neckCF, coat.coat, smooth, "head")
+		neck.phase = phase
+		neck.hip = CFrame.new(x, 6.2, -6.6)
+		on(neck, "Mane", Vector3.new(0.3, 3.4, 0.7), neckCF * CFrame.new(0, 0.1, 1), coat.hair, cloth)
+		local headCF = CFrame.new(x, 8.75, -9.25) * CFrame.Angles(math.rad(-32), 0, 0)
+		on(neck, "Head", Vector3.new(1.05, 1.35, 2.5), headCF, coat.coat, smooth)
+		on(neck, "Muzzle", Vector3.new(0.85, 0.95, 1.1), headCF * CFrame.new(0, -0.15, -1.6), coat.coat, smooth)
+		on(neck, "Bridle", Vector3.new(1.15, 1.45, 0.2), headCF * CFrame.new(0, 0, -0.9), team.trim, metal)
+		on(neck, "Plume", Vector3.new(0.35, 1.3, 0.8), headCF * CFrame.new(0, 1.2, 0.9), team.cloth, cloth)
+		for _, e in ipairs({ -1, 1 }) do
+			on(neck, "Ear", Vector3.new(0.25, 0.6, 0.3), headCF * CFrame.new(e * 0.35, 0.9, 1), coat.coat, smooth)
+			on(
+				neck,
+				"Eye",
+				Vector3.new(0.12, 0.22, 0.22),
+				headCF * CFrame.new(e * 0.54, 0.25, -0.2),
+				Color3.new(0, 0, 0),
+				smooth
+			)
+		end
+		local tail = bone(
+			"HorseTail",
+			Vector3.new(0.55, 2.9, 0.55),
+			CFrame.new(x, 4.6, -0.55) * CFrame.Angles(math.rad(-24), 0, 0),
+			coat.hair,
+			cloth,
+			"tail"
+		)
+		tail.hip = CFrame.new(x, 5.9, -0.9)
+		tail.phase = phase
+		for _, front in ipairs({ true, false }) do
+			local z = if front then -6.1 else -2.2
+			for _, lx in ipairs({ -0.65, 0.65 }) do
+				local hip = CFrame.new(x + lx, 4.4, z)
+				local knee = CFrame.new(x + lx, 2.2, z)
+				local legPhase = (if front then 0 else math.pi * 0.9) + (if lx * s > 0 then 0.35 else 0) + phase
+				local upper = bone(
+					"HorseLeg",
+					Vector3.new(0.75, 2.5, 0.85),
+					CFrame.new(x + lx, 3.3, z),
+					coat.coat,
+					smooth,
+					"upper"
+				)
+				upper.hip, upper.phase, upper.front = hip, legPhase, front
+				local lower = bone(
+					"HorseShin",
+					Vector3.new(0.5, 2, 0.55),
+					CFrame.new(x + lx, 1.25, z),
+					coat.coat,
+					smooth,
+					"lower"
+				)
+				lower.hip, lower.knee, lower.phase, lower.front = hip, knee, legPhase, front
+				on(lower, "Hoof", Vector3.new(0.65, 0.45, 0.75), CFrame.new(x + lx, 0.22, z - 0.05), coat.hair, smooth)
+			end
+		end
+	end
+	m.WorldPivot = base
+	m.Parent = parent
+	return m, bones
 end
 
--- Places every part of a chariot for this frame (one BulkMoveTo per chariot).
-local function poseChariot(anim: { AnimPart }, pivot: CFrame, gait: number, wheelSpin: number)
-	local parts, cfs = table.create(#anim), table.create(#anim)
-	for i, a in ipairs(anim) do
+-- Places every bone of a chariot for this frame (one BulkMoveTo per chariot). `lift` raises the whole
+-- chariot (a leap over a fallen band), `pitch` tips its nose up or down.
+local function poseChariot(bones: { Bone }, pivot: CFrame, gait: number, wheelSpin: number, speedK: number)
+	local parts, cfs = table.create(#bones), table.create(#bones)
+	local reach = math.rad(26 + 16 * speedK)
+	for i, b in ipairs(bones) do
 		local cf: CFrame
-		if a.kind == "leg" and a.hip then
-			local swing = math.sin(gait + a.phase) * math.rad(38)
-			cf = pivot * a.hip * CFrame.Angles(swing, 0, 0) * a.hip:Inverse() * a.offset
-		elseif a.kind == "body" then
-			cf = pivot * CFrame.new(0, math.abs(math.sin(gait + a.phase)) * 0.45, 0) * a.offset
-		elseif a.kind == "head" then
-			local bob = math.sin(gait + a.phase + 0.6)
-			cf = pivot * CFrame.new(0, math.abs(bob) * 0.45, bob * 0.25) * a.offset
-		elseif a.kind == "wheel" then
-			cf = pivot * a.offset * CFrame.Angles(-wheelSpin, 0, 0)
-		elseif a.kind == "driver" then
-			cf = pivot * CFrame.new(0, math.abs(math.sin(gait * 2)) * 0.2, 0) * a.offset
+		local hip = b.hip
+		if (b.kind == "upper" or b.kind == "lower") and hip then
+			local swing = math.sin(gait + b.phase) * reach
+			local thigh = pivot * hip * CFrame.Angles(swing, 0, 0) * hip:Inverse()
+			local knee = b.knee
+			if b.kind == "lower" and knee then
+				-- the shin folds up while the leg comes forward, and stretches out as it strikes the ground
+				local fold = math.max(0, math.cos(gait + b.phase)) * math.rad(62)
+				cf = thigh
+					* knee
+					* CFrame.Angles(if b.front then -fold else fold * 0.75, 0, 0)
+					* knee:Inverse()
+					* b.offset
+			else
+				cf = thigh * b.offset
+			end
+		elseif b.kind == "body" then
+			local s = math.sin(gait + b.phase)
+			cf = pivot * CFrame.new(0, math.abs(s) * 0.5, 0) * b.offset * CFrame.Angles(0, 0, s * math.rad(3.5))
+		elseif b.kind == "head" and hip then
+			local nod = math.sin(gait + b.phase + 0.7)
+			cf = pivot
+				* CFrame.new(0, math.abs(math.sin(gait + b.phase)) * 0.5, 0)
+				* hip
+				* CFrame.Angles(nod * math.rad(9), 0, 0)
+				* hip:Inverse()
+				* b.offset
+		elseif b.kind == "tail" and hip then
+			local sway = math.sin(gait * 0.5 + b.phase)
+			cf = pivot
+				* CFrame.new(0, math.abs(math.sin(gait + b.phase)) * 0.5, 0)
+				* hip
+				* CFrame.Angles(math.rad(-18) * speedK + math.sin(gait + b.phase) * 0.12, sway * 0.25, 0)
+				* hip:Inverse()
+				* b.offset
+		elseif b.kind == "wheel" then
+			cf = pivot
+				* CFrame.new(0, math.abs(math.sin(gait * 2)) * 0.08, 0)
+				* b.offset
+				* CFrame.Angles(-wheelSpin, 0, 0)
+		elseif b.kind == "cart" or b.kind == "driver" then
+			cf = pivot * CFrame.new(0, math.abs(math.sin(gait * 2)) * 0.12, 0) * b.offset
+		elseif b.kind == "cape" and hip then
+			local flap = math.rad(22) * speedK + math.sin(gait * 1.7) * math.rad(10)
+			cf = pivot * hip * CFrame.Angles(flap, 0, 0) * hip:Inverse() * b.offset
 		else
-			cf = pivot * a.offset
+			cf = pivot * b.offset
 		end
-		parts[i] = a.part
+		parts[i] = b.part
 		cfs[i] = cf
 	end
 	workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+end
+
+-- ===== the gates in the arena wall =====
+-- Each gate in Colosseum.Decor (a GateDoor with GateBars) gets a stone gatehouse for the round: a porch that
+-- reaches into the arena with a pitch-dark passage and an iron portcullis. Chariots drive out of the dark.
+type Gate = {
+	angle: number,
+	out: Vector3,
+	frame: CFrame, -- on the sand at the wall, looking at the middle of the arena
+	hidden: { { part: BasePart, transparency: number } },
+	grille: { BasePart },
+	home: { CFrame },
+	drop: number,
+}
+
+local STONE_LIGHT = Color3.fromRGB(214, 200, 172)
+local STONE_DARK = Color3.fromRGB(150, 138, 118)
+local IRON = Color3.fromRGB(46, 46, 50)
+
+local function buildGates(parent: Instance, floorY: number): { Gate }
+	local lobby = workspace:FindFirstChild("Lobby")
+	local col = lobby and lobby:FindFirstChild("Colosseum")
+	local decor = col and col:FindFirstChild("Decor")
+	local found: { { out: Vector3, width: number, height: number, parts: { BasePart } } } = {}
+	if decor then
+		for _, d in ipairs(decor:GetChildren()) do
+			if d.Name == "GateDoor" and d:IsA("BasePart") then
+				local p = Vector3.new(d.Position.X, 0, d.Position.Z)
+				local out = if p.Magnitude > 1 then p.Unit else Vector3.xAxis
+				table.insert(
+					found,
+					{ out = out, width = math.max(d.Size.X, d.Size.Z), height = d.Size.Y, parts = { d } }
+				)
+			end
+		end
+		for _, d in ipairs(decor:GetChildren()) do
+			if d.Name == "GateBar" and d:IsA("BasePart") then
+				for _, g in ipairs(found) do
+					if (Vector3.new(d.Position.X, 0, d.Position.Z) - g.out * 220).Magnitude < 30 then
+						table.insert(g.parts, d)
+						break
+					end
+				end
+			end
+		end
+	end
+	if #found == 0 then
+		for _, deg in ipairs({ 0, 180, 270 }) do
+			local a = math.rad(deg)
+			table.insert(found, { out = Vector3.new(math.cos(a), 0, math.sin(a)), width = 18, height = 15, parts = {} })
+		end
+	end
+	local gates: { Gate } = {}
+	local stone = Enum.Material.Sandstone
+	for gi, g in ipairs(found) do
+		local W = math.clamp(g.width, GATE_MIN_WIDTH, 26)
+		local H = math.clamp(g.height, 15, 20)
+		local D = GATE_DEPTH
+		local at = g.out * GATE_FACE_R + Vector3.new(0, floorY - 0.4, 0)
+		local frame = CFrame.lookAt(at, Vector3.new(0, at.Y, 0))
+		local model = Instance.new("Model")
+		model.Name = "Gatehouse" .. gi
+		model.Parent = parent
+		local function block(
+			name: string,
+			size: Vector3,
+			cf: CFrame,
+			color: Color3,
+			mat: Enum.Material,
+			collide: boolean
+		): Part
+			local p = part(model, name, size, frame * cf, color, mat)
+			p.CanCollide = collide
+			p.CanQuery = collide
+			return p
+		end
+		local hidden = {}
+		for _, p in ipairs(g.parts) do
+			table.insert(hidden, { part = p, transparency = p.Transparency })
+			p.Transparency = 1
+		end
+		-- the passage: pure black at the back, its walls, roof and floor darkening with depth
+		local back = block(
+			"Shadow",
+			Vector3.new(W, H, 0.3),
+			CFrame.new(0, H / 2, 0.4),
+			Color3.new(0, 0, 0),
+			Enum.Material.Neon,
+			false
+		)
+		back.CastShadow = false
+		local slices = 4
+		for i = 1, slices do
+			local k = (i - 0.5) / slices -- 0 at the mouth, 1 at the back
+			local z = -D + (i - 0.5) * (D / slices)
+			local shade = Color3.fromRGB(70, 62, 54):Lerp(Color3.new(0, 0, 0), k)
+			local len = D / slices + 0.05
+			for _, s in ipairs({ -1, 1 }) do
+				block(
+					"PassageWall",
+					Vector3.new(0.5, H, len),
+					CFrame.new(s * (W / 2 + 0.25), H / 2, z),
+					shade,
+					Enum.Material.Slate,
+					false
+				)
+			end
+			block(
+				"PassageRoof",
+				Vector3.new(W + 1, 0.5, len),
+				CFrame.new(0, H + 0.25, z),
+				shade,
+				Enum.Material.Slate,
+				false
+			)
+			local ground = Color3.fromRGB(150, 128, 92):Lerp(Color3.new(0, 0, 0), k)
+			block("PassageFloor", Vector3.new(W, 0.12, len), CFrame.new(0, 0.5, z), ground, Enum.Material.Sand, false)
+		end
+		-- the stone porch around it
+		for _, s in ipairs({ -1, 1 }) do
+			local x = s * (W / 2 + 2.1)
+			block(
+				"Pier",
+				Vector3.new(3.2, H + 1, D + 0.6),
+				CFrame.new(x, (H + 1) / 2, -D / 2),
+				STONE_LIGHT,
+				stone,
+				true
+			)
+			block("PierBase", Vector3.new(4, 1.6, D + 1.4), CFrame.new(x, 0.8, -D / 2), STONE_DARK, stone, true)
+			block("PierCap", Vector3.new(4, 1, D + 1.4), CFrame.new(x, H + 0.5, -D / 2), STONE_DARK, stone, true)
+			local torch = block(
+				"TorchBowl",
+				Vector3.new(1.4, 0.7, 1.4),
+				CFrame.new(x, H * 0.62, -D - 1),
+				IRON,
+				Enum.Material.Metal,
+				false
+			)
+			block(
+				"TorchArm",
+				Vector3.new(0.3, 0.3, 1.2),
+				CFrame.new(x, H * 0.62 - 0.3, -D - 0.5),
+				IRON,
+				Enum.Material.Metal,
+				false
+			)
+			local fire = Instance.new("Fire")
+			fire.Size = 5
+			fire.Heat = 9
+			fire.Parent = torch
+			local light = Instance.new("PointLight")
+			light.Color = Color3.fromRGB(255, 170, 90)
+			light.Range = 26
+			light.Parent = torch
+		end
+		block("Lintel", Vector3.new(W + 8.4, 3, D + 0.6), CFrame.new(0, H + 2.5, -D / 2), STONE_LIGHT, stone, true)
+		block("Cornice", Vector3.new(W + 9.6, 0.8, D + 1.6), CFrame.new(0, H + 4.4, -D / 2), STONE_DARK, stone, true)
+		for _, s in ipairs({ -1, 1 }) do
+			local wedge = Instance.new("WedgePart")
+			wedge.Name = "Pediment"
+			wedge.Anchored = true
+			wedge.CanCollide = false
+			wedge.Size = Vector3.new(D + 0.6, 4.5, (W + 9.6) / 2)
+			wedge.CFrame = frame
+				* CFrame.new(s * (W + 9.6) / 4, H + 7.05, -D / 2)
+				* CFrame.Angles(0, math.rad(-90) * s, 0)
+			wedge.Color = STONE_LIGHT
+			wedge.Material = stone
+			wedge.Parent = model
+		end
+		local crest = block(
+			"Crest",
+			Vector3.new(0.4, 3, 3),
+			CFrame.new(0, H + 6.4, -D - 0.35) * CFrame.Angles(0, math.rad(90), 0),
+			Color3.fromRGB(176, 128, 60),
+			Enum.Material.Metal,
+			false
+		)
+		crest.Shape = Enum.PartType.Cylinder
+		-- the portcullis at the mouth: it sinks into the sand to open
+		local grille: { BasePart } = {}
+		local bars = math.max(4, math.floor(W / 2.2))
+		for i = 0, bars do
+			local x = -W / 2 + i * (W / bars)
+			table.insert(
+				grille,
+				block("Bar", Vector3.new(0.5, H, 0.5), CFrame.new(x, H / 2, -D + 0.5), IRON, Enum.Material.Metal, false)
+			)
+		end
+		for _, y in ipairs({ H * 0.2, H * 0.5, H * 0.8 }) do
+			table.insert(
+				grille,
+				block(
+					"CrossBar",
+					Vector3.new(W, 0.5, 0.6),
+					CFrame.new(0, y, -D + 0.5),
+					IRON,
+					Enum.Material.Metal,
+					false
+				)
+			)
+		end
+		local home = table.create(#grille)
+		for i, p in ipairs(grille) do
+			home[i] = p.CFrame
+		end
+		table.insert(gates, {
+			angle = math.atan2(g.out.Z, g.out.X),
+			out = g.out,
+			frame = frame,
+			hidden = hidden,
+			grille = grille,
+			home = home,
+			drop = H + 1,
+		})
+	end
+	return gates
+end
+
+local function moveGrilles(gates: { Gate }, open: boolean, seconds: number)
+	local t0 = os.clock()
+	while true do
+		local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
+		local e = t * t * (3 - 2 * t)
+		local amount = if open then e else 1 - e
+		for _, g in ipairs(gates) do
+			local out = table.create(#g.grille)
+			for i, cf in ipairs(g.home) do
+				out[i] = cf - Vector3.new(0, g.drop * amount, 0)
+			end
+			workspace:BulkMoveTo(g.grille, out, Enum.BulkMoveMode.FireCFrameChanged)
+		end
+		if t >= 1 then
+			return
+		end
+		RunService.Heartbeat:Wait()
+	end
+end
+
+local function restoreGates(gates: { Gate })
+	for _, g in ipairs(gates) do
+		for _, h in ipairs(g.hidden) do
+			if h.part.Parent then
+				h.part.Transparency = h.transparency
+			end
+		end
+	end
 end
 
 -- ===== red warnings on the sand =====
@@ -581,7 +1182,14 @@ local function buildRings(parent: Instance, floorY: number): { { Part } }
 			local a = (i - 0.5) / RING_SEGMENTS * 2 * math.pi
 			local pos = Vector3.new(math.cos(a) * r, floorY + 0.12, math.sin(a) * r)
 			local tangent = Vector3.new(-math.sin(a), 0, math.cos(a))
-			local p = part(parent, "LoopWarning" .. li, Vector3.new(HIT_HALF_WIDTH * 2, 0.2, len), CFrame.lookAt(pos, pos + tangent), WARN_COLOR, Enum.Material.Neon)
+			local p = part(
+				parent,
+				"LoopWarning" .. li,
+				Vector3.new(HIT_HALF_WIDTH * 2, 0.2, len),
+				CFrame.lookAt(pos, pos + tangent),
+				WARN_COLOR,
+				Enum.Material.Neon
+			)
 			p.Transparency = 1
 			table.insert(segs, p)
 		end
@@ -612,7 +1220,15 @@ local function flash(parts: { Part }, seconds: number)
 end
 
 -- A short red path showing where a chariot will swerve.
-local function swervePath(parent: Instance, floorY: number, fromR: number, toR: number, angle: number, dirSign: number, angSpeed: number): { Part }
+local function swervePath(
+	parent: Instance,
+	floorY: number,
+	fromR: number,
+	toR: number,
+	angle: number,
+	dirSign: number,
+	angSpeed: number
+): { Part }
 	local parts = {}
 	local n = 8
 	for i = 0, n do
@@ -620,7 +1236,14 @@ local function swervePath(parent: Instance, floorY: number, fromR: number, toR: 
 		local a = angle + dirSign * angSpeed * (SWERVE_WARN + SWERVE_TIME * k)
 		local r = fromR + (toR - fromR) * (k * k * (3 - 2 * k))
 		local pos = Vector3.new(math.cos(a) * r, floorY + 0.14, math.sin(a) * r)
-		local p = part(parent, "SwerveWarning", Vector3.new(HIT_HALF_WIDTH * 2, 0.2, 8), CFrame.new(pos), WARN_COLOR, Enum.Material.Neon)
+		local p = part(
+			parent,
+			"SwerveWarning",
+			Vector3.new(HIT_HALF_WIDTH * 2, 0.2, 8),
+			CFrame.new(pos),
+			WARN_COLOR,
+			Enum.Material.Neon
+		)
 		p.CFrame = CFrame.lookAt(pos, pos + Vector3.new(-math.sin(a), 0, math.cos(a)) * dirSign)
 		table.insert(parts, p)
 	end
@@ -638,8 +1261,20 @@ function ChariotDodge.Run(ctx: any): { Player }
 	folder.Parent = arenas
 	local floorY: number = ctx.FloorY or 1.4
 	local rings = buildRings(folder, floorY)
-	local tiled = buildTiledFloor(folder)
-	local collapsed = false
+	local gates = buildGates(folder, floorY)
+	local gateAngles = {}
+	for i, g in ipairs(gates) do
+		gateAngles[i] = g.angle
+	end
+	local tiled = buildTiledFloor(folder, gateAngles)
+
+	local oldRemote = ReplicatedStorage:FindFirstChild("ChariotDodge")
+	if oldRemote then
+		oldRemote:Destroy()
+	end
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = "ChariotDodge"
+	remote.Parent = ReplicatedStorage
 
 	-- players start on the sand between the loops, facing the middle
 	for _, player in ipairs(ctx.Players) do
@@ -650,7 +1285,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 		ctx.Teleport(player, CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0)))
 	end
 
-	-- countdown, then an explosion blows the pit doors down like trap doors
+	-- countdown, then an explosion blows the pit doors down like trap doors and the gates open
 	local doors = doorInfos()
 	for i = 3, 1, -1 do
 		ctx.SetStatus("Stay between the loops... " .. i)
@@ -659,13 +1294,14 @@ function ChariotDodge.Run(ctx: any): { Player }
 	explode(Vector3.new(0, floorY + 2, 0))
 	setPitOpen(true)
 	task.spawn(moveTrapDoors, doors, true, 2.5)
-	ctx.SetStatus("BOOM! The arena is open!")
+	task.spawn(moveGrilles, gates, true, 2)
+	ctx.SetStatus("BOOM! The gates are opening!")
 
 	local knocked: { [Player]: boolean } = {}
 	local roundOver = false
 	type Chariot = {
 		model: Model,
-		anim: { AnimPart },
+		anim: { Bone },
 		r: number,
 		angle: number,
 		dirSign: number,
@@ -678,19 +1314,63 @@ function ChariotDodge.Run(ctx: any): { Player }
 		swerveTo: number?,
 		swerveT: number,
 		swerving: boolean,
+		gate: Gate?, -- set while it drives in from a gate
+		entry: number, -- distance driven along the way in
+		pos: Vector3,
+		dir: Vector3,
 	}
 	local chariots: { Chariot } = {}
 	local pending = 0 -- chariots announced but not on the track yet
 
-	local function knockOut(player: Player, root: BasePart, dir: Vector3)
+	local function knockOut(player: Player, root: BasePart, dir: Vector3, speed: number)
 		knocked[player] = true
 		local out = Vector3.new(root.Position.X, 0, root.Position.Z)
 		out = out.Magnitude > 0.1 and out.Unit or Vector3.new(1, 0, 0)
-		local hum = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
-		if hum then
-			hum:ChangeState(Enum.HumanoidStateType.FallingDown)
+		local side = if math.random() < 0.5 then 1 else -1
+		local across = Vector3.new(-dir.Z, 0, dir.X) * side
+		local power = math.clamp(speed / 80, 0.7, 1.4)
+		local vel = (dir * FLING_SPEED + across * 30 + out * 10) * power + Vector3.new(0, FLING_UP, 0)
+		local spin = Vector3.new(math.random(-9, 9), math.random(-6, 6), math.random(-9, 9))
+		if TestBots.isBot(player) then
+			TestBots.push(player, vel)
+		else
+			local hum = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum:ChangeState(Enum.HumanoidStateType.FallingDown)
+			end
+			root.AssemblyLinearVelocity = vel
+			remote:FireClient(player, "Hit", vel, spin)
 		end
-		root.AssemblyLinearVelocity = (dir * 0.6 + out * 0.4).Unit * FLING_SPEED + Vector3.new(0, 55, 0)
+		local fx = part(
+			folder,
+			"HitFX",
+			Vector3.one,
+			CFrame.new(root.Position),
+			Color3.new(1, 1, 1),
+			Enum.Material.SmoothPlastic
+		)
+		fx.Transparency = 1
+		local puff = Instance.new("ParticleEmitter")
+		puff.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		puff.Color = ColorSequence.new(Color3.fromRGB(215, 190, 140))
+		puff.Size = NumberSequence.new(3, 9)
+		puff.Transparency = NumberSequence.new(0.3, 1)
+		puff.Lifetime = NumberRange.new(0.6, 1.2)
+		puff.Speed = NumberRange.new(10, 26)
+		puff.SpreadAngle = Vector2.new(180, 180)
+		puff.Rate = 0
+		puff.Parent = fx
+		puff:Emit(24)
+		local thud = Instance.new("Sound")
+		thud.SoundId = "rbxasset://sounds/collide.wav"
+		thud.Volume = 1.4
+		thud.PlaybackSpeed = 0.7
+		thud.RollOffMaxDistance = 250
+		thud.Parent = fx
+		thud:Play()
+		task.delay(2, function()
+			fx:Destroy()
+		end)
 		task.delay(KNOCKOUT_DELAY, function()
 			if not roundOver and ctx.IsAlive(player) then
 				ctx.Eliminate(player)
@@ -740,50 +1420,61 @@ function ChariotDodge.Run(ctx: any): { Player }
 		return true
 	end
 
+	-- where a chariot coming out of a gate joins the outer loop
+	local outerLoop = LOOPS[#LOOPS]
+	local function mergeAngle(g: Gate): number
+		return g.angle + RACE_DIR * math.atan2(TURN_R, outerLoop)
+	end
+
+	-- a chariot drives out of a gate onto the outer loop; it reaches the inner loops by swerving
 	local function addChariot(speed: number)
-		local loopIndex = math.random(1, #LOOPS)
-		local r = LOOPS[loopIndex]
-		local busy = 0
-		for _, o in ipairs(chariots) do
-			if math.abs(laneOf(o) - r) < LANE_WIDTH then
-				busy += 1
+		local open: { Gate } = {}
+		for _, g in ipairs(gates) do
+			local a = mergeAngle(g)
+			local room = true
+			for _, o in ipairs(chariots) do
+				if o.gate == g then
+					room = false
+				elseif math.abs(laneOf(o) - outerLoop) < LANE_WIDTH then
+					local back = aheadDist(o.angle, a, outerLoop)
+					local fwd = aheadDist(a, o.angle, outerLoop)
+					if back < o.curSpeed * (WARN_TIME + 1.2) + MIN_GAP or fwd < MIN_GAP * 1.5 then
+						room = false
+					end
+				end
+			end
+			if room then
+				table.insert(open, g)
 			end
 		end
-		if busy >= math.floor(2 * math.pi * r / (MIN_GAP * 4)) then
-			return -- that loop is full; try again next time
+		if #open == 0 then
+			return -- no gate has room right now; try again next time
 		end
+		local gate = open[math.random(1, #open)]
 		pending += 1
-		flash(rings[loopIndex], WARN_TIME)
+		flash(rings[#LOOPS], WARN_TIME)
 		task.delay(WARN_TIME, function()
 			pending -= 1
 			if roundOver then
 				return
 			end
-			-- enter where there's room on the loop
-			local angle: number? = nil
-			for _ = 1, 24 do
-				local a = math.random() * 2 * math.pi
-				if laneClear(r, a, MIN_GAP * 1.5, nil) then
-					angle = a
-					break
-				end
-			end
-			if not angle then
-				return
-			end
-			local model = buildChariot(folder, floorY)
+			local model, bones = buildChariot(folder, floorY)
 			table.insert(chariots, {
 				model = model,
-				anim = animParts(model),
-				r = r,
-				angle = angle,
+				anim = bones,
+				r = ENTRY_R,
+				angle = gate.angle,
 				dirSign = RACE_DIR,
 				speed = speed,
-				curSpeed = speed,
+				curSpeed = speed * 0.7,
 				gait = math.random() * 2 * math.pi,
 				travelled = 0,
 				swerveT = 0,
-				swerving = false,
+				swerving = true,
+				gate = gate,
+				entry = 0,
+				pos = gate.out * ENTRY_R,
+				dir = -gate.out,
 			})
 		end)
 	end
@@ -791,8 +1482,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 	local function startSwerve(c: Chariot)
 		local options = {}
 		for _, r in ipairs(LOOPS) do
-			local crossesMoat = collapsed and math.min(r, c.r) < MOAT_INNER and math.max(r, c.r) > MOAT_OUTER
-			if math.abs(r - c.r) > 1 and math.abs(r - c.r) < 35 and not crossesMoat then
+			if math.abs(r - c.r) > 1 and math.abs(r - c.r) < 35 then
 				table.insert(options, r)
 			end
 		end
@@ -801,8 +1491,8 @@ function ChariotDodge.Run(ctx: any): { Player }
 		end
 		local toR = options[math.random(1, #options)]
 		-- only swerve into a clear lane: check around where it will merge
-		local mergeAngle = c.angle + c.dirSign * (c.curSpeed / c.r) * (SWERVE_WARN + SWERVE_TIME)
-		if not laneClear(toR, mergeAngle, MIN_GAP * 1.6, c) or not laneClear(toR, c.angle, MIN_GAP, c) then
+		local merge = c.angle + c.dirSign * (c.curSpeed / c.r) * (SWERVE_WARN + SWERVE_TIME)
+		if not laneClear(toR, merge, MIN_GAP * 1.6, c) or not laneClear(toR, c.angle, MIN_GAP, c) then
 			return
 		end
 		c.swerving = true
@@ -820,37 +1510,80 @@ function ChariotDodge.Run(ctx: any): { Player }
 		end)
 	end
 
+	-- does a swerve between these radii cross a band that has fallen? (the chariot leaps it)
+	local function crossesGap(a: number, b: number): boolean
+		for _, band in ipairs(tiled.bands) do
+			if band.fallen and math.min(a, b) < band.r0 + 1 and math.max(a, b) > band.r1 - 1 then
+				return true
+			end
+		end
+		return false
+	end
+
 	-- move chariots and check hits every frame
 	local stepConn = RunService.Heartbeat:Connect(function(dt: number)
 		for _, c in ipairs(chariots) do
-			local from, to = c.swerveFrom, c.swerveTo
-			if from and to then
-				c.swerveT += dt / SWERVE_TIME
-				local k = math.min(1, c.swerveT)
-				c.r = from + (to - from) * (k * k * (3 - 2 * k))
-				if k >= 1 then
-					c.r = to
-					c.swerveFrom, c.swerveTo = nil, nil
-					c.swerving = false
-				end
-			end
-			-- keep a gap: slow down behind the nearest chariot ahead in the same lane
-			local target = c.speed
-			for _, o in ipairs(chariots) do
-				if o ~= c and math.abs(laneOf(o) - c.r) < LANE_WIDTH then
-					local gap = aheadDist(c.angle, o.angle, c.r)
-					if gap < MIN_GAP then
-						target = math.min(target, o.curSpeed * (gap < MIN_GAP * 0.6 and 0.7 or 0.95))
+			local lift, pitch = 0, 0
+			local gate = c.gate
+			if gate then
+				-- out of the dark, straight in, then a quarter turn onto the outer loop
+				c.curSpeed += (c.speed - c.curSpeed) * math.min(1, dt * 2)
+				c.entry += c.curSpeed * dt
+				local straight = ENTRY_R - (outerLoop + TURN_R)
+				local tangent = Vector3.new(-math.sin(gate.angle), 0, math.cos(gate.angle)) * RACE_DIR
+				if c.entry <= straight then
+					c.pos = gate.out * (ENTRY_R - c.entry)
+					c.dir = -gate.out
+				else
+					local phi = math.min(math.pi / 2, (c.entry - straight) / TURN_R)
+					local centre = gate.out * (outerLoop + TURN_R) + tangent * TURN_R
+					c.pos = centre - tangent * (TURN_R * math.cos(phi)) - gate.out * (TURN_R * math.sin(phi))
+					c.dir = -gate.out * math.cos(phi) + tangent * math.sin(phi)
+					if phi >= math.pi / 2 then
+						c.gate = nil
+						c.r = c.pos.Magnitude
+						c.angle = math.atan2(c.pos.Z, c.pos.X)
+						c.swerveFrom, c.swerveTo, c.swerveT = c.r, outerLoop, 0
 					end
 				end
+			else
+				local from, to = c.swerveFrom, c.swerveTo
+				if from and to then
+					c.swerveT += dt / SWERVE_TIME
+					local k = math.min(1, c.swerveT)
+					c.r = from + (to - from) * (k * k * (3 - 2 * k))
+					if crossesGap(from, to) then
+						lift = math.sin(k * math.pi) * LEAP_HEIGHT
+						pitch = math.cos(k * math.pi) * math.rad(10)
+					end
+					if k >= 1 then
+						c.r = to
+						c.swerveFrom, c.swerveTo = nil, nil
+						c.swerving = false
+					end
+				end
+				-- keep a gap: slow down behind the nearest chariot ahead in the same lane
+				local target = c.speed
+				for _, o in ipairs(chariots) do
+					if o ~= c and not o.gate and math.abs(laneOf(o) - c.r) < LANE_WIDTH then
+						local gap = aheadDist(c.angle, o.angle, c.r)
+						if gap < MIN_GAP then
+							target = math.min(target, o.curSpeed * (gap < MIN_GAP * 0.6 and 0.7 or 0.95))
+						end
+					end
+				end
+				c.curSpeed += (target - c.curSpeed) * math.min(1, dt * 4)
+				c.angle += c.dirSign * (c.curSpeed / c.r) * dt
+				c.pos = Vector3.new(math.cos(c.angle) * c.r, 0, math.sin(c.angle) * c.r)
+				c.dir = Vector3.new(-math.sin(c.angle), 0, math.cos(c.angle)) * c.dirSign
 			end
-			c.curSpeed += (target - c.curSpeed) * math.min(1, dt * 4)
-			c.angle += c.dirSign * (c.curSpeed / c.r) * dt
 			c.travelled += c.curSpeed * dt
 			c.gait += (c.curSpeed / STRIDE) * 2 * math.pi * dt
-			local pos = Vector3.new(math.cos(c.angle) * c.r, floorY, math.sin(c.angle) * c.r)
-			local dir = Vector3.new(-math.sin(c.angle), 0, math.cos(c.angle)) * c.dirSign
-			poseChariot(c.anim, CFrame.lookAt(pos, pos + dir), c.gait, c.travelled / 2.2)
+			local pos = Vector3.new(c.pos.X, floorY + lift, c.pos.Z)
+			local dir = c.dir
+			local speedK = math.clamp((c.curSpeed - 50) / 60, 0, 1)
+			local pivot = CFrame.lookAt(pos, pos + dir) * CFrame.Angles(pitch, 0, 0)
+			poseChariot(c.anim, pivot, c.gait, c.travelled / 2.3, speedK)
 			if not roundOver then
 				for _, player in ipairs(ctx.GetAlive()) do
 					if not knocked[player] then
@@ -859,8 +1592,13 @@ function ChariotDodge.Run(ctx: any): { Player }
 							local rel = root.Position - pos
 							local along = rel:Dot(dir)
 							local across = math.abs(rel.X * -dir.Z + rel.Z * dir.X)
-							if along < HIT_FRONT and along > -HIT_BACK and across < HIT_HALF_WIDTH + 1 and rel.Y < HIT_HEIGHT then
-								knockOut(player, root, dir)
+							if
+								along < HIT_FRONT
+								and along > -HIT_BACK
+								and across < HIT_HALF_WIDTH + 1
+								and rel.Y < HIT_HEIGHT
+							then
+								knockOut(player, root, dir, c.curSpeed)
 							end
 						end
 					end
@@ -871,12 +1609,8 @@ function ChariotDodge.Run(ctx: any): { Player }
 			for _, player in ipairs(ctx.GetAlive()) do
 				if not knocked[player] then
 					local root = ctx.GetRoot(player)
-					if root then
-						local flatR = Vector3.new(root.Position.X, 0, root.Position.Z).Magnitude
-						local inMoat = collapsed and flatR > MOAT_INNER + 1 and flatR < MOAT_OUTER - 1 and root.Position.Y < floorY - 6
-						if root.Position.Y < LAVA_TOUCH or inMoat then
-							burn(player, root)
-						end
+					if root and root.Position.Y < floorY - FALL_DEPTH then
+						burn(player, root)
 					end
 				end
 			end
@@ -885,34 +1619,33 @@ function ChariotDodge.Run(ctx: any): { Player }
 
 	local ok, err = pcall(function()
 		local t0 = os.clock()
-		local nextAdd = 0.5
-		local cracking = false
-		local innerCracking = false
-		local innerCollapsed = false
+		local nextAdd = 2.2
 		local nextSwerveCheck = 0
 		local nextStatus = 0
+		-- the band by the wall always goes first; then two of the other three, in a random order
+		local others = { tiled.bands[2], tiled.bands[3], tiled.bands[4] }
+		for i = #others, 2, -1 do
+			local j = math.random(1, i)
+			others[i], others[j] = others[j], others[i]
+		end
+		local plan = { tiled.bands[1], others[1], others[2] }
+		local nextBand = 1
+		local warning: string? = nil
+		local warnUntil = 0
 		while ctx.ShouldContinue() do
 			local t = os.clock() - t0
 			if t > ROUND_TIME then
 				break
 			end
-			if not collapsed and not cracking and t >= COLLAPSE_AT - COLLAPSE_WARN then
-				cracking = true
-				flash(tiled.cracks, COLLAPSE_WARN)
-				task.delay(COLLAPSE_WARN, function()
+			local band = plan[nextBand]
+			if band and t >= COLLAPSE_TIMES[nextBand] - COLLAPSE_WARN then
+				nextBand += 1
+				warning = band.warning
+				warnUntil = t + COLLAPSE_WARN + 1.5
+				task.spawn(function()
+					tiled.shake(band, COLLAPSE_WARN)
 					if not roundOver then
-						collapsed = true
-						tiled.collapse()
-					end
-				end)
-			end
-			if not innerCracking and t >= INNER_COLLAPSE_AT - COLLAPSE_WARN then
-				innerCracking = true
-				flash(tiled.innerCracks, COLLAPSE_WARN)
-				task.delay(COLLAPSE_WARN, function()
-					if not roundOver then
-						innerCollapsed = true
-						tiled.collapseInner()
+						tiled.drop(band)
 					end
 				end)
 			end
@@ -940,12 +1673,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 						left += 1
 					end
 				end
-				local msg = "Dodge the chariots!"
-				if cracking and not collapsed then
-					msg = "The ground is cracking! Get off the third ring!"
-				elseif innerCracking and not innerCollapsed then
-					msg = "The inner ring is cracking! Move away from the pit!"
-				end
+				local msg = if warning and t < warnUntil then warning else "Dodge the chariots!"
 				ctx.SetStatus(string.format("%s | %d left | %ds", msg, left, math.max(0, math.ceil(ROUND_TIME - t))))
 			end
 			task.wait(0.1)
@@ -955,6 +1683,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 		warn("Chariot Dodge error: " .. tostring(err))
 	end
 	roundOver = true
+	remote:Destroy()
 
 	local winners: { Player } = {}
 	for _, p in ipairs(ctx.GetAlive()) do
@@ -963,10 +1692,11 @@ function ChariotDodge.Run(ctx: any): { Player }
 		end
 	end
 
-	-- after everyone has been moved out: clear the track and close the floor
+	-- after everyone has been moved out: clear the track and close the floor and the gates
 	task.delay(0.5, function()
 		stepConn:Disconnect()
 		tiled.restore()
+		restoreGates(gates)
 		folder:Destroy()
 		moveTrapDoors(doors, false, 3)
 		setPitOpen(false)

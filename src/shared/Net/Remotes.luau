@@ -47,6 +47,11 @@ Remotes.list = {
 		madeIn = "code",
 		plain = { args = { Guard.direction(0.01, 10) }, gap = 0.25 },
 	},
+	ChariotDodge = {
+		owner = "src/minigames/ChariotDodge.luau",
+		madeIn = "code",
+		toClient = { "Hit" },
+	},
 	LavaBolt = {
 		owner = "src/minigames/LavaRising.luau",
 		madeIn = "code",
