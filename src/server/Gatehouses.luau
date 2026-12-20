@@ -14,6 +14,7 @@ local Gatehouses = {}
 local FLOOR_Y = 1.4 -- ctx.FloorY: 0.4 above the top of the arena sand
 local GATE_FACE_R = 219.8 -- just in front of the dark arch on the arena wall
 local GATE_DEPTH = 11 -- how far the archway reaches into the arena
+local BACK = 3 -- the black back of the passage stands this far in front of the wall: the wall's red and gold bands run behind it
 local GATE_VEILS = 6 -- see-through black sheets inside the passage: things fade in from the dark
 local CLEAR_FOR = { ChariotRaceArena = true, GladiatorGauntlet = true } -- these build right up to the wall
 
@@ -132,9 +133,9 @@ local function buildGates(parent: Instance, floorY: number): { Gate }
 				p.CastShadow = false
 			end
 		end
-		archFill("Shadow", 0.15, black, Enum.Material.Neon, 0)
+		archFill("Shadow", -BACK, black, Enum.Material.Neon, 0)
 		for i = 1, GATE_VEILS do
-			archFill("ShadowVeil", -(i - 0.5) * (D * 0.8 / GATE_VEILS), black, Enum.Material.Neon, 0.5)
+			archFill("ShadowVeil", -BACK - (i - 0.5) * ((D * 0.8 - BACK) / GATE_VEILS), black, Enum.Material.Neon, 0.5)
 		end
 		-- the lining of the passage is one unlit black all the way in: no bands, and the veils leave no line on it
 		local ring = 12
