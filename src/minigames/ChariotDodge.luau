@@ -4,7 +4,7 @@
 -- loops in the sand (radius 140, 170 and 200). Stand on the sand between the loops and dodge.
 -- The portcullises of the three gatehouses in the arena wall sink into the sand and chariots drive out of
 -- the dark onto the outer loop and swerve to the inner loops
--- (a red path flashes first). Get hit and you're flung, limp; you get up again unless you land in the lava.
+-- (nothing on the sand warns of it, or of the ground falling). Get hit and you're flung, limp; you get up again unless you land in the lava.
 -- Q (or the on-screen button) is a dive roll that can't be hit; a chariot passing right beside you gives a
 -- short speed boost and a coin. Now and then two chariots race and crash, or one loses a wheel: the cart
 -- tumbles and the horses run loose, then find their way back to a gate. In the last 15 seconds every gate
@@ -62,15 +62,13 @@ local LOOSE_TIME = 11 -- loose horses run wild this long, then head back to a ga
 local ENDING_TIME = 7 -- at most this long for the chariots to drive back into the gates after the round
 local FALL_DEPTH = 14 -- this far under the sand you are in the lava of a fallen band
 local BURN_TIME = 1.2
-local WARN_TIME = 1.6 -- loop glows this long before a chariot enters
-local SWERVE_WARN = 1.2 -- red path shows this long before a chariot changes loop
+local WARN_TIME = 1.6 -- a chariot comes out this long after its gate is picked
+local SWERVE_WARN = 1.2 -- a chariot changes loop this long after it picks the new one
 local SWERVE_TIME = 1.4 -- seconds a swerve takes
-local RING_SEGMENTS = 64
 local COLLAPSE_TIMES = { 8, 30, 52 } -- seconds into the round when the bands fall (the one by the wall first)
 local INNER_INNER, INNER_OUTER = 109.3, 134 -- the band by the pit (loop 1 track at 140 stays)
 local MID1_INNER, MID1_OUTER = 146, 164 -- the band between loops 1 and 2
 local OUTER_INNER = 206 -- the band by the wall runs from here to the edge of the sand
-local COLLAPSE_WARN = 3 -- seconds of trembling before a band falls
 local GATE_CAUSEWAY = 0.11 -- radians either side of a gate where the outer band stays (the way in)
 local ENTRY_R = 236 -- chariots start this far out, inside the wall behind the dark
 local TURN_R = 14 -- radius of the turn from the gate onto the outer loop
@@ -91,8 +89,6 @@ local function settings(t: number): (number, number, number)
 	local swerveChance = t < 0.05 and 0 or 0.3 + 0.35 * t -- chance per second that a chariot changes loop
 	return maxChariots, speed, swerveChance
 end
-
-local WARN_COLOR = Color3.fromRGB(255, 40, 30)
 
 local function part(
 	parent: Instance,
@@ -297,9 +293,8 @@ local function tileRing(
 	return tiles
 end
 
-type Band = { name: string, r0: number, r1: number, tiles: { Part }, fallen: boolean, warning: string, open: () -> () }
-type Floor =
-	{ restore: () -> (), bands: { Band }, shake: (band: Band, seconds: number) -> (), drop: (band: Band) -> () }
+type Band = { name: string, r0: number, r1: number, tiles: { Part }, fallen: boolean, open: () -> () }
+type Floor = { restore: () -> (), bands: { Band }, drop: (band: Band) -> () }
 
 local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 	local sand, collision, patterns, props, lavaMoat = sandRefs()
@@ -439,36 +434,6 @@ local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 		end
 	end
 
-	-- before a band falls its tiles tremble and darken (no lines on the sand)
-	local function shake(band: Band, seconds: number)
-		local homes = table.create(#band.tiles)
-		local colors = table.create(#band.tiles)
-		for i, tile in ipairs(band.tiles) do
-			homes[i] = tile.CFrame
-			colors[i] = tile.Color
-		end
-		local dark = Color3.fromRGB(120, 78, 50)
-		local t0 = os.clock()
-		while os.clock() - t0 < seconds do
-			local k = (os.clock() - t0) / seconds
-			for i, tile in ipairs(band.tiles) do
-				if tile.Parent then
-					local amp = 0.05 + 0.3 * k
-					tile.CFrame = homes[i]
-						* CFrame.new(0, (math.random() - 0.5) * amp, 0)
-						* CFrame.Angles((math.random() - 0.5) * 0.02 * k, 0, (math.random() - 0.5) * 0.02 * k)
-					tile.Color = colors[i]:Lerp(dark, k * 0.6)
-				end
-			end
-			task.wait(1 / 15)
-		end
-		for i, tile in ipairs(band.tiles) do
-			if tile.Parent then
-				tile.CFrame = homes[i]
-			end
-		end
-	end
-
 	-- the tiles go in a wave from a random place in a random direction, or scattered at random
 	local function drop(band: Band)
 		band.fallen = true
@@ -507,7 +472,6 @@ local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 			r1 = SAND_OUTER,
 			tiles = outerTiles,
 			fallen = false,
-			warning = "The ground by the wall is giving way! Get off the wall!",
 			open = function()
 				lightUp(outerLights)
 			end,
@@ -518,7 +482,6 @@ local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 			r1 = INNER_OUTER,
 			tiles = innerTiles,
 			fallen = false,
-			warning = "The ground by the pit is giving way! Move away from the pit!",
 			open = function()
 				for _, w in ipairs(pitWalls) do
 					hide(w)
@@ -532,7 +495,6 @@ local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 			r1 = MID1_OUTER,
 			tiles = mid1Tiles,
 			fallen = false,
-			warning = "The ground between the inner tracks is giving way!",
 			open = function()
 				lightUp(mid1Lights)
 			end,
@@ -543,7 +505,6 @@ local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 			r1 = MOAT_OUTER,
 			tiles = mid2Tiles,
 			fallen = false,
-			warning = "The ground between the outer tracks is giving way!",
 			open = function()
 				setMoatOpen(lavaMoat, true)
 			end,
@@ -561,7 +522,7 @@ local function buildTiledFloor(parent: Instance, gateAngles: { number }): Floor
 		f:Destroy()
 	end
 
-	return { restore = restore, bands = bands, shake = shake, drop = drop }
+	return { restore = restore, bands = bands, drop = drop }
 end
 
 -- ===== chariot model =====
@@ -898,85 +859,6 @@ end
 
 type Gate = Gatehouses.Gate
 
--- ===== red warnings on the sand =====
--- One glowing ring per loop, made of short segments; hidden until a warning flashes.
-local function buildRings(parent: Instance, floorY: number): { { Part } }
-	local rings = {}
-	for li, r in ipairs(LOOPS) do
-		local segs = {}
-		local len = 2 * math.pi * r / RING_SEGMENTS + 0.4
-		for i = 1, RING_SEGMENTS do
-			local a = (i - 0.5) / RING_SEGMENTS * 2 * math.pi
-			local pos = Vector3.new(math.cos(a) * r, floorY + 0.12, math.sin(a) * r)
-			local tangent = Vector3.new(-math.sin(a), 0, math.cos(a))
-			local p = part(
-				parent,
-				"LoopWarning" .. li,
-				Vector3.new(HIT_HALF_WIDTH * 2, 0.2, len),
-				CFrame.lookAt(pos, pos + tangent),
-				WARN_COLOR,
-				Enum.Material.Neon
-			)
-			p.Transparency = 1
-			table.insert(segs, p)
-		end
-		rings[li] = segs
-	end
-	return rings
-end
-
-local function flash(parts: { Part }, seconds: number)
-	task.spawn(function()
-		local t0 = os.clock()
-		while os.clock() - t0 < seconds do
-			local k = (os.clock() - t0) / seconds
-			local tr = 0.35 + 0.4 * (0.5 + 0.5 * math.cos((os.clock() - t0) * (8 + 14 * k)))
-			for _, p in ipairs(parts) do
-				if p.Parent then
-					p.Transparency = tr
-				end
-			end
-			task.wait(1 / 20)
-		end
-		for _, p in ipairs(parts) do
-			if p.Parent then
-				p.Transparency = 1
-			end
-		end
-	end)
-end
-
--- A short red path showing where a chariot will swerve.
-local function swervePath(
-	parent: Instance,
-	floorY: number,
-	fromR: number,
-	toR: number,
-	angle: number,
-	dirSign: number,
-	angSpeed: number
-): { Part }
-	local parts = {}
-	local n = 8
-	for i = 0, n do
-		local k = i / n
-		local a = angle + dirSign * angSpeed * (SWERVE_WARN + SWERVE_TIME * k)
-		local r = fromR + (toR - fromR) * (k * k * (3 - 2 * k))
-		local pos = Vector3.new(math.cos(a) * r, floorY + 0.14, math.sin(a) * r)
-		local p = part(
-			parent,
-			"SwerveWarning",
-			Vector3.new(HIT_HALF_WIDTH * 2, 0.2, 8),
-			CFrame.new(pos),
-			WARN_COLOR,
-			Enum.Material.Neon
-		)
-		p.CFrame = CFrame.lookAt(pos, pos + Vector3.new(-math.sin(a), 0, math.cos(a)) * dirSign)
-		table.insert(parts, p)
-	end
-	return parts
-end
-
 function ChariotDodge.Run(ctx: any): { Player }
 	local arenas = workspace:FindFirstChild("Arenas") or workspace
 	local old = arenas:FindFirstChild("ChariotDodge")
@@ -987,7 +869,6 @@ function ChariotDodge.Run(ctx: any): { Player }
 	folder.Name = "ChariotDodge"
 	folder.Parent = arenas
 	local floorY: number = ctx.FloorY or 1.4
-	local rings = buildRings(folder, floorY)
 	local gates = Gatehouses.get()
 	local gateAngles = {}
 	for i, g in ipairs(gates) do
@@ -1312,7 +1193,6 @@ function ChariotDodge.Run(ctx: any): { Player }
 		else
 			pending += 1
 		end
-		flash(rings[#LOOPS], WARN_TIME)
 		task.delay(WARN_TIME, function()
 			if herd then
 				pendingHerd -= 1
@@ -1416,12 +1296,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 			return
 		end
 		c.laneTo = toR
-		local path = swervePath(folder, floorY, c.r, toR, c.angle, c.dirSign, c.curSpeed / c.r)
-		flash(path, SWERVE_WARN)
 		task.delay(SWERVE_WARN, function()
-			for _, p in ipairs(path) do
-				p:Destroy()
-			end
 			c.swerveFrom = c.r
 			c.swerveTo = toR
 			c.laneTo = nil
@@ -1746,16 +1621,9 @@ function ChariotDodge.Run(ctx: any): { Player }
 				break
 			end
 			local band = plan[nextBand]
-			if band and t >= COLLAPSE_TIMES[nextBand] - COLLAPSE_WARN then
+			if band and t >= COLLAPSE_TIMES[nextBand] then
 				nextBand += 1
-				warning = band.warning
-				warnUntil = t + COLLAPSE_WARN + 1.5
-				task.spawn(function()
-					tiled.shake(band, COLLAPSE_WARN)
-					if not roundOver then
-						tiled.drop(band)
-					end
-				end)
+				task.spawn(tiled.drop, band) -- no warning: the ground just goes
 			end
 			local maxChariots, speed, swerveChance = settings(math.clamp(t / ROUND_TIME, 0, 1))
 			local finale = t >= ROUND_TIME - FINALE_TIME
