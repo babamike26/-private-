@@ -167,6 +167,12 @@ local function endRagdoll()
 	if savedMode then
 		player.CameraMode = savedMode
 		savedMode = nil
+		-- leaving first person does not move the camera back by itself: push it out, then free the zoom again
+		local minZoom = player.CameraMinZoomDistance
+		player.CameraMinZoomDistance = 12
+		task.delay(0.3, function()
+			player.CameraMinZoomDistance = minZoom
+		end)
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		if humanoid and humanoid.Health > 0 then
