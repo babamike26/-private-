@@ -156,5 +156,58 @@ local function update()
 	showHint(canThrow)
 end
 
+-- caught in a blast (player attribute "TorchRagdollUntil", a server time): thrown limp, and the camera is
+-- locked to first person until you get up or are out
+local RAGDOLL_ATTRIBUTE = "TorchRagdollUntil"
+local BLAST_ATTRIBUTE = "TorchBlastVelocity"
+local ragdollRun = 0
+local savedMode: Enum.CameraMode? = nil
+
+local function endRagdoll()
+	if savedMode then
+		player.CameraMode = savedMode
+		savedMode = nil
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.Health > 0 then
+			humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+		end
+	end
+end
+
+local function ragdollChanged()
+	local untilTime = player:GetAttribute(RAGDOLL_ATTRIBUTE)
+	local left = if typeof(untilTime) == "number" then untilTime - workspace:GetServerTimeNow() else 0
+	ragdollRun += 1
+	local run = ragdollRun
+	if left <= 0 then
+		endRagdoll()
+		return
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if humanoid and root and root:IsA("BasePart") then
+		humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+		local velocity = player:GetAttribute(BLAST_ATTRIBUTE)
+		if typeof(velocity) == "Vector3" then
+			root.AssemblyLinearVelocity = velocity
+			root.AssemblyAngularVelocity = Vector3.new(math.random(-8, 8), math.random(-5, 5), math.random(-8, 8))
+		end
+	end
+	if not savedMode then
+		savedMode = player.CameraMode
+	end
+	player.CameraMode = Enum.CameraMode.LockFirstPerson
+	task.delay(left, function()
+		if run == ragdollRun then
+			endRagdoll()
+		end
+	end)
+end
+
+player:GetAttributeChangedSignal(RAGDOLL_ATTRIBUTE):Connect(ragdollChanged)
+player.CharacterAdded:Connect(endRagdoll)
+
 player:GetAttributeChangedSignal(ATTRIBUTE):Connect(update)
 update()

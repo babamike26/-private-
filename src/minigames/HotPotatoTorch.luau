@@ -8,7 +8,8 @@
 -- it passes catches it, and when it lands it chases the closest player. The fuse keeps running throughout.
 -- The fuse is hidden: the torch ticks slowly at first and faster and faster right up to the blast, and
 -- whoever holds it glows, pulsing faster as it runs down.
--- When it goes off, the blast throws the holder hard and pushes anyone nearby. Land in the lava, or
+-- When it goes off, a shockwave 24 studs wide throws the holder hard and everyone else inside it less so;
+-- all of them go limp for 3 seconds and see it in first person. Land in the lava, or
 -- back on the sand, and you're out; land on a column and you're still in. The torch then drifts to the next
 -- player. With a big crowd there are several torches. Last one standing wins.
 -- The arena shrinks: after 15 seconds the outermost columns give way one at a time (a column shudders and
@@ -49,8 +50,11 @@ local FLY_TIME_MAX = 2.5 -- a drifting torch gives up and jumps to its player af
 local FLY_PULL = 4 -- how quickly a drifting torch closes in (higher = snappier)
 local HOLDER_KNOCK = 75 -- sideways speed the blast gives the holder
 local HOLDER_LIFT = 45 -- and upwards
-local BLAST_RADIUS = 14 -- other players this close get pushed too
-local NEAR_KNOCK = 55 -- sideways speed at the centre of the blast (less further out)
+local BLAST_RADIUS = 24 -- everyone this close to the blast is thrown and goes limp (the shockwave shows it)
+local RAGDOLL_TIME = 3 -- seconds limp (and in first person) after a blast
+local RAGDOLL_ATTRIBUTE = "TorchRagdollUntil" -- player attribute (server time); TorchThrowClient watches it
+local BLAST_ATTRIBUTE = "TorchBlastVelocity" -- player attribute: the throw the blast gave them
+local NEAR_KNOCK = 65 -- sideways speed at the centre of the blast (less further out)
 local NEAR_LIFT = 32
 
 -- ===== throwing =====
@@ -937,11 +941,35 @@ end
 local function boom(position: Vector3, parent: Instance)
 	local explosion = Instance.new("Explosion")
 	explosion.Position = position
-	explosion.BlastRadius = 8
+	explosion.BlastRadius = BLAST_RADIUS
 	explosion.BlastPressure = 0
 	explosion.DestroyJointRadiusPercent = 0
 	explosion.ExplosionType = Enum.ExplosionType.NoCraters
 	explosion.Parent = parent
+	-- the shockwave: a ball of fire that swells to the edge of the blast, so you can see who is caught
+	local wave =
+		part(parent, "Shockwave", Vector3.one * 2, CFrame.new(position), FLAME, Enum.Material.Neon, Enum.PartType.Ball)
+	wave.CastShadow = false
+	local flash = Instance.new("PointLight")
+	flash.Color = FLAME
+	flash.Range = 60
+	flash.Brightness = 6
+	flash.Parent = wave
+	task.spawn(function()
+		local t0 = os.clock()
+		while wave.Parent do
+			local k = math.clamp((os.clock() - t0) / 0.4, 0, 1)
+			local e = 1 - (1 - k) * (1 - k)
+			wave.Size = Vector3.one * (2 + (BLAST_RADIUS * 2 - 2) * e)
+			wave.Transparency = 0.35 + 0.65 * k
+			flash.Brightness = 6 * (1 - k)
+			if k >= 1 then
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+		wave:Destroy()
+	end)
 	local holder =
 		part(parent, "BoomSound", Vector3.one, CFrame.new(position), Color3.new(), Enum.Material.SmoothPlastic)
 	holder.Transparency = 1
@@ -956,18 +984,87 @@ local function boom(position: Vector3, parent: Instance)
 	end)
 end
 
--- throws a player: knocked over, flying off with this velocity
+-- every joint but the root turns into a loose ball socket for a while (works on R15 and R6 bodies)
+local function ragdoll(character: Model, seconds: number)
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not hum or character:GetAttribute("TorchRagdoll") then
+		return
+	end
+	character:SetAttribute("TorchRagdoll", true)
+	local needsNeck = hum.RequiresNeck
+	hum.RequiresNeck = false -- a switched-off neck joint would count as a lost head
+	local motors: { Motor6D } = {}
+	local made: { Instance } = {}
+	for _, m in ipairs(character:GetDescendants()) do
+		if m:IsA("Motor6D") and m.Enabled and m.Part0 and m.Part1 and m.Part1.Name ~= "HumanoidRootPart" then
+			if m.Part0.Name == "HumanoidRootPart" then
+				continue
+			end
+			local a0 = Instance.new("Attachment")
+			a0.Name = "TorchRagdollA"
+			a0.CFrame = m.C0
+			a0.Parent = m.Part0
+			local a1 = Instance.new("Attachment")
+			a1.Name = "TorchRagdollB"
+			a1.CFrame = m.C1
+			a1.Parent = m.Part1
+			local socket = Instance.new("BallSocketConstraint")
+			socket.Name = "TorchRagdoll"
+			socket.Attachment0 = a0
+			socket.Attachment1 = a1
+			socket.LimitsEnabled = true
+			socket.UpperAngle = if m.Name == "Neck" then 35 else 70
+			socket.TwistLimitsEnabled = true
+			socket.TwistLowerAngle = -45
+			socket.TwistUpperAngle = 45
+			socket.Parent = m.Part0
+			m.Enabled = false
+			table.insert(motors, m)
+			table.insert(made, socket)
+			table.insert(made, a0)
+			table.insert(made, a1)
+		end
+	end
+	task.delay(seconds, function()
+		for _, m in ipairs(motors) do
+			if m.Parent then
+				m.Enabled = true
+			end
+		end
+		for _, inst in ipairs(made) do
+			inst:Destroy()
+		end
+		if hum.Parent then
+			hum.RequiresNeck = needsNeck
+		end
+		if character.Parent then
+			character:SetAttribute("TorchRagdoll", nil)
+		end
+	end)
+end
+
+-- throws a player caught in a blast: limp, flying off with this velocity. Their own computer (TorchThrowClient)
+-- does the same throw and locks the camera to first person until they get up or are out.
 local function knock(player: Player, velocity: Vector3)
 	local root = getRoot(player)
 	local humanoid = getHumanoid(player)
 	if not root then
 		return
 	end
+	local character = root.Parent
+	if character and character:IsA("Model") then
+		ragdoll(character, RAGDOLL_TIME)
+	end
 	if humanoid then
 		humanoid.Sit = false
-		humanoid:ChangeState(Enum.HumanoidStateType.FallingDown)
+		humanoid:ChangeState(Enum.HumanoidStateType.Physics)
 	end
 	root.AssemblyLinearVelocity = velocity
+	root.AssemblyAngularVelocity = Vector3.new(math.random(-8, 8), math.random(-5, 5), math.random(-8, 8))
+	if typeof(player) == "Instance" then
+		player:SetAttribute(BLAST_ATTRIBUTE, velocity)
+		player:SetAttribute(RAGDOLL_ATTRIBUTE, workspace:GetServerTimeNow() + RAGDOLL_TIME)
+	end
 end
 
 function HotPotatoTorch.Run(ctx: any): { Player }
@@ -1183,8 +1280,8 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 					local strength = 1 - d.Magnitude / BLAST_RADIUS
 					local flat = Vector3.new(d.X, 0, d.Z)
 					local dir = if flat.Magnitude > 0.1 then flat.Unit else Vector3.new(1, 0, 0)
-					local push = dir * (NEAR_KNOCK * (0.4 + 0.6 * strength))
-					knock(other, push + Vector3.new(0, NEAR_LIFT * (0.5 + 0.5 * strength), 0))
+					local push = dir * (NEAR_KNOCK * (0.45 + 0.55 * strength))
+					knock(other, push + Vector3.new(0, NEAR_LIFT * (0.6 + 0.4 * strength), 0))
 				end
 			end
 		end
@@ -1231,6 +1328,9 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 		task.delay(BURN_TIME, function()
 			if fire.Parent then
 				fire:Destroy()
+			end
+			if typeof(player) == "Instance" then
+				player:SetAttribute(RAGDOLL_ATTRIBUTE, 0)
 			end
 			if ctx.IsAlive(player) then
 				ctx.Eliminate(player)
@@ -1666,6 +1766,9 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 	end
 	for _, player in ipairs(ctx.Players) do
 		setThrowButton(player, false)
+		if typeof(player) == "Instance" then
+			player:SetAttribute(RAGDOLL_ATTRIBUTE, 0)
+		end
 	end
 	for _, torch in ipairs(torches) do
 		if not torch.gone then
