@@ -12,6 +12,18 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Lava Rising: side towers, weak floors, charged lightning, shields (repo change)
+
+Files: `src/minigames/LavaRising.luau`, `src/client/LavaBoltClient.client.luau`, `src/shared/Net/Remotes.luau` (`Strike` takes a charge, `Guard.number(0, 1)`).
+
+- Two side towers with stairs from the ground and bridges and ground gangways to the main tower; a stone summit; weak floors that give way; lava fountains; slower lava.
+- Lightning: the left mouse button strikes; holding it charges the bolt. The server checks the charge, the cooldown and the reach.
+- Shields: up to 4 pickups on the tower; a carried shield blocks one bolt and breaks. Plain part for now (model request M-010).
+
+Tested in Studio by Mike over several rounds while it was built (Dec 19). Not seen again after the last two commits.
+
 ## Dec 19, 2026 (13:00 PT) - ohBabamiki + Claude
 
 ### Cannon Siege: tower rises from the pit, rubble crumbles, new cannons (repo change)
