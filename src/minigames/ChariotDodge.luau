@@ -32,7 +32,7 @@ ChariotDodge.Name = "Chariot Dodge"
 ChariotDodge.Description =
 	"The pit is open and chariots are racing laps around it! Stay between the loops, dodge the chariots and don't fall in the lava!"
 
-local ROUND_TIME = 75 -- seconds of racing
+local ROUND_TIME = 100 -- seconds of racing
 local LOOPS = { 140, 170, 200 } -- radii of the raked loops in the sand
 local SAFE_BANDS = { { 116, 132 }, { 148, 162 }, { 178, 192 } } -- where players start
 local HIT_HALF_WIDTH = 5.5 -- half the width of a chariot (two horses side by side)
@@ -48,7 +48,7 @@ local DODGE_NEAR = 5.5 -- a chariot passing this close beside you (without hitti
 local DODGE_SPEED, DODGE_BOOST_TIME = 24, 3 -- the reward: walk speed for a few seconds
 local DODGE_COINS = 1
 local FINALE_TIME = 15 -- the last seconds: every gate keeps sending chariots
-local FINALE_CHARIOTS = 10
+local FINALE_CHARIOTS = 13
 local CRASH_FIRST, CRASH_EVERY = 16, 11 -- seconds: the first crash or lost wheel, then roughly this often
 local WRECK_TIME = 5 -- a wrecked cart knocks players down for this long
 local WRECK_R = 9
@@ -59,7 +59,7 @@ local WARN_TIME = 1.6 -- loop glows this long before a chariot enters
 local SWERVE_WARN = 1.2 -- red path shows this long before a chariot changes loop
 local SWERVE_TIME = 1.4 -- seconds a swerve takes
 local RING_SEGMENTS = 64
-local COLLAPSE_TIMES = { 8, 24, 40 } -- seconds into the round when the bands fall (the one by the wall first)
+local COLLAPSE_TIMES = { 8, 30, 52 } -- seconds into the round when the bands fall (the one by the wall first)
 local INNER_INNER, INNER_OUTER = 109.3, 134 -- the band by the pit (loop 1 track at 140 stays)
 local MID1_INNER, MID1_OUTER = 146, 164 -- the band between loops 1 and 2
 local OUTER_INNER = 206 -- the band by the wall runs from here to the edge of the sand
@@ -82,9 +82,9 @@ local STRIDE = 13 -- studs travelled per gallop stride
 
 -- difficulty over the round: t goes 0 -> 1
 local function settings(t: number): (number, number, number)
-	local maxChariots = 1 + math.floor(t * 5.5) -- 1 -> 6 on the track
-	local speed = 55 + 55 * t -- studs per second: 55 -> 110
-	local swerveChance = t < 0.06 and 0 or 0.22 + 0.3 * t -- chance per second that a chariot changes loop
+	local maxChariots = 2 + math.floor(t * 7.5) -- 2 -> 9 on the track
+	local speed = 62 + 63 * t -- studs per second: 62 -> 125 (each chariot runs 0.75 to 1.3 times this)
+	local swerveChance = t < 0.05 and 0 or 0.3 + 0.35 * t -- chance per second that a chariot changes loop
 	return maxChariots, speed, swerveChance
 end
 
@@ -1361,6 +1361,8 @@ function ChariotDodge.Run(ctx: any): { Player }
 		loose: boolean, -- the cart is gone: just the horses, running wild
 		looseUntil: number,
 		ram: any, -- the chariot ahead that this one is racing (they crash when it catches up)
+		pace: number, -- this team's own pace: its speed is the round's speed times this
+		swerveTime: number, -- how long this swerve takes (some cut across fast, some drift)
 	}
 	local chariots: { Chariot } = {}
 	local pending = 0 -- chariots announced but not on the track yet
@@ -1591,14 +1593,15 @@ function ChariotDodge.Run(ctx: any): { Player }
 				return
 			end
 			local model, bones = buildChariot(folder, floorY)
+			local pace = 0.75 + math.random() * 0.55
 			table.insert(chariots, {
 				model = model,
 				anim = bones,
 				r = ENTRY_R,
 				angle = gate.angle,
 				dirSign = RACE_DIR,
-				speed = speed,
-				curSpeed = speed * 0.7,
+				speed = speed * pace,
+				curSpeed = speed * pace * 0.7,
 				gait = math.random() * 2 * math.pi,
 				travelled = 0,
 				swerveT = 0,
@@ -1610,6 +1613,8 @@ function ChariotDodge.Run(ctx: any): { Player }
 				loose = false,
 				looseUntil = 0,
 				ram = nil,
+				pace = pace,
+				swerveTime = SWERVE_TIME,
 			})
 		end)
 	end
@@ -1617,7 +1622,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 	local function startSwerve(c: Chariot, wild: boolean?)
 		local options = {}
 		for _, r in ipairs(LOOPS) do
-			if math.abs(r - c.r) > 1 and math.abs(r - c.r) < 35 then
+			if math.abs(r - c.r) > 1 and (math.abs(r - c.r) < 35 or math.random() < 0.3) then
 				table.insert(options, r)
 			end
 		end
@@ -1642,6 +1647,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 			c.swerveTo = toR
 			c.laneTo = nil
 			c.swerveT = 0
+			c.swerveTime = SWERVE_TIME * (0.6 + math.random() * 0.9)
 		end)
 	end
 
@@ -1693,6 +1699,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 			end
 		end
 		c.anim = keep
+		c.pace = 1.1 + math.random() * 0.4
 		c.loose = true
 		c.looseUntil = now + LOOSE_TIME
 		c.ram = nil
@@ -1779,7 +1786,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 			else
 				local from, to = c.swerveFrom, c.swerveTo
 				if from and to then
-					c.swerveT += dt / SWERVE_TIME
+					c.swerveT += dt / c.swerveTime
 					local k = math.min(1, c.swerveT)
 					c.r = from + (to - from) * (k * k * (3 - 2 * k))
 					if crossesGap(from, to) then
@@ -1934,8 +1941,8 @@ function ChariotDodge.Run(ctx: any): { Player }
 				speed *= 1.08
 			end
 			if t >= nextAdd and #chariots + pending < maxChariots then
-				nextAdd = t + (if finale then 0.8 else 2.5)
-				addChariot(speed * (0.9 + math.random() * 0.2))
+				nextAdd = t + (if finale then 0.7 else 1.7)
+				addChariot(speed)
 			end
 			if t >= nextCrash then
 				nextCrash = t + CRASH_EVERY * (0.8 + math.random() * 0.5)
@@ -1954,7 +1961,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 				end
 			end
 			for _, c in ipairs(chariots) do
-				c.speed += (speed - c.speed) * 0.02 -- chariots on the track speed up with the round
+				c.speed += (speed * c.pace - c.speed) * 0.03 -- chariots on the track speed up with the round
 			end
 			if t >= nextSwerveCheck then
 				nextSwerveCheck = t + 1
