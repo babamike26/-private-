@@ -1734,6 +1734,11 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 						end
 						continue
 					end
+					-- on its way to the next player with the fuse still burning (its holder went out, or it was
+					-- thrown): it keeps ticking the whole way, and goes off in the air if the fuse runs out
+					if torch.thrown and airFuse(torch, t) then
+						continue
+					end
 					local goal = head.Position + Vector3.new(0, HOVER_HEIGHT, 0)
 					local pos = torch.stick.Position
 					local pull = if torch.thrown then FLY_PULL * 1.75 else FLY_PULL
