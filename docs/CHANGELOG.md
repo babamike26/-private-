@@ -14,6 +14,21 @@ Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games -
 
 ## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
 
+### Burning Village overhaul: a volcano, burning Roman houses, last one standing (repo change)
+
+File: `src/minigames/BurningVillage.luau` (rewritten).
+
+- Village: Roman houses 5 to 12 storeys (stucco, red ground floor, shutters, pitched roofs, ladders), plank and rope bridges between roofs that burn away. A gap in the blocks faces the Emperor's Box.
+- Volcano: a craggy mountain of boulders (12 layers, base radius 100) rises from the pit while the pit fills with lava to the brim. 7 lava rivers cascade down in falls and pools with surges. Touching the mountain after the eruption is out.
+- Lava bombs every 3.2 s down to 1.1 s; fire within 14 studs, out within 7. Fire climbs houses (9 studs a second), spreads when one collapses.
+- Flood from 8 s up to 72 studs at 150 s.
+- Ending: every house burns down at once (2.2 s), the wreckage goes down with the lava (2.5 s), the volcano sinks (3 s), the doors close (3.5 s). If a round ends early the lava is shallow when the houses come down.
+- Studio test players climb the nearest standing house.
+
+Tested in Studio: volcano rise, bombs, cascades, flood, bridges, rounds ending and resetting. Not seen: a house toppling, fire spreading, the burn-down ending.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
 ### Emperor's Box glass: effects show through (repo change)
 
 File: `src/server/BoxGlass.server.luau` (new). At server start, parts of material Glass with Transparency above 0 within 90 studs of `Lobby.ViewerSpot` become SmoothPlastic (attribute `WasGlass`), because Glass hides neon and particles behind it. A part with the attribute `ShowMaterial` is left alone.
