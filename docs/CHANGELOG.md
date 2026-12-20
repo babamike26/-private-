@@ -14,6 +14,19 @@ Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games -
 
 ## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
 
+### Ball Sumo rework: shield balls, rising platform, dash, tilt, geysers (repo change)
+
+Files: `src/minigames/BallSumo.luau` (rewritten), `src/client/OlympusBallClient.client.luau` (Mount Olympus behaviour unchanged).
+
+- Sliding pit doors, lava to the brim, a round marble platform (6 rings) rises in 5 s; a ring breaks up every 18 s with no warning. Players start facing the middle.
+- Balls carry Roman shields, a boss and studs.
+- Collisions: the slower ball is knocked back the way it was hit (base 8, gain 0.6, max 42). Each client works out the knock on its own ball at once; the server knocks only test players' balls. Grinding makes sparks. Hit sound only for hard hits, at most every 0.6 s.
+- Dash on left click or ButtonX (speed 34, cooldown 3 s). The platform tips up to 6 degrees toward the crowded side. Lava geysers from 10 s, every 6 s, with a 1.1 s warm-up.
+
+Tested in Studio: opening, shield balls facing in, rings breaking, a geyser, pacing (15, 14, 11 left at 23, 41, 59 s), reset. Not seen: the tilt, a player's dash, how the knock feels.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
 ### Burning Village overhaul: a volcano, burning Roman houses, last one standing (repo change)
 
 File: `src/minigames/BurningVillage.luau` (rewritten).
