@@ -1,47 +1,55 @@
 --!strict
 -- BurningVillage (ModuleScript in ServerStorage > MiniGames)
--- A ring-shaped stone clock tower stands round the arena's lava pit, with a timber village of tall houses around
--- it. Players start in the streets and climb (ladders on the houses and on the tower).
--- When the clock strikes, the tower's four gates lift, the pit doors open and lava wells up out of the pit, then
--- floods the whole arena and keeps rising.
--- The houses are tall (up to 70 studs) and built from real physics pieces welded together on a stone footing.
--- They catch fire one after another: the walls of the ground floor burn and fall away one by one, starting on one
--- side, and when the last one goes the whole house above tips over that way and breaks apart as it falls.
--- Late in the round the clock tower starts crumbling from the bottom (its layers sink). Keep moving!
--- Touch the lava and you're out. Last player standing wins; at the time limit everyone still standing wins.
--- Everything is made by this script and removed after the round; the pit doors are closed again afterwards
--- (door code copied from SpinningCube / ChariotDodge). Server-only; no client script.
+-- A Roman village of tall houses stands round the arena. The pit doors slide open and a volcano rises out
+-- of the pit; then it erupts. Lava bombs arc out of the crater: a bomb sets fire to any house it lands on
+-- or beside, and anyone it lands on is out. Lava runs down the mountain (its rock is deadly to touch once
+-- it erupts), floods the arena and keeps rising until one player is left.
+-- The houses are built from real physics pieces welded together on a stone footing (stucco walls, a red
+-- ground floor, shutters, a pitched tile roof, a ladder up one side). A burning house loses its
+-- ground-floor walls one by one, starting on one side, while the fire blackens the storeys above; when the
+-- last wall goes the whole house tips over that way and breaks apart as it falls, and the fire jumps to
+-- the houses next door. Houses also catch fire on their own through the round.
+-- Touch the lava and you're out. Last player standing wins.
+-- Nothing on the ground warns where a bomb will land: you see it coming through the air.
+-- Everything is made by this script and removed after the round: the lava drains, the volcano sinks back
+-- and the pit doors close (door code copied from ChariotDodge). Server-only; no client script.
 
 local Debris = game:GetService("Debris")
-local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 
 local BurningVillage = {}
 BurningVillage.Name = "Burning Village"
-BurningVillage.Description = "The clock strikes, the pit opens and lava floods the burning village! Climb the towering houses before they collapse!"
+BurningVillage.Description =
+	"A volcano rises out of the pit and rains fire on the village! Climb the burning houses and outlive everyone as the lava rises!"
 
 -- round
 local COUNTDOWN = 3
-local CLIMB_TIME = 8 -- seconds before the clock strikes
-local ROUND_LIMIT = 150
+local DOOR_TIME = 4 -- the pit doors slide open
+local RISE_TIME = 7 -- the volcano comes up out of the pit: time to start climbing
+local ROUND_LIMIT = 150 -- seconds after the eruption for the lava to reach LAVA_TOP
 local CHECK = 0.1
-local DOOR_TIME = 2.5
 
 -- lava
 local LAVA_R = 218
-local PIT_R = 108 -- the arena's lava pit (radius 109, lava at Y -40)
-local PIT_LAVA_Y = -40
-local PIT_FILL_TIME = 10 -- seconds for the lava to well up out of the pit to the arena floor
-local LAVA_TOP = 50 -- above the arena floor, by the end of the round
+local FLOOD_START = 8 -- seconds after the eruption before lava spreads over the arena floor
+local LAVA_TOP = 72 -- above the arena floor, at ROUND_LIMIT: higher than every roof, so there is always a last one
 local LAVA_KILL = 2
 
--- clock tower (a ring round the pit)
-local TOWER_R = 114
-local TOWER_T = 6
-local TOWER_SEGMENTS = 48
-local TOWER_LAYERS = 8
-local LAYER_H = 5
-local TOWER_CRUMBLE = 105 -- seconds after the clock strikes
-local GATE_ANGLES = { 0, 90, 180, 270 }
+-- volcano
+local CONE_LAYERS = 14
+local CONE_LAYER_H = 5.5 -- 77 studs tall
+local CONE_BASE_R = 104 -- the pit is 109
+local CONE_TOP_R = 26
+local CONE_STREAKS = 8 -- lava running down the slope
+local STREAK_STEP = 1.1 -- seconds for the lava to run down one step of the cone
+
+-- lava bombs
+local BOMB_EVERY_START, BOMB_EVERY_END = 3.2, 1.1 -- seconds between bombs, at the start and at the end
+local BOMB_TIME_MIN, BOMB_TIME_MAX = 2.4, 3.6 -- seconds in the air (near, far)
+local BOMB_ARC = 55 -- how high above a straight line it flies
+local BOMB_SIZE = 6
+local BOMB_FIRE_R = 14 -- a house this close to where it lands catches fire
+local BOMB_KILL_R = 7 -- a player this close to where it lands is out
 
 -- houses
 local STOREY_H = 5
@@ -49,27 +57,44 @@ local HOUSE_W = 17
 local CLUSTERS = 10
 local CLUSTER_R = 168
 local CLUSTER_PITCH = 22 -- house width + a 5-stud alley
-local MIN_STOREYS, MAX_STOREYS = 6, 14 -- 30 to 70 studs tall
-local FIRST_FIRE, LAST_FIRE = 4, 115 -- seconds after the clock strikes
+local MIN_STOREYS, MAX_STOREYS = 5, 12 -- 25 to 60 studs tall
+local FIRST_FIRE, LAST_FIRE = 12, 120 -- seconds after the eruption: houses that no bomb has hit catch fire anyway
+local SPREAD_RANGE = 32 -- a collapsing house sets fire to standing houses this close
+local SPREAD_MIN, SPREAD_MAX = 3, 9 -- seconds for the fire to jump
 local SMOULDER = 1.5 -- seconds of fire before the first wall falls
 local WALL_STEP_MIN, WALL_STEP_MAX = 0.45, 0.8 -- seconds between ground-floor walls burning away
 local TOPPLE_SPIN = 0.7 -- how hard a collapsing house tips over (radians per second)
 local BREAKUP_TIME = 3.5 -- seconds a collapsing house keeps breaking apart
 local BREAKUP_STEP = 0.08
 local WRECK_LIFE = 18 -- seconds before the wreckage is removed
-local SINK_TIME = 0.6
 
-local PLASTER = Color3.fromRGB(226, 212, 180)
-local PLASTER_DARK = Color3.fromRGB(200, 182, 148)
+local STUCCO = {
+	Color3.fromRGB(232, 220, 194),
+	Color3.fromRGB(222, 196, 150),
+	Color3.fromRGB(226, 204, 182),
+	Color3.fromRGB(214, 206, 188),
+}
+local POMPEII_RED = Color3.fromRGB(150, 52, 40)
 local TIMBER = Color3.fromRGB(92, 62, 38)
-local STONE = Color3.fromRGB(160, 150, 134)
+local SHUTTER = Color3.fromRGB(74, 52, 36)
+local LAMP = Color3.fromRGB(255, 200, 110)
 local STONE_DARK = Color3.fromRGB(128, 120, 108)
-local ROOF = Color3.fromRGB(150, 72, 44)
-local GLASS = Color3.fromRGB(255, 200, 110)
+local ROOF = Color3.fromRGB(184, 88, 52)
+local ROOF_DARK = Color3.fromRGB(160, 74, 46)
 local CHARRED = Color3.fromRGB(45, 32, 26)
 local LAVA = Color3.fromRGB(255, 100, 20)
+local ROCK = Color3.fromRGB(52, 46, 44)
+local ROCK_DARK = Color3.fromRGB(36, 32, 32)
 
-local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+local function part(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	mat: Enum.Material,
+	shape: Enum.PartType?
+): Part
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Anchored = true
@@ -133,87 +158,86 @@ local function setPitOpen(on: boolean)
 	end
 end
 
-type DoorInfo = { door: Model, closed: CFrame, hinge: CFrame, axis: Vector3 }
+-- the doors drop a little and slide apart under the sand, like in Lava Rising; hidden while open
+type DoorInfo = {
+	door: Model,
+	closed: CFrame,
+	slide: Vector3,
+	hidden: { { inst: Instance, transparency: number, collide: boolean } },
+}
 
-local function worldBounds(model: Model): (Vector3, Vector3)
-	local mn = Vector3.new(math.huge, math.huge, math.huge)
-	local mx = -mn
-	for _, p in ipairs(model:GetDescendants()) do
-		if p:IsA("BasePart") then
-			local c, sz, cf = p.Position, p.Size, p.CFrame
-			local e = Vector3.new(
-				(math.abs(cf.RightVector.X) * sz.X + math.abs(cf.UpVector.X) * sz.Y + math.abs(cf.LookVector.X) * sz.Z) / 2,
-				(math.abs(cf.RightVector.Y) * sz.X + math.abs(cf.UpVector.Y) * sz.Y + math.abs(cf.LookVector.Y) * sz.Z) / 2,
-				(math.abs(cf.RightVector.Z) * sz.X + math.abs(cf.UpVector.Z) * sz.Y + math.abs(cf.LookVector.Z) * sz.Z) / 2
-			)
-			mn = mn:Min(c - e)
-			mx = mx:Max(c + e)
-		end
-	end
-	return mn, mx
-end
+local DOOR_DROP = 3.2
 
 local function doorInfos(): { DoorInfo }
 	local infos = {}
 	for _, door in ipairs(getDoors()) do
 		local closed = door:GetAttribute("ClosedPivot") :: CFrame
 		door:PivotTo(closed)
-		local mn, mx = worldBounds(door)
-		local centre = (mn + mx) / 2
-		local out = Vector3.new(centre.X, 0, centre.Z)
-		out = out.Magnitude > 0.1 and out.Unit or Vector3.new(1, 0, 0)
-		local reach = -math.huge
-		for _, x in ipairs({ mn.X, mx.X }) do
-			for _, z in ipairs({ mn.Z, mx.Z }) do
-				reach = math.max(reach, out:Dot(Vector3.new(x, 0, z)))
-			end
-		end
-		local hingePos = out * reach + Vector3.new(0, mx.Y, 0)
-		table.insert(infos, { door = door, closed = closed, hinge = CFrame.new(hingePos), axis = out:Cross(Vector3.yAxis) })
+		local dir = (door:GetAttribute("SlideX") :: number?) or 1
+		local dist = (door:GetAttribute("SlideDist") :: number?) or 113
+		table.insert(infos, { door = door, closed = closed, slide = Vector3.new(dir * dist, 0, 0), hidden = {} })
 	end
 	return infos
 end
 
+-- amount 0..1, like Lava Rising: the first third drops the doors, the rest slides them out under the sand
 local function placeTrapDoors(infos: { DoorInfo }, amount: number)
 	for _, d in ipairs(infos) do
-		local swing = math.clamp(amount * 2, 0, 1)
-		local sink = math.clamp(amount * 2 - 1, 0, 1)
-		local rot = d.hinge * CFrame.fromAxisAngle(d.axis, math.rad(90) * (swing * swing)) * d.hinge:Inverse()
-		d.door:PivotTo((rot * d.closed) - Vector3.new(0, 70 * sink * sink, 0))
+		local drop = math.min(1, amount * 3) * DOOR_DROP
+		local slide = math.max(0, (amount - 1 / 3) * 1.5)
+		d.door:PivotTo(d.closed + d.slide * slide - Vector3.new(0, drop, 0))
 	end
 end
 
-local function moveTrapDoors(infos: { DoorInfo }, open: boolean, seconds: number)
-	local steps = math.max(1, math.floor(seconds * 30))
-	for i = 1, steps do
-		local t = i / steps
-		placeTrapDoors(infos, open and t or (1 - t))
-		task.wait(1 / 30)
-	end
-	if not open then
-		for _, d in ipairs(infos) do
-			d.door:PivotTo(d.closed)
+-- the open panels lie under the sand ring, where the falling tiles would bare them: hide them while open
+local function showDoors(infos: { DoorInfo }, shown: boolean)
+	for _, d in ipairs(infos) do
+		if shown then
+			for _, h in ipairs(d.hidden) do
+				if h.inst.Parent then
+					(h.inst :: any).Transparency = h.transparency
+					if h.inst:IsA("BasePart") then
+						h.inst.CanCollide = h.collide
+					end
+				end
+			end
+			d.hidden = {}
+		elseif #d.hidden == 0 then
+			for _, inst in ipairs(d.door:GetDescendants()) do
+				if inst:IsA("BasePart") then
+					table.insert(d.hidden, { inst = inst, transparency = inst.Transparency, collide = inst.CanCollide })
+					inst.Transparency = 1
+					inst.CanCollide = false
+				elseif inst:IsA("Decal") or inst:IsA("Texture") then
+					table.insert(d.hidden, { inst = inst, transparency = inst.Transparency, collide = false })
+					inst.Transparency = 1
+				end
+			end
 		end
 	end
 end
 
--- ===== structures that burn (or crumble) from the bottom, piece by piece =====
--- layers[1] is the bottom. Each layer is a list of pieces; the last piece listed falls last (the floor).
-type Structure = {
-	name: string,
-	layers: { { BasePart } },
-	layerH: number,
-	fireAt: number,
-	step: number,
-	perStep: number,
-	next: number,
-	burning: boolean,
-	fireHolder: BasePart?,
-	crumble: boolean, -- stone: dust instead of fire
-}
-
-local function newStructure(name: string, layerH: number): Structure
-	return { name = name, layers = {}, layerH = layerH, fireAt = math.huge, step = 0.3, perStep = 1, next = 0, burning = false, fireHolder = nil, crumble = false }
+local function moveTrapDoors(infos: { DoorInfo }, open: boolean, seconds: number)
+	if not open then
+		showDoors(infos, true)
+	end
+	local t0 = os.clock()
+	while true do
+		local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
+		local e = t * t * (3 - 2 * t)
+		placeTrapDoors(infos, if open then e else 1 - e)
+		if t >= 1 then
+			break
+		end
+		RunService.Heartbeat:Wait()
+	end
+	if open then
+		showDoors(infos, false)
+	else
+		for _, d in ipairs(infos) do
+			d.door:PivotTo(d.closed)
+		end
+	end
 end
 
 -- ===== a house =====
@@ -232,6 +256,7 @@ type House = {
 	next: number,
 	state: string, -- "standing" | "burning" | "collapsed"
 	fire: BasePart?,
+	height: number, -- top of the roof slab above the ground
 }
 
 local function weld(a: BasePart, b: BasePart)
@@ -260,39 +285,99 @@ local function buildHouse(parent: Instance, base: CFrame, storeys: number, rng: 
 	m.Name = "House"
 	m.Parent = parent
 	local half = HOUSE_W / 2
-	local wall = if rng:NextNumber() < 0.5 then PLASTER else PLASTER_DARK
+	local stucco = STUCCO[rng:NextInteger(1, #STUCCO)]
 	local ladderX = if rng:NextNumber() < 0.5 then -1 else 1
 	local wallH = STOREY_H - 1
-	local footing = part(m, "Footing", Vector3.new(HOUSE_W + 1, 1, HOUSE_W + 1), base * CFrame.new(0, -0.45, 0), STONE_DARK, Enum.Material.Cobblestone)
+	local footing = part(
+		m,
+		"Footing",
+		Vector3.new(HOUSE_W + 1, 1, HOUSE_W + 1),
+		base * CFrame.new(0, -0.45, 0),
+		STONE_DARK,
+		Enum.Material.Cobblestone
+	)
 	local below: BasePart = footing
 	local ground: { BasePart } = {}
 	local pieces: { BasePart } = {}
 	for k = 1, storeys do
 		local y0 = (k - 1) * STOREY_H
 		local walls: { BasePart } = {}
+		local wall = if k == 1 then POMPEII_RED else stucco
 		local function add(p: BasePart)
 			table.insert(walls, p)
 		end
 		-- front: two panels, a window (the door on the ground floor) and a header
 		local panelW = (HOUSE_W - 5) / 2
 		for _, x in ipairs({ -1, 1 }) do
-			add(part(m, "Wall", Vector3.new(panelW, wallH, 1), base * CFrame.new(x * (2.5 + panelW / 2), y0 + wallH / 2, -(half - 0.5)), wall, Enum.Material.Plaster))
+			add(
+				part(
+					m,
+					"Wall",
+					Vector3.new(panelW, wallH, 1),
+					base * CFrame.new(x * (2.5 + panelW / 2), y0 + wallH / 2, -(half - 0.5)),
+					wall,
+					Enum.Material.Plaster
+				)
+			)
 		end
 		if k > 1 then
-			local glass = part(m, "Window", Vector3.new(5, 2.4, 0.5), base * CFrame.new(0, y0 + 1.6, -(half - 0.5)), GLASS, Enum.Material.Neon)
-			glass.Transparency = 0.25
-			add(glass)
+			-- wooden shutters; a few windows have a lamp burning behind them
+			local lit = rng:NextNumber() < 0.25
+			add(
+				part(
+					m,
+					"Window",
+					Vector3.new(5, 2.4, 0.5),
+					base * CFrame.new(0, y0 + 1.6, -(half - 0.5)),
+					if lit then LAMP else SHUTTER,
+					if lit then Enum.Material.Neon else Enum.Material.Wood
+				)
+			)
 		end
-		add(part(m, "Header", Vector3.new(5, 1.2, 1), base * CFrame.new(0, y0 + wallH - 0.6, -(half - 0.5)), TIMBER, Enum.Material.Wood))
+		add(
+			part(
+				m,
+				"Header",
+				Vector3.new(5, 1.2, 1),
+				base * CFrame.new(0, y0 + wallH - 0.6, -(half - 0.5)),
+				TIMBER,
+				Enum.Material.Wood
+			)
+		)
 		-- back and sides
-		add(part(m, "Wall", Vector3.new(HOUSE_W, wallH, 1), base * CFrame.new(0, y0 + wallH / 2, half - 0.5), if k % 2 == 0 then wall else TIMBER, if k % 2 == 0 then Enum.Material.Plaster else Enum.Material.WoodPlanks))
+		add(
+			part(
+				m,
+				"Wall",
+				Vector3.new(HOUSE_W, wallH, 1),
+				base * CFrame.new(0, y0 + wallH / 2, half - 0.5),
+				wall,
+				Enum.Material.PlasterPlanks
+			)
+		)
 		for _, x in ipairs({ -1, 1 }) do
-			add(part(m, "Wall", Vector3.new(1, wallH, HOUSE_W - 2), base * CFrame.new(x * (half - 0.5), y0 + wallH / 2, 0), if k % 2 == 0 then TIMBER else wall, if k % 2 == 0 then Enum.Material.WoodPlanks else Enum.Material.Plaster))
+			add(
+				part(
+					m,
+					"Wall",
+					Vector3.new(1, wallH, HOUSE_W - 2),
+					base * CFrame.new(x * (half - 0.5), y0 + wallH / 2, 0),
+					if k % 2 == 0 then TIMBER else wall,
+					if k % 2 == 0 then Enum.Material.WoodPlanks else Enum.Material.Plaster
+				)
+			)
 		end
 		-- this storey's piece of ladder, outside one side wall
 		add(truss(m, Vector3.new(2, STOREY_H, 2), base * CFrame.new(ladderX * (half + 1), y0 + STOREY_H / 2, 0)))
 		-- the floor above (the roof on the top storey)
-		local slab = part(m, "Floor", Vector3.new(HOUSE_W, 1, HOUSE_W), base * CFrame.new(0, y0 + STOREY_H - 0.5, 0), if k == storeys then ROOF else TIMBER, if k == storeys then Enum.Material.Slate else Enum.Material.WoodPlanks)
+		local slab = part(
+			m,
+			"Floor",
+			Vector3.new(HOUSE_W, 1, HOUSE_W),
+			base * CFrame.new(0, y0 + STOREY_H - 0.5, 0),
+			if k == storeys then ROOF else TIMBER,
+			if k == storeys then Enum.Material.Slate else Enum.Material.WoodPlanks
+		)
 		for _, p in ipairs(walls) do
 			weld(p, below)
 			weld(p, slab)
@@ -309,16 +394,28 @@ local function buildHouse(parent: Instance, base: CFrame, storeys: number, rng: 
 		table.insert(pieces, slab)
 		below = slab
 	end
-	-- a parapet and a chimney on the roof
+	-- a low pitched roof of terracotta tiles, ridge running side to side
 	local topY = storeys * STOREY_H
+	-- the ladder carries on past the gable so climbers can step onto the roof
+	local ladderTop = truss(m, Vector3.new(2, 4, 2), base * CFrame.new(ladderX * (half + 1), topY + 2, 0))
+	weld(ladderTop, below)
+	table.insert(pieces, ladderTop)
 	for _, z in ipairs({ -1, 1 }) do
-		local pp = part(m, "Parapet", Vector3.new(HOUSE_W, 1, 0.8), base * CFrame.new(0, topY + 0.5, z * (half - 0.4)), ROOF, Enum.Material.Slate)
-		weld(pp, below)
-		table.insert(pieces, pp)
+		local w = Instance.new("WedgePart")
+		w.Name = "Roof"
+		w.Anchored = true
+		w.Size = Vector3.new(HOUSE_W, 3.5, HOUSE_W / 2 + 0.75)
+		w.CFrame = base
+			* CFrame.new(0, topY + 1.75, z * (HOUSE_W / 4 + 0.375))
+			* CFrame.Angles(0, if z > 0 then math.pi else 0, 0)
+		w.Color = if (storeys + z) % 2 == 0 then ROOF else ROOF_DARK
+		w.Material = Enum.Material.Slate
+		w.TopSurface = Enum.SurfaceType.Smooth
+		w.BottomSurface = Enum.SurfaceType.Smooth
+		w.Parent = m
+		weld(w, below)
+		table.insert(pieces, w)
 	end
-	local chimney = part(m, "Chimney", Vector3.new(2.5, 3.5, 2.5), base * CFrame.new(-ladderX * (half - 3), topY + 1.75, half - 3), STONE, Enum.Material.Brick)
-	weld(chimney, below)
-	table.insert(pieces, chimney)
 	-- everything but the footing becomes a physics part (still held up by its welds to the footing)
 	for _, p in ipairs(ground) do
 		p.Anchored = false
@@ -333,104 +430,161 @@ local function buildHouse(parent: Instance, base: CFrame, storeys: number, rng: 
 	table.sort(ground, function(p, q)
 		return (p.Position - c):Dot(lean) > (q.Position - c):Dot(lean)
 	end)
-	return { model = m, centre = c, ground = ground, pieces = pieces, lean = lean, fireAt = math.huge, step = 0.6, next = 0, state = "standing", fire = nil }
+	return {
+		model = m,
+		centre = c,
+		ground = ground,
+		pieces = pieces,
+		lean = lean,
+		fireAt = math.huge,
+		step = 0.6,
+		next = 0,
+		state = "standing",
+		fire = nil,
+		height = storeys * STOREY_H,
+	}
 end
 
--- ===== the clock tower: a stone ring round the pit =====
-type Clock = { face: BasePart, hour: BasePart, minute: BasePart }
+-- ===== the volcano: a stepped cone of dark rock that rises out of the pit =====
+type Volcano = {
+	parts: { BasePart },
+	home: { CFrame },
+	streaks: { { BasePart } }, -- lava running down the slope: streaks[layer] from the crater down
+	crater: BasePart,
+	smoke: Smoke,
+	fire: Fire,
+	light: PointLight,
+}
 
-local function buildTower(parent: Instance, floorY: number): (Structure, { BasePart }, { Clock })
+local function coneRadius(y: number, floorY: number): number
+	local k = math.clamp((y - floorY) / (CONE_LAYERS * CONE_LAYER_H), 0, 1)
+	return CONE_BASE_R + (CONE_TOP_R - CONE_BASE_R) * k
+end
+
+local function buildVolcano(parent: Instance, floorY: number): Volcano
 	local m = Instance.new("Model")
-	m.Name = "ClockTower"
+	m.Name = "Volcano"
 	m.Parent = parent
-	local s = newStructure("ClockTower", LAYER_H)
-	s.crumble = true
-	s.perStep = 1
-	s.step = 0.15
-	local gates: { BasePart } = {}
-	local clocks: { Clock } = {}
-	local segAngle = 360 / TOWER_SEGMENTS
-	local len = 2 * (TOWER_R + TOWER_T / 2) * math.sin(math.rad(segAngle / 2)) + 0.4
-	local function isGate(deg: number): boolean
-		for _, g in ipairs(GATE_ANGLES) do
-			local d = math.abs((deg - g + 180) % 360 - 180)
-			if d < segAngle * 0.6 then
-				return true
-			end
-		end
-		return false
+	local upright = CFrame.Angles(0, 0, math.rad(90))
+	local parts: { BasePart } = {}
+	local streaks: { { BasePart } } = {}
+	local function add(p: BasePart): BasePart
+		table.insert(parts, p)
+		return p
 	end
-	for k = 1, TOWER_LAYERS do
-		local pieces: { BasePart } = {}
-		local y = floorY + (k - 0.5) * LAYER_H
-		for i = 0, TOWER_SEGMENTS - 1 do
-			local deg = (i + 0.5) * segAngle
-			if not (k <= 2 and isGate(deg)) then
-				local a = math.rad(deg)
-				local pos = Vector3.new(math.cos(a) * TOWER_R, y, math.sin(a) * TOWER_R)
-				local cf = CFrame.lookAt(pos, Vector3.new(0, y, 0))
-				table.insert(pieces, part(m, "Stone", Vector3.new(len, LAYER_H, TOWER_T), cf, if (i + k) % 2 == 0 then STONE else STONE_DARK, Enum.Material.Cobblestone))
-			end
+	for k = 1, CONE_LAYERS do
+		local y0 = floorY - 1 + (k - 1) * CONE_LAYER_H
+		local r = coneRadius(y0 + 1, floorY)
+		local rock = if k % 2 == 0 then ROCK else ROCK_DARK
+		add(
+			part(
+				m,
+				"Rock",
+				Vector3.new(CONE_LAYER_H, r * 2, r * 2),
+				CFrame.new(0, y0 + CONE_LAYER_H / 2, 0) * upright,
+				rock,
+				Enum.Material.Basalt,
+				Enum.PartType.Cylinder
+			)
+		)
+		-- glowing lava on the edge of this step, in line with the streaks above and below
+		local row: { BasePart } = {}
+		local step = (CONE_BASE_R - CONE_TOP_R) / CONE_LAYERS
+		for sIndex = 1, CONE_STREAKS do
+			local a = (sIndex + 0.37 * (k % 3)) / CONE_STREAKS * 2 * math.pi
+			local out = Vector3.new(math.cos(a), 0, math.sin(a))
+			local at = out * (r - step / 2 + 0.6) + Vector3.new(0, y0 + CONE_LAYER_H / 2, 0)
+			local streak = part(
+				m,
+				"LavaStreak",
+				Vector3.new(7, CONE_LAYER_H + 0.3, step + 1.6),
+				CFrame.lookAt(at, at + out),
+				LAVA,
+				Enum.Material.Neon
+			)
+			streak.Transparency = 1
+			streak.CanCollide = false
+			streak.CanQuery = false
+			streak.CastShadow = false
+			add(streak)
+			table.insert(row, streak)
 		end
-		-- ladders up the outside, half-way between the gates
-		for _, g in ipairs(GATE_ANGLES) do
-			local a = math.rad(g + 45)
-			local pos = Vector3.new(math.cos(a) * (TOWER_R + TOWER_T / 2 + 1), y, math.sin(a) * (TOWER_R + TOWER_T / 2 + 1))
-			table.insert(pieces, truss(m, Vector3.new(2, LAYER_H, 2), CFrame.lookAt(pos, Vector3.new(0, y, 0))))
-		end
-		-- the top: battlements on the outer edge and four clock turrets over the gates
-		if k == TOWER_LAYERS then
-			local top = floorY + TOWER_LAYERS * LAYER_H
-			for i = 0, TOWER_SEGMENTS - 1, 2 do
-				local a = math.rad((i + 0.5) * segAngle)
-				local pos = Vector3.new(math.cos(a) * (TOWER_R + TOWER_T / 2 - 0.6), top + 1.5, math.sin(a) * (TOWER_R + TOWER_T / 2 - 0.6))
-				table.insert(pieces, part(m, "Merlon", Vector3.new(len * 0.6, 3, 1.2), CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0)), STONE, Enum.Material.Cobblestone))
-			end
-			for _, g in ipairs(GATE_ANGLES) do
-				local a = math.rad(g)
-				local out = Vector3.new(math.cos(a), 0, math.sin(a))
-				local c = out * TOWER_R + Vector3.new(0, top + 6, 0)
-				local cf = CFrame.lookAt(c, c - out) -- -Z faces the middle, +Z faces out
-				table.insert(pieces, part(m, "Turret", Vector3.new(16, 12, TOWER_T + 2), cf, STONE_DARK, Enum.Material.Cobblestone))
-				table.insert(pieces, part(m, "TurretRoof", Vector3.new(18, 1.5, TOWER_T + 4), cf * CFrame.new(0, 6.75, 0), Color3.fromRGB(60, 80, 110), Enum.Material.Slate))
-				-- the clock face on the outside, with two hands
-				local faceCF = cf * CFrame.new(0, 0, (TOWER_T + 2) / 2 + 0.2) * CFrame.Angles(0, math.rad(90), 0)
-				local face = part(m, "ClockFace", Vector3.new(0.4, 10, 10), faceCF, Color3.fromRGB(240, 232, 205), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
-				face.CanCollide = false
-				local rim = part(m, "ClockRim", Vector3.new(0.3, 11, 11), faceCF * CFrame.new(0.1, 0, 0), Color3.fromRGB(190, 150, 60), Enum.Material.Metal, Enum.PartType.Cylinder)
-				rim.CanCollide = false
-				local hour = part(m, "HourHand", Vector3.new(0.3, 2.8, 0.5), faceCF, Color3.fromRGB(20, 20, 20), Enum.Material.Metal)
-				local minute = part(m, "MinuteHand", Vector3.new(0.3, 4.2, 0.35), faceCF, Color3.fromRGB(20, 20, 20), Enum.Material.Metal)
-				hour.CanCollide = false
-				minute.CanCollide = false
-				for _, p in ipairs({ face, rim, hour, minute }) do
-					table.insert(pieces, p)
-				end
-				table.insert(clocks, { face = face, hour = hour, minute = minute })
-			end
-		end
-		table.insert(s.layers, pieces)
+		streaks[CONE_LAYERS - k + 1] = row
 	end
-	-- the four gates: iron portcullises filling the gaps in the bottom two layers
-	for _, g in ipairs(GATE_ANGLES) do
-		local a = math.rad(g)
-		local pos = Vector3.new(math.cos(a) * TOWER_R, floorY + LAYER_H, math.sin(a) * TOWER_R)
-		local gate = part(m, "Gate", Vector3.new(len + 1, LAYER_H * 2, 1.5), CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0)), Color3.fromRGB(50, 50, 56), Enum.Material.DiamondPlate)
-		table.insert(gates, gate)
-		table.insert(s.layers[2], 1, gate) -- the gates come down with the second layer when the tower crumbles
+	local top = floorY - 1 + CONE_LAYERS * CONE_LAYER_H
+	-- the crater: a rim of rock with glowing lava inside
+	for i = 1, 12 do
+		local a = i / 12 * 2 * math.pi
+		local at = Vector3.new(math.cos(a) * (CONE_TOP_R - 4), top + 2.5, math.sin(a) * (CONE_TOP_R - 4))
+		local h = 4 + (i * 7) % 4
+		add(
+			part(
+				m,
+				"CraterRim",
+				Vector3.new(2 * math.pi * (CONE_TOP_R - 4) / 12 + 1.5, h, 7),
+				CFrame.lookAt(at, Vector3.new(0, at.Y, 0)) * CFrame.new(0, (h - 5) / 2, 0),
+				ROCK_DARK,
+				Enum.Material.Basalt
+			)
+		)
 	end
-	return s, gates, clocks
+	local crater = add(
+		part(
+			m,
+			"CraterLava",
+			Vector3.new(1.2, (CONE_TOP_R - 6) * 2, (CONE_TOP_R - 6) * 2),
+			CFrame.new(0, top + 0.6, 0) * upright,
+			LAVA,
+			Enum.Material.Neon,
+			Enum.PartType.Cylinder
+		)
+	)
+	crater.CanCollide = false
+	local smoke = Instance.new("Smoke")
+	smoke.Color = Color3.fromRGB(60, 54, 50)
+	smoke.Opacity = 0.15
+	smoke.Size = 20
+	smoke.RiseVelocity = 12
+	smoke.Parent = crater
+	local fire = Instance.new("Fire")
+	fire.Size = 5
+	fire.Heat = 20
+	fire.Color = Color3.fromRGB(255, 120, 30)
+	fire.SecondaryColor = Color3.fromRGB(255, 220, 60)
+	fire.Parent = crater
+	local light = Instance.new("PointLight")
+	light.Color = LAVA
+	light.Range = 60
+	light.Brightness = 1
+	light.Parent = crater
+	local home = table.create(#parts)
+	for i, p in ipairs(parts) do
+		home[i] = p.CFrame
+	end
+	return { parts = parts, home = home, streaks = streaks, crater = crater, smoke = smoke, fire = fire, light = light }
 end
 
--- clock hands: minute hand at an angle (degrees, 0 = 12 o'clock), hour hand at a twelfth of it
-local function setClock(c: Clock, minuteDeg: number)
-	local cf = c.face.CFrame
-	for _, pair in ipairs({ { c.minute, minuteDeg, 2.1 }, { c.hour, minuteDeg / 12 + 300, 1.4 } }) do
-		local hand = pair[1] :: BasePart
-		local deg = pair[2] :: number
-		local reach = pair[3] :: number
-		-- the face's -X axis points out of the clock; turn round that axis, hand extends along its own Y
-		hand.CFrame = cf * CFrame.new(-0.35, 0, 0) * CFrame.Angles(math.rad(deg), 0, 0) * CFrame.new(0, reach, 0)
+-- amount 0 = sunk under the pit, 1 = fully risen
+local function placeVolcano(v: Volcano, amount: number)
+	local drop = (1 - amount) * (CONE_LAYERS * CONE_LAYER_H + 12)
+	local cfs = table.create(#v.parts)
+	for i, cf in ipairs(v.home) do
+		cfs[i] = cf - Vector3.new(0, drop, 0)
+	end
+	workspace:BulkMoveTo(v.parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+end
+
+local function moveVolcano(v: Volcano, up: boolean, seconds: number)
+	local t0 = os.clock()
+	while true do
+		local t = math.clamp((os.clock() - t0) / seconds, 0, 1)
+		local e = t * t * (3 - 2 * t)
+		-- it shudders on the way up
+		placeVolcano(v, (if up then e else 1 - e) + (if up and t < 1 then (math.random() - 0.5) * 0.004 else 0))
+		if t >= 1 then
+			return
+		end
+		RunService.Heartbeat:Wait()
 	end
 end
 
@@ -449,11 +603,9 @@ function BurningVillage.Run(ctx: any): { Player }
 	fx.Parent = folder
 
 	-- ===== build =====
-	local rng = Random.new(1666)
-	local structures: { Structure } = {}
-	local tower, gates, clocks = buildTower(folder, floorY)
-	tower.fireAt = TOWER_CRUMBLE
-	table.insert(structures, tower)
+	local rng = Random.new(os.time())
+	local volcano = buildVolcano(folder, floorY)
+	placeVolcano(volcano, 0)
 	local spots: { Vector3 } = {}
 	local houses: { House } = {}
 	for c = 0, CLUSTERS - 1 do
@@ -465,7 +617,8 @@ function BurningVillage.Run(ctx: any): { Player }
 		for _, ox in ipairs({ -0.5, 0.5 }) do
 			for _, oy in ipairs({ -0.5, 0.5 }) do
 				local pos = centre + side * (ox * CLUSTER_PITCH) + out * (oy * CLUSTER_PITCH)
-				local h = buildHouse(folder, CFrame.lookAt(pos, pos - out), rng:NextInteger(MIN_STOREYS, MAX_STOREYS), rng)
+				local h =
+					buildHouse(folder, CFrame.lookAt(pos, pos - out), rng:NextInteger(MIN_STOREYS, MAX_STOREYS), rng)
 				h.fireAt = FIRST_FIRE + rng:NextNumber() * (LAST_FIRE - FIRST_FIRE)
 				h.step = WALL_STEP_MIN + rng:NextNumber() * (WALL_STEP_MAX - WALL_STEP_MIN)
 				table.insert(houses, h)
@@ -477,23 +630,20 @@ function BurningVillage.Run(ctx: any): { Player }
 		table.insert(spots, Vector3.new(math.cos(between) * CLUSTER_R, floorY + 3.5, math.sin(between) * CLUSTER_R))
 	end
 
-	-- the lava: one part that wells up in the pit, one that floods the arena (the map's own lava is not touched)
-	local pitLava = part(folder, "PitLava", Vector3.new(0.2, PIT_R * 2, PIT_R * 2), CFrame.new(0, PIT_LAVA_Y, 0) * CFrame.Angles(0, 0, math.rad(90)), LAVA, Enum.Material.Neon, Enum.PartType.Cylinder)
-	pitLava.CanCollide = false
-	pitLava.CanQuery = false
-	pitLava.Transparency = 1
-	local lava = part(folder, "RisingLava", Vector3.new(0.2, LAVA_R * 2, LAVA_R * 2), CFrame.new(0, floorY - 1, 0) * CFrame.Angles(0, 0, math.rad(90)), LAVA, Enum.Material.Neon, Enum.PartType.Cylinder)
+	-- the lava that floods the arena (the map's own lava is not touched)
+	local lava = part(
+		folder,
+		"RisingLava",
+		Vector3.new(0.2, LAVA_R * 2, LAVA_R * 2),
+		CFrame.new(0, floorY - 1, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		LAVA,
+		Enum.Material.Neon,
+		Enum.PartType.Cylinder
+	)
 	lava.CanCollide = false
 	lava.CanQuery = false
 	lava.Transparency = 1
-	local pitLevel, lavaLevel = PIT_LAVA_Y, floorY - 2
-	local function setPitLava(level: number)
-		pitLevel = level
-		local h = math.max(0.2, level - PIT_LAVA_Y)
-		pitLava.Transparency = 0
-		pitLava.Size = Vector3.new(h, PIT_R * 2, PIT_R * 2)
-		pitLava.CFrame = CFrame.new(0, PIT_LAVA_Y + h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
-	end
+	local lavaLevel = floorY - 2
 	local function setLava(level: number)
 		lavaLevel = level
 		local h = math.max(0.2, level - (floorY - 1.1))
@@ -501,122 +651,40 @@ function BurningVillage.Run(ctx: any): { Player }
 		lava.Size = Vector3.new(h, LAVA_R * 2, LAVA_R * 2)
 		lava.CFrame = CFrame.new(0, floorY - 1.1 + h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
 	end
-	local function lavaAt(p: Vector3): number
-		if Vector3.new(p.X, 0, p.Z).Magnitude < PIT_R then
-			return math.max(pitLevel, lavaLevel)
-		end
-		return lavaLevel
-	end
 
-	-- ===== burning =====
-	local function embers(pos: Vector3, stone: boolean)
+	-- ===== fire =====
+	local function embers(pos: Vector3, big: boolean?)
 		local holder = part(fx, "Embers", Vector3.one, CFrame.new(pos), LAVA, Enum.Material.SmoothPlastic)
 		holder.Transparency = 1
 		holder.CanCollide = false
 		holder.CanQuery = false
 		local e = Instance.new("ParticleEmitter")
-		if stone then
-			e.Color = ColorSequence.new(Color3.fromRGB(170, 160, 145))
-			e.Size = NumberSequence.new(2, 4)
-			e.Transparency = NumberSequence.new(0.3, 1)
-			e.Speed = NumberRange.new(3, 8)
-		else
-			e.Color = ColorSequence.new(Color3.fromRGB(255, 160, 40), Color3.fromRGB(120, 30, 10))
-			e.LightEmission = 1
-			e.Size = NumberSequence.new(0.7, 0.1)
-			e.Speed = NumberRange.new(6, 14)
-		end
+		e.Color = ColorSequence.new(Color3.fromRGB(255, 160, 40), Color3.fromRGB(120, 30, 10))
+		e.LightEmission = 1
+		e.Size = NumberSequence.new(if big then 2.2 else 0.7, 0.1)
+		e.Speed = NumberRange.new(if big then 18 else 6, if big then 40 else 14)
 		e.Lifetime = NumberRange.new(0.8, 1.5)
-		e.SpreadAngle = Vector2.new(70, 70)
+		e.SpreadAngle = Vector2.new(if big then 180 else 70, if big then 180 else 70)
 		e.EmissionDirection = Enum.NormalId.Top
 		e.Rate = 0
 		e.Parent = holder
-		e:Emit(if stone then 12 else 18)
+		e:Emit(if big then 45 else 18)
 		Debris:AddItem(holder, 2)
 	end
 
-	local function ignite(s: Structure)
-		s.burning = true
-		local bottom = s.layers[1]
-		if not bottom or #bottom == 0 then
-			return
-		end
-		-- the fire burns at the base of the structure (where each new bottom storey arrives)
-		local floorPiece = bottom[#bottom]
-		local pos = floorPiece.Position
-		local holder = part(fx, "FireAt", Vector3.new(2, 2, 2), CFrame.new(pos.X, floorY + 2, pos.Z), LAVA, Enum.Material.SmoothPlastic)
-		holder.Transparency = 1
-		holder.CanCollide = false
-		holder.CanQuery = false
-		if s.crumble then
-			local dust = Instance.new("Smoke")
-			dust.Color = Color3.fromRGB(150, 140, 125)
-			dust.Opacity = 0.25
-			dust.RiseVelocity = 4
-			dust.Size = 12
-			dust.Parent = holder
-		else
-			local f = Instance.new("Fire")
-			f.Size = 16
-			f.Heat = 22
-			f.Color = Color3.fromRGB(255, 120, 30)
-			f.SecondaryColor = Color3.fromRGB(255, 220, 60)
-			f.Parent = holder
-			local smoke = Instance.new("Smoke")
-			smoke.Color = Color3.fromRGB(55, 50, 46)
-			smoke.Opacity = 0.35
-			smoke.RiseVelocity = 9
-			smoke.Size = 7
-			smoke.Parent = holder
-		end
-		s.fireHolder = holder
-	end
-
-	-- knock one piece off the bottom layer; when the layer is empty, everything above drops a layer
-	local function burnPiece(s: Structure)
-		local bottom = s.layers[1]
-		if not bottom then
-			return
-		end
-		if #bottom > 0 then
-			-- random pieces first, the floor (listed last) at the very end
-			local i = if #bottom > 1 then math.random(1, #bottom - 1) else 1
-			local p = table.remove(bottom, i) :: BasePart
-			if not s.crumble then
-				p.Color = CHARRED
-				p.Material = Enum.Material.Slate
-			end
-			p.Anchored = false
-			p.CanCollide = true
-			local out = Vector3.new(p.Position.X, 0, p.Position.Z)
-			out = if out.Magnitude > 0.1 then out.Unit else Vector3.xAxis
-			p.AssemblyLinearVelocity = out * (4 + math.random() * 6) + Vector3.new(math.random() * 4 - 2, 4, math.random() * 4 - 2)
-			if math.random() < 0.35 then
-				embers(p.Position, s.crumble)
-			end
-			Debris:AddItem(p, 5)
-		end
-		if #bottom == 0 then
-			table.remove(s.layers, 1)
-			local info = TweenInfo.new(SINK_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-			for _, layer in ipairs(s.layers) do
-				for _, p in ipairs(layer) do
-					if p.Parent then
-						TweenService:Create(p, info, { CFrame = p.CFrame - Vector3.new(0, s.layerH, 0) }):Play()
-					end
-				end
-			end
-			if #s.layers == 0 and s.fireHolder then
-				s.fireHolder:Destroy()
-				s.fireHolder = nil
-			end
-		end
-	end
-
-	-- ===== houses: the ground floor burns away, then the house tips over and breaks up =====
 	local function igniteHouse(h: House)
+		if h.state ~= "standing" then
+			return
+		end
 		h.state = "burning"
-		local holder = part(fx, "FireAt", Vector3.new(2, 2, 2), CFrame.new(h.centre + Vector3.new(0, 2, 0)), LAVA, Enum.Material.SmoothPlastic)
+		local holder = part(
+			fx,
+			"FireAt",
+			Vector3.new(2, 2, 2),
+			CFrame.new(h.centre + Vector3.new(0, 2, 0)),
+			LAVA,
+			Enum.Material.SmoothPlastic
+		)
 		holder.Transparency = 1
 		holder.CanCollide = false
 		holder.CanQuery = false
@@ -643,12 +711,24 @@ function BurningVillage.Run(ctx: any): { Player }
 		p.Color = CHARRED
 		local out = Vector3.new(p.Position.X - from.X, 0, p.Position.Z - from.Z)
 		out = if out.Magnitude > 0.1 then out.Unit else Vector3.xAxis
-		p.AssemblyLinearVelocity += out * speed + Vector3.new(math.random() * 4 - 2, math.random() * 3, math.random() * 4 - 2)
+		p.AssemblyLinearVelocity += out * speed + Vector3.new(
+			math.random() * 4 - 2,
+			math.random() * 3,
+			math.random() * 4 - 2
+		)
 		p.AssemblyAngularVelocity += Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 4
 	end
 
+	local roundTime = 0 -- seconds since the eruption began
 	local function collapse(h: House)
 		h.state = "collapsed"
+		-- the fire jumps to the houses next door
+		for _, other in ipairs(houses) do
+			if other.state == "standing" and (other.centre - h.centre).Magnitude <= SPREAD_RANGE then
+				other.fireAt =
+					math.min(other.fireAt, roundTime + SPREAD_MIN + math.random() * (SPREAD_MAX - SPREAD_MIN))
+			end
+		end
 		-- the house above is free: tip it over towards its lean side
 		local base = nil
 		for _, p in ipairs(h.pieces) do
@@ -662,7 +742,7 @@ function BurningVillage.Run(ctx: any): { Player }
 			base.AssemblyAngularVelocity = axis * TOPPLE_SPIN
 			base.AssemblyLinearVelocity = h.lean * 4
 		end
-		embers(h.centre + Vector3.new(0, 4, 0), false)
+		embers(h.centre + Vector3.new(0, 4, 0))
 		-- and it breaks apart as it falls
 		task.spawn(function()
 			local stop = os.clock() + BREAKUP_TIME
@@ -676,7 +756,7 @@ function BurningVillage.Run(ctx: any): { Player }
 					if p.Parent then
 						breakOff(p, h.centre, 3)
 						if math.random() < 0.15 then
-							embers(p.Position, false)
+							embers(p.Position)
 						end
 					end
 				end
@@ -692,17 +772,159 @@ function BurningVillage.Run(ctx: any): { Player }
 		Debris:AddItem(h.model, WRECK_LIFE)
 	end
 
-	-- one ground-floor wall burns away (the lean side first); when they're all gone the house comes down
+	-- one ground-floor wall burns away (the lean side first) while the fire blackens the storeys above;
+	-- when the ground floor is gone the house comes down
 	local function burnWall(h: House)
 		local p = table.remove(h.ground, 1)
 		if p then
 			breakOff(p, h.centre, 6)
-			embers(p.Position, false)
+			embers(p.Position)
+		end
+		for _ = 1, 5 do
+			local piece = h.pieces[math.random(1, #h.pieces)]
+			if piece and piece.Parent then
+				piece.Color = piece.Color:Lerp(CHARRED, 0.55)
+			end
 		end
 		if #h.ground == 0 then
 			collapse(h)
 		end
 	end
+
+	-- ===== lava bombs =====
+	type Bomb = { ball: BasePart, from: Vector3, to: Vector3, t0: number, time: number, arc: number }
+	local bombs: { Bomb } = {}
+	local erupting = false
+	local news, newsUntil = "", 0
+	local craterTop = Vector3.new(0, floorY - 1 + CONE_LAYERS * CONE_LAYER_H + 3, 0)
+
+	local function launchBomb()
+		local target: Vector3? = nil
+		local roll = math.random()
+		if roll < 0.5 then
+			local standing: { House } = {}
+			for _, h in ipairs(houses) do
+				if h.state == "standing" then
+					table.insert(standing, h)
+				end
+			end
+			if #standing > 0 then
+				local h = standing[math.random(1, #standing)]
+				target = h.centre + Vector3.new(math.random(-5, 5), h.height, math.random(-5, 5))
+			end
+		elseif roll < 0.8 then
+			local alive = ctx.GetAlive()
+			if #alive > 0 then
+				local root = ctx.GetRoot(alive[math.random(1, #alive)])
+				if root then
+					target = root.Position + Vector3.new(math.random(-9, 9), -2, math.random(-9, 9))
+				end
+			end
+		end
+		if not target then
+			local a = math.random() * 2 * math.pi
+			local r = 125 + math.random() * 85
+			target = Vector3.new(math.cos(a) * r, math.max(floorY, lavaLevel), math.sin(a) * r)
+		end
+		local ball = part(
+			fx,
+			"LavaBomb",
+			Vector3.one * BOMB_SIZE,
+			CFrame.new(craterTop),
+			LAVA,
+			Enum.Material.Neon,
+			Enum.PartType.Ball
+		)
+		ball.CanCollide = false
+		ball.CanQuery = false
+		ball.CastShadow = false
+		local fire = Instance.new("Fire")
+		fire.Size = 9
+		fire.Heat = 0
+		fire.Color = Color3.fromRGB(255, 120, 30)
+		fire.SecondaryColor = Color3.fromRGB(255, 220, 60)
+		fire.Parent = ball
+		local tail = Instance.new("Smoke")
+		tail.Color = Color3.fromRGB(50, 44, 40)
+		tail.Opacity = 0.35
+		tail.Size = 3
+		tail.RiseVelocity = 2
+		tail.Parent = ball
+		local light = Instance.new("PointLight")
+		light.Color = LAVA
+		light.Range = 24
+		light.Parent = ball
+		local flat = Vector3.new(target.X, 0, target.Z).Magnitude
+		table.insert(bombs, {
+			ball = ball,
+			from = craterTop,
+			to = target :: Vector3,
+			t0 = os.clock(),
+			time = BOMB_TIME_MIN + (BOMB_TIME_MAX - BOMB_TIME_MIN) * math.clamp(flat / 215, 0, 1),
+			arc = BOMB_ARC + math.random() * 25,
+		})
+		-- the crater coughs
+		embers(craterTop + Vector3.new(0, 2, 0), true)
+	end
+
+	local function landBomb(b: Bomb)
+		local at = b.to
+		local e = Instance.new("Explosion")
+		e.Position = at
+		e.BlastRadius = BOMB_FIRE_R
+		e.BlastPressure = 0
+		e.DestroyJointRadiusPercent = 0
+		e.ExplosionType = Enum.ExplosionType.NoCraters
+		e.Parent = fx
+		embers(at, true)
+		local thud = part(fx, "BombSound", Vector3.one, CFrame.new(at), LAVA, Enum.Material.SmoothPlastic)
+		thud.Transparency = 1
+		thud.CanCollide = false
+		thud.CanQuery = false
+		local sound = Instance.new("Sound")
+		sound.SoundId = "rbxassetid://3149249837"
+		sound.Volume = 1.2
+		sound.PlaybackSpeed = 0.8 + math.random() * 0.3
+		sound.RollOffMaxDistance = 400
+		sound.Parent = thud
+		sound:Play()
+		Debris:AddItem(thud, 3)
+		-- it sets fire to any house it lands on or beside
+		for _, h in ipairs(houses) do
+			local d = Vector3.new(h.centre.X - at.X, 0, h.centre.Z - at.Z).Magnitude
+			if h.state == "standing" and d <= HOUSE_W / 2 + BOMB_FIRE_R * 0.5 then
+				igniteHouse(h)
+				h.next = roundTime + SMOULDER
+			end
+		end
+		-- and anyone it lands on is out
+		for _, player in ipairs(ctx.GetAlive()) do
+			local root = ctx.GetRoot(player)
+			if root and (root.Position - at).Magnitude <= BOMB_KILL_R then
+				news = player.Name .. " was hit by a lava bomb!"
+				newsUntil = os.clock() + 2.5
+				ctx.Eliminate(player)
+			end
+		end
+	end
+
+	local bombStep = RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		for i = #bombs, 1, -1 do
+			local b = bombs[i]
+			local k = (now - b.t0) / b.time
+			if k >= 1 then
+				table.remove(bombs, i)
+				b.ball:Destroy()
+				if erupting then
+					landBomb(b)
+				end
+			else
+				local pos = b.from:Lerp(b.to, k) + Vector3.new(0, 4 * b.arc * k * (1 - k), 0)
+				b.ball.CFrame = CFrame.new(pos)
+			end
+		end
+	end)
 
 	-- ===== players: in the streets =====
 	local players = ctx.Players :: { Player }
@@ -714,9 +936,6 @@ function BurningVillage.Run(ctx: any): { Player }
 		local p = spots[(i - 1) % #spots + 1]
 		ctx.Teleport(player, CFrame.lookAt(p, Vector3.new(0, p.Y, 0)))
 	end
-	for _, c in ipairs(clocks) do
-		setClock(c, 0)
-	end
 
 	-- ===== the round =====
 	local doors = doorInfos()
@@ -727,48 +946,45 @@ function BurningVillage.Run(ctx: any): { Player }
 			ctx.SetStatus("The village sleeps... " .. i)
 			task.wait(1)
 		end
-		-- climb while the clock counts down (the minute hand sweeps round to twelve)
-		local c0 = os.clock()
-		while os.clock() - c0 < CLIMB_TIME do
-			local k = (os.clock() - c0) / CLIMB_TIME
-			for _, c in ipairs(clocks) do
-				setClock(c, 360 * k)
-			end
-			ctx.SetStatus(string.format("CLIMB! When the clock strikes, the pit opens... %d", math.ceil(CLIMB_TIME - (os.clock() - c0))))
-			task.wait(0.1)
-		end
-		for _, c in ipairs(clocks) do
-			setClock(c, 0)
-		end
-		-- the clock strikes: gates up, pit open, lava wells up
-		ctx.SetStatus("The clock strikes! The pit is open and the lava is coming!")
-		for _, g in ipairs(gates) do
-			TweenService:Create(g, TweenInfo.new(DOOR_TIME, Enum.EasingStyle.Quad), { CFrame = g.CFrame + Vector3.new(0, LAYER_H * 2 - 0.5, 0) }):Play()
-		end
+		-- the ground splits and the mountain comes up out of the pit: time to start climbing
+		ctx.SetStatus("The ground is splitting open!")
 		pitOpened = true
 		setPitOpen(true)
-		task.spawn(moveTrapDoors, doors, true, DOOR_TIME)
-		setPitLava(PIT_LAVA_Y)
+		moveTrapDoors(doors, true, DOOR_TIME)
+		ctx.SetStatus("A volcano is rising! Climb the houses!")
+		moveVolcano(volcano, true, RISE_TIME)
+		-- the eruption
+		erupting = true
+		volcano.smoke.Opacity = 0.5
+		volcano.smoke.Size = 45
+		volcano.smoke.RiseVelocity = 30
+		volcano.fire.Size = 30
+		volcano.light.Brightness = 4
+		embers(craterTop, true)
 		local t0 = os.clock()
-		local news, newsUntil = "", 0
+		local nextBomb = 1.5
+		local streaksShown = 0
 		while true do
 			local t = os.clock() - t0
-			if t > ROUND_LIMIT then
-				break
+			roundTime = t
+			-- the lava floods the arena and never stops rising: the last one alive wins
+			if t >= FLOOD_START then
+				setLava(floorY - 1 + (LAVA_TOP + 1) * (t - FLOOD_START) / (ROUND_LIMIT - FLOOD_START))
 			end
-			-- lava: up out of the pit to the floor, then over the whole arena
-			if t < PIT_FILL_TIME then
-				setPitLava(PIT_LAVA_Y + (floorY + 0.5 - PIT_LAVA_Y) * (t / PIT_FILL_TIME))
-			else
-				setPitLava(floorY + 0.5)
-				local k = math.clamp((t - PIT_FILL_TIME) / (ROUND_LIMIT - PIT_FILL_TIME), 0, 1)
-				setLava(floorY - 1 + (LAVA_TOP + 1) * k)
-			end
-			-- the clock keeps ticking (one turn of the minute hand per minute)
-			for _, c in ipairs(clocks) do
-				if c.face.Parent and c.face.Anchored then
-					setClock(c, (math.floor(t) * 6) % 360)
+			-- lava runs down the mountain, a step at a time
+			local want = math.min(CONE_LAYERS, math.floor(t / STREAK_STEP))
+			while streaksShown < want do
+				streaksShown += 1
+				for _, streak in ipairs(volcano.streaks[streaksShown]) do
+					streak.Transparency = 0
 				end
+			end
+			-- lava bombs: more and more of them
+			if t >= nextBomb then
+				local k = math.clamp(t / ROUND_LIMIT, 0, 1)
+				nextBomb = t
+					+ (BOMB_EVERY_START + (BOMB_EVERY_END - BOMB_EVERY_START) * k) * (0.7 + math.random() * 0.6)
+				launchBomb()
 			end
 			-- burning houses
 			for _, h in ipairs(houses) do
@@ -780,43 +996,41 @@ function BurningVillage.Run(ctx: any): { Player }
 					h.next = t + h.step
 				end
 			end
-			-- the crumbling tower
-			for _, s in ipairs(structures) do
-				if #s.layers > 0 then
-					if not s.burning and t >= s.fireAt then
-						ignite(s)
-						s.next = t + 1
-					elseif s.burning and t >= s.next then
-						for _ = 1, s.perStep do
-							burnPiece(s)
-						end
-						s.next = t + s.step
-					end
-				end
-			end
-			-- the lava
+			-- the lava, and the mountain itself: its rock is burning hot once it erupts
 			local left = 0
 			for _, player in ipairs(ctx.GetAlive()) do
 				local root = ctx.GetRoot(player)
-				if root and root.Position.Y < lavaAt(root.Position) + LAVA_KILL then
-					embers(root.Position, false)
-					news = player.Name .. " fell into the lava!"
-					newsUntil = os.clock() + 2
-					ctx.Eliminate(player)
-				else
+				local out = false
+				if root then
+					local p = root.Position
+					local r = Vector3.new(p.X, 0, p.Z).Magnitude
+					if p.Y < lavaLevel + LAVA_KILL then
+						news = player.Name .. " fell into the lava!"
+						out = true
+					elseif r < coneRadius(p.Y - 4, floorY) + 2 and p.Y < floorY + CONE_LAYERS * CONE_LAYER_H + 8 then
+						news = player.Name .. " touched the volcano!"
+						out = true
+					end
+					if out then
+						embers(p)
+						newsUntil = os.clock() + 2
+						ctx.Eliminate(player)
+					end
+				end
+				if not out then
 					left += 1
 				end
 			end
 			local need = if (ctx.StartCount or #players) >= 2 then 2 else 1
-			if left < need then
+			if left < need or t > ROUND_LIMIT + 10 then
 				break
 			end
 			if os.clock() < newsUntil then
 				ctx.SetStatus(news)
-			elseif t < PIT_FILL_TIME then
-				ctx.SetStatus("The lava is welling up out of the pit! Get high!")
+			elseif t < FLOOD_START then
+				ctx.SetStatus("The volcano erupts! Get off the ground!")
 			else
-				ctx.SetStatus(string.format("The village burns! Climb high! | %d left | %ds", left, math.max(0, math.ceil(ROUND_LIMIT - t))))
+				ctx.SetStatus(string.format("The village burns! Climb high! | %d left", left))
 			end
 			task.wait(CHECK)
 		end
@@ -824,28 +1038,33 @@ function BurningVillage.Run(ctx: any): { Player }
 			table.insert(winners, p)
 		end
 		if #winners == 1 then
-			ctx.SetStatus(winners[1].Name .. " survived the burning village and wins!")
+			ctx.SetStatus(winners[1].Name .. " outlived the volcano and wins!")
 		elseif #winners > 1 then
-			ctx.SetStatus(#winners .. " survivors escaped the flames!")
+			ctx.SetStatus(#winners .. " survivors outlived the volcano!")
 		end
 	end)
+	erupting = false
 	if not ok then
 		warn("Burning Village error: " .. tostring(err))
 	end
 
-	-- after everyone has been moved out: lower the lava, close the pit, clear the village
+	-- after everyone has been moved out: the lava drains, the mountain sinks back, the pit closes
 	task.delay(0.5, function()
-		local from, fromPit = lavaLevel, pitLevel
+		volcano.smoke.Enabled = false
+		volcano.fire.Enabled = false
+		local from = lavaLevel
 		local d0 = os.clock()
 		while os.clock() - d0 < 3 do
 			local k = (os.clock() - d0) / 3
 			setLava(from + (floorY - 2 - from) * k)
-			setPitLava(fromPit + (PIT_LAVA_Y - fromPit) * k)
 			task.wait()
 		end
+		lava.Transparency = 1
+		moveVolcano(volcano, false, 3.5)
+		bombStep:Disconnect()
 		folder:Destroy()
 		if pitOpened then
-			moveTrapDoors(doors, false, 3)
+			moveTrapDoors(doors, false, 3.5)
 			setPitOpen(false)
 		end
 	end)
