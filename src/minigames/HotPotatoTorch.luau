@@ -20,6 +20,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local RunService = game:GetService("RunService")
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
 
 local HotPotatoTorch = {}
 HotPotatoTorch.Name = "Hot Potato Torch"
@@ -1275,6 +1276,20 @@ function HotPotatoTorch.Run(ctx: any): { Player }
 			local col = table.remove(free, math.random(1, #free)) :: Column
 			ctx.Teleport(player, CFrame.new(col.x, col.top + 3.5, col.z))
 		end
+		-- Studio test players stay on the nearest column that still stands (they would wander off the edge)
+		TestBots.setGoal(function(_bot: any, pos: Vector3): Vector3?
+			local best: Column? = nil
+			local bestD = math.huge
+			for _, col in ipairs(columns) do
+				if col.state == "up" then
+					local d = (col.x - pos.X) ^ 2 + (col.z - pos.Z) ^ 2
+					if d < bestD then
+						best, bestD = col, d
+					end
+				end
+			end
+			return if best then Vector3.new(best.x, best.y, best.z) else nil
+		end)
 		for i = 3, 1, -1 do
 			ctx.SetStatus("Pass the torch! Don't fall in the lava!  " .. i)
 			task.wait(1)
