@@ -45,7 +45,7 @@ Remotes.list = {
 	TorchThrow = {
 		owner = "src/minigames/HotPotatoTorch.luau",
 		madeIn = "code",
-		plain = { args = { Guard.direction(0.01, 10) }, gap = 0.25 },
+		plain = { args = { Guard.direction(0.01, 10), Guard.number(0, 1) }, gap = 0.25 },
 	},
 	ChariotDodge = {
 		owner = "src/minigames/ChariotDodge.luau",
