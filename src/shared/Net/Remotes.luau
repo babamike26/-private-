@@ -85,6 +85,14 @@ Remotes.list = {
 		madeIn = "code",
 		toClient = { "Shove", "Injury", "Hit", "Parry" },
 	},
+	SpinningCube = {
+		owner = "src/minigames/SpinningCube.luau",
+		madeIn = "code",
+		toServer = {
+			Shove = { args = {}, gap = 0.1 },
+		},
+		toClient = { "Push" },
+	},
 	LionPit = {
 		owner = "src/minigames/LionPit.luau",
 		madeIn = "code",
