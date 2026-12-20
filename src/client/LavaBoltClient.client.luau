@@ -62,10 +62,10 @@ local function refreshButton()
 	local readyAt = player:GetAttribute("LavaBoltReadyAt")
 	local left = if typeof(readyAt) == "number" then readyAt - Workspace:GetServerTimeNow() else 0
 	if left > 0 then
-		button.Text = string.format("Lightning (E)  %.0f", math.ceil(left))
+		button.Text = string.format("Lightning  %.0f", math.ceil(left))
 		button.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
 	else
-		button.Text = "Lightning (E) - hold to charge"
+		button.Text = "Lightning: Left Click (hold to charge)"
 		button.BackgroundColor3 = Color3.fromRGB(70, 90, 200)
 	end
 end
@@ -142,10 +142,10 @@ local function start(r: RemoteEvent)
 	local b = Instance.new("TextButton")
 	b.AnchorPoint = Vector2.new(1, 1)
 	b.Position = UDim2.new(1, -20, 1, -110)
-	b.Size = UDim2.fromOffset(190, 50)
+	b.Size = UDim2.fromOffset(330, 50)
 	b.TextColor3 = Color3.new(1, 1, 1)
 	b.Font = Enum.Font.GothamBold
-	b.TextSize = 20
+	b.TextSize = 17
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 10)
 	corner.Parent = b
