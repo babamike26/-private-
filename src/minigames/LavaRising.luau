@@ -32,8 +32,8 @@ local LAVA_FLOOR = -1 -- lava reaches the arena floor at the end of phase 1
 local LAVA_SLOW_AT = 56 -- just under the 3rd floor (deck at 58.2): from here the lava slows down
 local LAVA_MAX = 110 -- tower top deck is at about 118
 local PHASE1 = 6 -- seconds for the lava to fill the pit (the bottom deck goes under at the end)
-local PHASE_FAST = 11 -- seconds for the lava to rise from the arena floor to LAVA_SLOW_AT
-local PHASE_SLOW = 27 -- seconds for the last climb from LAVA_SLOW_AT to LAVA_MAX
+local PHASE_FAST = 13 -- seconds for the lava to rise from the arena floor to LAVA_SLOW_AT
+local PHASE_SLOW = 31 -- seconds for the last climb from LAVA_SLOW_AT to LAVA_MAX
 local HOLD = 8 -- seconds at the top before the round ends
 local FIRE_MIN_Y = 77 -- parts at or above this height (4th floor deck at 78.2 and up) can burn
 local COLLAPSE_AFTER = 18 -- seconds after the fire starts before the burnt top of the tower collapses
@@ -59,7 +59,8 @@ local BURN_TICKS = 4 -- the burn damage comes in this many hits (each one flashe
 local BURN_SOUND = "rbxassetid://135070355372217" -- "Sizzling" (Creator Store)
 local UP = CFrame.Angles(0, 0, math.rad(90))
 local FLOOR3_Y, FLOOR4_Y, FLOOR5_Y, TOP_Y = 58.2, 78.2, 98.2, 118.2 -- deck tops of the main tower
-local MAIN_HALF3, MAIN_HALF5 = 27, 20 -- half-widths of floors 3 and 5 (where the bridges leave)
+local GROUND_Y = -1.8 -- top of the main tower's bottom deck
+local MAIN_HALF0, MAIN_HALF3, MAIN_HALF5 = 38, 27, 20 -- half-widths of the ground deck and floors 3 and 5 (where the bridges leave)
 local MAIN_FLOORS = {
 	{ y = 18.2, half = 30 },
 	{ y = 38.2, half = 30 },
@@ -761,82 +762,114 @@ local function buildBridge(parent, name, x0, x1, top)
 	return planks
 end
 
--- a small open timber tower at x = side * SIDE_X with decks at floors 3, 4 and 5 and ladders between them,
--- plus the two bridges to the main tower. Built at its raised position.
+-- a small open timber tower at x = side * SIDE_X with a deck at every floor of the main tower (ground to
+-- floor 5), switchback stairs all the way up, and bridges to the main tower at the ground, floor 3 and floor 5.
+-- Built at its raised position.
 local function buildSideTower(parent, side)
 	local model = Instance.new("Model")
 	model.Name = if side > 0 then "SideTowerEast" else "SideTowerWest"
 	local cx = side * SIDE_X
+	local half = SIDE_HALF
 	local stone = Color3.fromRGB(92, 84, 76)
 	local dark = Color3.fromRGB(64, 58, 52)
 	local base = LAVA_START - 14
-	local footTop = -2
-	local column = Vector3.new(SIDE_HALF * 2 - 2, footTop - base, SIDE_HALF * 2 - 2)
+	local footTop = GROUND_Y - 1
+	local column = Vector3.new(half * 2 - 2, footTop - base, half * 2 - 2)
 	local root = woodPart(model, "Column", column, CFrame.new(cx, (base + footTop) / 2, 0), stone, Enum.Material.Slate)
 	model.PrimaryPart = root
-	local cap = Vector3.new(SIDE_HALF * 2 + 2, 2, SIDE_HALF * 2 + 2)
+	local cap = Vector3.new(half * 2 + 2, 2, half * 2 + 2)
 	woodPart(model, "Cap", cap, CFrame.new(cx, footTop - 1, 0), dark, Enum.Material.Slate)
 	local postTop = FLOOR5_Y + 5
 	for _, sx in ipairs({ -1, 1 }) do
 		for _, sz in ipairs({ -1, 1 }) do
-			local x, z = cx + sx * (SIDE_HALF - 1), sz * (SIDE_HALF - 1)
+			local x, z = cx + sx * (half - 1), sz * (half - 1)
 			local post = Vector3.new(2, postTop - footTop, 2)
 			woodPart(model, "Post", post, CFrame.new(x, (postTop + footTop) / 2, z), WOOD_DARK, Enum.Material.Wood)
 			local tip = Vector3.new(2.6, 1, 2.6)
 			woodPart(model, "PostCap", tip, CFrame.new(x, postTop + 0.5, z), BRONZE_TRIM, Enum.Material.Metal)
 		end
 	end
-	-- cross braces on the four faces, one diagonal per 20-stud bay
-	local bay = 0
-	for y0 = -2, 78, 20 do
-		bay += 1
+	local floors = { GROUND_Y, 18.2, 38.2, FLOOR3_Y, FLOOR4_Y, FLOOR5_Y }
+	local plank = Enum.Material.WoodPlanks
+	for level, y in ipairs(floors) do
+		local top = level == #floors
+		-- the deck: everything but the stairwell strip (z 5..11) that the flight from below comes up through
+		local main = if level == 1 then half * 2 else half + 5
+		local mainZ = if level == 1 then 0 else (-half + 5) / 2
+		woodPart(model, "SideDeck", Vector3.new(half * 2, 1, main), CFrame.new(cx, y - 0.5, mainZ), WOOD_DECK, plank)
+		if level > 1 then
+			woodPart(
+				model,
+				"SideDeck",
+				Vector3.new(2, 1, half - 5),
+				CFrame.new(cx - half + 1, y - 0.5, (half + 5) / 2),
+				WOOD_DECK,
+				plank
+			)
+		end
 		for face = 0, 3 do
 			local a = face * math.pi / 2
 			local out = Vector3.new(math.cos(a), 0, math.sin(a))
-			local along = Vector3.new(-out.Z, 0, out.X)
-			local flip = if (bay + face) % 2 == 0 then 1 else -1
-			local from = Vector3.new(cx, y0 + 1, 0) + out * (SIDE_HALF - 1) - along * (SIDE_HALF - 2) * flip
-			local to = Vector3.new(cx, y0 + 19, 0) + out * (SIDE_HALF - 1) + along * (SIDE_HALF - 2) * flip
-			local size = Vector3.new(0.8, 0.8, (to - from).Magnitude)
-			woodPart(model, "Brace", size, CFrame.lookAt((from + to) / 2, to), WOOD_DARK, Enum.Material.Wood, false)
+			local at = Vector3.new(cx, y - 1.4, 0) + out * (half - 0.5)
+			woodPart(
+				model,
+				"SideRim",
+				Vector3.new(half * 2, 1.2, 1),
+				CFrame.lookAt(at, at + out),
+				WOOD_DARK,
+				Enum.Material.Wood,
+				false
+			)
 		end
-	end
-	local tile = SIDE_HALF * 2 / 4
-	for level, y in ipairs({ FLOOR3_Y, FLOOR4_Y, FLOOR5_Y }) do
-		-- the ladder up from this deck stands in one corner, the hole for the ladder from below in the other
-		local up = if level % 2 == 1 then 1 else -1
-		for i = 0, 3 do
-			for j = 0, 3 do
-				local x = cx - SIDE_HALF + (i + 0.5) * tile
-				local z = -SIDE_HALF + (j + 0.5) * tile
-				local hole = level > 1 and i == (if up > 0 then 0 else 3) and j == (if up > 0 then 0 else 3)
-				if not hole then
-					local color = if (i + j) % 2 == 0 then WOOD_DECK else WOOD_DARK
-					local size = Vector3.new(tile, 1, tile)
-					woodPart(model, "SideDeck", size, CFrame.new(x, y - 0.5, z), color, Enum.Material.WoodPlanks)
+		if not top then
+			-- flight 1 along z = -8 (rising towards +x), a landing across the +x end, flight 2 back along z = +8
+			for i = 1, 10 do
+				local x1 = cx - 8 + (i - 0.5) * 1.4
+				woodPart(model, "Step", Vector3.new(1.4, 1, 5), CFrame.new(x1, y + i - 0.5, -8), WOOD_DARK, plank)
+				local x2 = cx + 5 - (i - 0.5) * 1.4
+				woodPart(model, "Step", Vector3.new(1.4, 1, 5), CFrame.new(x2, y + 10 + i - 0.5, 8), WOOD_DARK, plank)
+			end
+			woodPart(
+				model,
+				"Landing",
+				Vector3.new(6, 1, half * 2),
+				CFrame.new(cx + half - 3, y + 9.5, 0),
+				WOOD_DECK,
+				plank
+			)
+			for _, f in ipairs({
+				{ z = -8, x0 = cx - 8, x1 = cx + 6, y0 = y, y1 = y + 10 },
+				{ z = 8, x0 = cx + 5, x1 = cx - 9, y0 = y + 10, y1 = y + 20 },
+			}) do
+				for _, dz in ipairs({ -2.7, 2.7 }) do
+					local from = Vector3.new(f.x0, f.y0 - 0.6, f.z + dz)
+					local to = Vector3.new(f.x1, f.y1 - 0.6, f.z + dz)
+					local size = Vector3.new(0.5, 1, (to - from).Magnitude)
+					woodPart(
+						model,
+						"Stringer",
+						size,
+						CFrame.lookAt((from + to) / 2, to),
+						WOOD_DARK,
+						Enum.Material.Wood,
+						false
+					)
 				end
 			end
-		end
-		for face = 0, 3 do
-			local a = face * math.pi / 2
-			local out = Vector3.new(math.cos(a), 0, math.sin(a))
-			local size = Vector3.new(SIDE_HALF * 2, 1.2, 1)
-			local at = Vector3.new(cx, y - 1.4, 0) + out * (SIDE_HALF - 0.5)
-			woodPart(model, "SideRim", size, CFrame.lookAt(at, at + out), WOOD_DARK, Enum.Material.Wood, false)
-		end
-		if level < 3 then
-			local ladder = Instance.new("TrussPart")
-			ladder.Name = "SideLadder"
-			ladder.Anchored = true
-			ladder.Size = Vector3.new(2, 24, 2)
-			ladder.CFrame = CFrame.new(cx + up * (SIDE_HALF - tile / 2), y + 12, up * (SIDE_HALF - tile / 2))
-			ladder.Color = WOOD_DARK
-			ladder.Material = Enum.Material.Wood
-			ladder.Parent = model
+		else
+			for k = 0, 7 do
+				local a = k * math.pi / 4
+				local sq = math.max(math.abs(math.cos(a)), math.abs(math.sin(a)))
+				local at = Vector3.new(cx + math.cos(a) / sq * (half - 0.6), y + 1.5, math.sin(a) / sq * (half - 0.6))
+				if k % 2 == 0 and math.abs(at.Z) < 1 then
+					continue
+				end
+				woodPart(model, "Merlon", Vector3.new(2.4, 3, 2.4), CFrame.new(at), WOOD_DARK, Enum.Material.Wood)
+			end
 		end
 	end
 	-- a banner on the outer face
-	local flagX = cx + side * (SIDE_HALF + 0.2)
+	local flagX = cx + side * (half + 0.2)
 	local banner = Vector3.new(0.2, 12, 7)
 	woodPart(
 		model,
@@ -856,7 +889,8 @@ local function buildSideTower(parent, side)
 		Enum.Material.Metal,
 		false
 	)
-	local inner = cx - side * SIDE_HALF
+	local inner = cx - side * half
+	buildBridge(model, "Bridge0", side * MAIN_HALF0, inner, GROUND_Y + BRIDGE_LIFT)
 	buildBridge(model, "Bridge3", side * MAIN_HALF3, inner, FLOOR3_Y + BRIDGE_LIFT)
 	local burnPlanks = buildBridge(model, "Bridge5", side * MAIN_HALF5, inner, FLOOR5_Y + BRIDGE_LIFT)
 	model.Parent = parent
