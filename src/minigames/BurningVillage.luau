@@ -667,6 +667,14 @@ function BurningVillage.Run(ctx: any): { Player }
 		pitLava.CFrame = CFrame.new(0, PIT_LAVA_Y + h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
 	end
 
+	local function setLava(level: number)
+		lavaLevel = level
+		local h = math.max(0.2, level - (floorY - 1.1))
+		lava.Transparency = if level > floorY - 1 then 0 else 1
+		lava.Size = Vector3.new(h, LAVA_R * 2, LAVA_R * 2)
+		lava.CFrame = CFrame.new(0, floorY - 1.1 + h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
+	end
+
 	-- ===== fire =====
 	local function embers(pos: Vector3, big: boolean?)
 		local holder = part(fx, "Embers", Vector3.one, CFrame.new(pos), LAVA, Enum.Material.SmoothPlastic)
