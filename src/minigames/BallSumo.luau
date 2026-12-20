@@ -611,7 +611,7 @@ local function dropRing(ring: { BasePart })
 			t0 = os.clock()
 			while os.clock() - t0 < 1.3 and stone.Parent do
 				local k = (os.clock() - t0) / 1.3
-				stone.CFrame = (from - Vector3.new(0, 0.5 + 60 * k * k, 0)) * CFrame.identity:Lerp(tilt, k)
+				stone.CFrame = (from - Vector3.new(0, 0.5 + 60 * k * k, 0)) * CFrame.new():Lerp(tilt, k)
 				RunService.Heartbeat:Wait()
 			end
 			stone:Destroy()
