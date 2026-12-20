@@ -91,9 +91,9 @@ local knockConnection: RBXScriptConnection? = nil
 local SUMO_RANGE = 0.9
 local SUMO_MIN_SPEED = 7
 local SUMO_COOLDOWN = 0.35
-local SUMO_BASE = 13
-local SUMO_GAIN = 0.95
-local SUMO_MAX = 70
+local SUMO_BASE = 8
+local SUMO_GAIN = 0.6
+local SUMO_MAX = 42
 local SUMO_KEEP = 0.18
 local SUMO_LIFT = 0.2
 local SUMO_EVEN = 1.3
@@ -203,7 +203,7 @@ end
 
 -- Ball Sumo: a dash. Left click (or X on a controller) throws the ball forward the way the move controls
 -- point (or the way the camera looks), then it has to recharge.
-local DASH_SPEED = 44
+local DASH_SPEED = 34
 local DASH_COOLDOWN = 3
 local lastDash = 0
 
