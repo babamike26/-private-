@@ -14,6 +14,23 @@ Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games -
 
 ## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
 
+### Spinning Cube overhaul: a die held by lightning in a ring on the scoreboard chains (repo change)
+
+Files: `src/minigames/SpinningCube.luau` (rewritten), `src/client/SpinningCubeClient.client.luau` (new), `src/shared/Net/Remotes.luau` (new `SpinningCube` entry: `Shove`, no arguments, gap 0.1; to client `Push`).
+
+- Opening: pit doors slide open, lava to the brim. A copy of the hanging scoreboard rides its chains down into the lava (the real rig in `workspace.GrandPillars` and `Colosseum.TopBoards` is only hidden and is restored after the round); the chains drift apart on the way and take hold of a ring, then haul it up in 8 s. The ring and die wait 106 studs down, under the pit floor.
+- Ring: bronze outer ring (radius 54) with gold housings and crystals where the four chains hold it, a gold inner ring (radius 43) turning slowly, ten orbs of light running round between them. Non-colliding.
+- Die: 30 studs, marble stones with gold pips, bronze edges, 4 posts on each face. Lightning from the ring holds it (code-drawn; model request M-012 for better effects). Spin starts at 0.38 rad/s (was 0.15) and reaches 1.6.
+- Reversals from 16 s, every 12 to 22 s (1.8 s each). The die shrinks 3.5% per full turn down to 70%. Posts snap off from 35 s, face stones drop out from 45 s (up to 26).
+- Shove: left click, range 7.5, cooldown 1 s, checked on the server.
+- A fall: ragdoll and first-person camera for up to 6 s; out at the lava.
+- Ending: the ring sinks (4 s), the scoreboard rides back up (3.5 s), the doors close (3.5 s).
+- Studio test players keep heading for the middle of the top face.
+
+Tested in Studio: full rounds from the Emperor's Box, opening to doors closed, reversals, 15 down to 2 players in about 50 s. Not seen: a real player's fall camera, the shove, the die after much shrinking.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
 ### Ball Sumo rework: shield balls, rising platform, dash, tilt, geysers (repo change)
 
 Files: `src/minigames/BallSumo.luau` (rewritten), `src/client/OlympusBallClient.client.luau` (Mount Olympus behaviour unchanged).
