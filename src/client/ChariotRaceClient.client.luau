@@ -62,7 +62,7 @@ local function buildHud()
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(0, 1)
 	panel.Position = UDim2.new(0, 16, 1, -16)
-	panel.Size = UDim2.fromOffset(220, 132)
+	panel.Size = UDim2.fromOffset(220, 110)
 	panel.BackgroundColor3 = Color3.fromRGB(40, 25, 20)
 	panel.BackgroundTransparency = 0.35
 	panel.Parent = g
@@ -85,7 +85,6 @@ local function buildHud()
 	fill.Parent = bar
 	whipFill = fill
 	whipLabel = label(bar, "Text", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 14)
-	label(panel, "View", UDim2.fromOffset(12, 102), UDim2.new(1, -24, 0, 22), 14).Text = "V: first person / behind"
 	g.Parent = player:WaitForChild("PlayerGui")
 	gui = g
 end
@@ -257,10 +256,9 @@ end)
 -- ===== camera =====
 -- The driver stands welded to the chariot, so the default camera would keep facing one way while the chariot
 -- goes round the ring. After the camera scripts have run, the camera is turned by however much the chariot
--- turned this frame, about the point it looks at: third person and first person both swing with the chariot.
--- V (or ButtonY) switches between the two; the mouse wheel still zooms.
+-- turned this frame, about the point it looks at. Drivers are held in first person (LockFirstPerson) from the
+-- moment they are in the chariot until the race ends.
 local CAMERA_STEP = "ChariotRaceCamera"
-local VIEW_ACTION = "ChariotRaceView"
 local lastYaw: number? = nil
 local firstPerson = false
 local cameraBound = false
@@ -287,13 +285,11 @@ local function cameraStep()
 	local last = lastYaw
 	lastYaw = yaw
 	if not last then
-		-- first frame in the chariot: start looking over the driver's shoulder, down the track
-		local focus = camera.Focus.Position
-		local distance = math.max((camera.CFrame.Position - focus).Magnitude, 0.5)
+		-- first frame in the chariot: start looking straight down the track
 		local flat = Vector3.new(look.X, 0, look.Z)
 		if flat.Magnitude > 0.1 then
-			camera.CFrame =
-				CFrame.lookAt(focus - flat.Unit * distance * 0.94 + Vector3.new(0, distance * 0.34, 0), focus)
+			local eye = camera.CFrame.Position
+			camera.CFrame = CFrame.lookAt(eye, eye + flat.Unit)
 		end
 	else
 		local delta = (yaw - last + math.pi) % (2 * math.pi) - math.pi
@@ -317,13 +313,6 @@ local function setFirstPerson(on: boolean)
 	end
 end
 
-local function onView(_name: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
-	if state == Enum.UserInputState.Begin then
-		setFirstPerson(not firstPerson)
-	end
-	return Enum.ContextActionResult.Sink
-end
-
 local function setCamera(on: boolean)
 	if on == cameraBound then
 		return
@@ -332,10 +321,9 @@ local function setCamera(on: boolean)
 	if on then
 		lastYaw = nil
 		RunService:BindToRenderStep(CAMERA_STEP, Enum.RenderPriority.Camera.Value + 1, cameraStep)
-		ContextActionService:BindAction(VIEW_ACTION, onView, false, Enum.KeyCode.V, Enum.KeyCode.ButtonY)
+		setFirstPerson(true) -- drivers are held in first person for the whole race
 	else
 		RunService:UnbindFromRenderStep(CAMERA_STEP)
-		ContextActionService:UnbindAction(VIEW_ACTION)
 		if firstPerson then
 			setFirstPerson(false)
 		end
