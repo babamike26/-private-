@@ -71,7 +71,7 @@ string goes back to random. Setting it during Play does not work. In the live pl
 | AdminRemote | RemoteEvent | SetAdminMode from the admin panel |
 | CameraFocus | RemoteEvent | Server -> client: look at a Vector3 |
 
-Modes create their own RemoteEvents at runtime (TorchThrow, NavalCombat, ChariotRaceWhip, BuildBattle and others).
+Modes create their own RemoteEvents at runtime (TorchThrow, NavalCombat, ChariotRaceWhip, ChariotRaceDrive, BuildBattle and others).
 Validate every value that comes from a client.
 
 Admin mode: the bottom-left toggle takes an admin out of the rounds. Teleports include the box, arena centre,

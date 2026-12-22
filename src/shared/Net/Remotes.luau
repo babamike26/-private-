@@ -42,6 +42,11 @@ Remotes.list = {
 		madeIn = "code",
 		plain = { args = {}, gap = 0.2 },
 	},
+	ChariotRaceDrive = {
+		owner = "src/minigames/ChariotRace/init.luau",
+		madeIn = "code",
+		plain = { args = { Guard.number(-1, 1), Guard.number(-1, 1) }, gap = 0.03 },
+	},
 	TorchThrow = {
 		owner = "src/minigames/HotPotatoTorch.luau",
 		madeIn = "code",

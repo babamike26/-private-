@@ -5,17 +5,18 @@
 --   2. Whip: Space / ButtonX / an on-screen button fires ReplicatedStorage.ChariotRaceWhip. Space is taken
 --      from jumping while racing, and the Jumping state is off, so the driver can't hop out of the chariot.
 --   3. Animation: horse legs, horse bodies and wheels of every chariot in workspace.Arenas.ChariotRaceArena
---      hang on Motor6Ds named "Anim" (attributes Kind = leg / body / wheel, Phase). They are animated here
+--      hang on Motor6Ds named "Anim" (attributes Kind = leg / body / neck / tail / wheel, Phase). They are animated here
 --      from each chariot's speed, so the server only moves one Root part per chariot.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local STRIDE = 13 -- studs per gallop stride
-local WHEEL_RADIUS = 2.2
+local WHEEL_RADIUS = 2.6
 local WHIP_ACTION = "ChariotRaceWhip"
 
 local function ordinal(n: number): string
@@ -185,6 +186,154 @@ if player:GetAttribute("ChariotRacing") == true then
 	setRacing(true)
 end
 
+-- ===== driving =====
+-- Throttle and steer (-1 .. 1) go to the server on ChariotRaceDrive: keyboard and gamepad are read here,
+-- anything else (the touch thumbstick) comes from the default controls' move vector.
+local lastThrottle, lastSteer, lastSent = 0, 0, 0
+local controlsCache: any = nil
+local function getControls(): any
+	if controlsCache == nil then
+		controlsCache = false
+		local scripts = player:FindFirstChild("PlayerScripts")
+		local module = scripts and scripts:FindFirstChild("PlayerModule")
+		if module and module:IsA("ModuleScript") then
+			local ok, playerModule = pcall(require, module)
+			if ok and type(playerModule) == "table" then
+				local ok2, controls = pcall(playerModule.GetControls, playerModule)
+				controlsCache = if ok2 and controls then controls else false
+			end
+		end
+	end
+	return if controlsCache then controlsCache else nil
+end
+local function driveInput(): (number, number)
+	if UserInputService:GetFocusedTextBox() then
+		return 0, 0
+	end
+	local function down(a: Enum.KeyCode, b: Enum.KeyCode): boolean
+		return UserInputService:IsKeyDown(a) or UserInputService:IsKeyDown(b)
+	end
+	local throttle = (if down(Enum.KeyCode.W, Enum.KeyCode.Up) then 1 else 0)
+		- (if down(Enum.KeyCode.S, Enum.KeyCode.Down) then 1 else 0)
+	local steer = (if down(Enum.KeyCode.D, Enum.KeyCode.Right) then 1 else 0)
+		- (if down(Enum.KeyCode.A, Enum.KeyCode.Left) then 1 else 0)
+	if throttle == 0 and steer == 0 then
+		for _, input in ipairs(UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1)) do
+			if input.KeyCode == Enum.KeyCode.Thumbstick1 and input.Position.Magnitude > 0.2 then
+				throttle, steer = input.Position.Y, input.Position.X
+			end
+		end
+	end
+	if throttle == 0 and steer == 0 then
+		-- touch thumbstick and anything else the default controls understand
+		local controls = getControls()
+		if controls then
+			local ok, move = pcall(controls.GetMoveVector, controls)
+			if ok and typeof(move) == "Vector3" then
+				throttle, steer = -move.Z, move.X
+			end
+		end
+	end
+	return math.clamp(throttle, -1, 1), math.clamp(steer, -1, 1)
+end
+RunService.Heartbeat:Connect(function()
+	if player:GetAttribute("ChariotRacing") ~= true then
+		return
+	end
+	local throttle, steer = driveInput()
+	local now = os.clock()
+	local changed = throttle ~= lastThrottle or steer ~= lastSteer
+	if now - lastSent < (if changed then 0.05 else 0.25) then
+		return
+	end
+	local remote = ReplicatedStorage:FindFirstChild("ChariotRaceDrive")
+	if remote and remote:IsA("RemoteEvent") then
+		lastThrottle, lastSteer, lastSent = throttle, steer, now
+		remote:FireServer(throttle, steer)
+	end
+end)
+
+-- ===== camera =====
+-- The driver stands welded to the chariot, so the default camera would keep facing one way while the chariot
+-- goes round the ring. After the camera scripts have run, the camera is turned by however much the chariot
+-- turned this frame, about the point it looks at. Drivers are held in first person (LockFirstPerson) from the
+-- moment they are in the chariot until the race ends.
+local CAMERA_STEP = "ChariotRaceCamera"
+local lastYaw: number? = nil
+local firstPerson = false
+local cameraBound = false
+
+local function chariotRoot(): BasePart?
+	local character = player.Character
+	local hrp = character and character:FindFirstChild("HumanoidRootPart")
+	local root = hrp and hrp:IsA("BasePart") and hrp.AssemblyRootPart
+	if root and root.Name == "Root" and root.Parent and root.Parent.Name == "Chariot" then
+		return root
+	end
+	return nil
+end
+
+local function cameraStep()
+	local camera = workspace.CurrentCamera
+	local root = chariotRoot()
+	if not camera or not root then
+		lastYaw = nil
+		return
+	end
+	local look = root.CFrame.LookVector
+	local yaw = math.atan2(-look.X, -look.Z)
+	local last = lastYaw
+	lastYaw = yaw
+	if not last then
+		-- first frame in the chariot: start looking straight down the track
+		local flat = Vector3.new(look.X, 0, look.Z)
+		if flat.Magnitude > 0.1 then
+			local eye = camera.CFrame.Position
+			camera.CFrame = CFrame.lookAt(eye, eye + flat.Unit)
+		end
+	else
+		local delta = (yaw - last + math.pi) % (2 * math.pi) - math.pi
+		if math.abs(delta) > 1e-5 and math.abs(delta) < 0.5 then
+			local focus = camera.Focus.Position
+			camera.CFrame = CFrame.new(focus) * CFrame.Angles(0, delta, 0) * CFrame.new(-focus) * camera.CFrame
+		end
+	end
+end
+
+local function setFirstPerson(on: boolean)
+	firstPerson = on
+	player.CameraMode = if on then Enum.CameraMode.LockFirstPerson else Enum.CameraMode.Classic
+	if not on then
+		-- leaving first person: push the camera back out, then give the zoom range back
+		local min = player.CameraMinZoomDistance
+		player.CameraMinZoomDistance = 14
+		task.delay(0.3, function()
+			player.CameraMinZoomDistance = min
+		end)
+	end
+end
+
+local function setCamera(on: boolean)
+	if on == cameraBound then
+		return
+	end
+	cameraBound = on
+	if on then
+		lastYaw = nil
+		RunService:BindToRenderStep(CAMERA_STEP, Enum.RenderPriority.Camera.Value + 1, cameraStep)
+		setFirstPerson(true) -- drivers are held in first person for the whole race
+	else
+		RunService:UnbindFromRenderStep(CAMERA_STEP)
+		if firstPerson then
+			setFirstPerson(false)
+		end
+	end
+end
+player:GetAttributeChangedSignal("ChariotRacing"):Connect(function()
+	setCamera(player:GetAttribute("ChariotRacing") == true)
+end)
+setCamera(player:GetAttribute("ChariotRacing") == true)
+
 -- ===== animation =====
 type Rig = {
 	root: BasePart,
@@ -258,6 +407,14 @@ RunService.RenderStepped:Connect(function(dt: number)
 						m.Transform = CFrame.Angles(math.sin(rig.gait + phase) * math.rad(38) * running, 0, 0)
 					elseif kind == "body" then
 						m.Transform = CFrame.new(0, math.abs(math.sin(rig.gait + phase)) * 0.45 * running, 0)
+					elseif kind == "neck" then
+						m.Transform = CFrame.Angles(math.sin(rig.gait + phase) * math.rad(7) * running, 0, 0)
+					elseif kind == "tail" then
+						m.Transform = CFrame.Angles(
+							-(math.rad(38) + math.sin(rig.gait * 0.5 + phase) * math.rad(10)) * running,
+							0,
+							0
+						)
 					elseif kind == "wheel" then
 						m.Transform = CFrame.Angles(-rig.spin, 0, 0)
 					end
