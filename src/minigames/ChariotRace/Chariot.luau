@@ -9,8 +9,9 @@
 -- necks, tails and the wheels hang on Motor6Ds (Kind = leg / body / neck / tail / wheel); ChariotRaceClient
 -- animates them on each client from the Root speed.
 --
--- Players sit in a VehicleSeat: its ThrottleFloat (W/S) and SteerFloat (A/D) replicate to the server, so
--- keyboard, touch and gamepad work without a RemoteEvent. Studio test players sit in the same seat; Drivers
+-- Players sit in a VehicleSeat: its ThrottleFloat (W/S) and SteerFloat (A/D) replicate to the server. That
+-- stopped arriving in Studio (Dec 2026), so ChariotRaceClient also sends the same two numbers on the
+-- ChariotRaceDrive remote and the server uses them when the seat reports nothing. Studio test players sit in the same seat; Drivers
 -- sets botThrottle and botGoal for them.
 --
 -- Contact: the track edges are walls (Track.HALF_WIDTH minus half a chariot). A glancing hit scrapes
@@ -85,6 +86,9 @@ export type Chariot = {
 	-- input
 	botThrottle: number,
 	botGoal: Vector3?, -- bots steer toward this point every frame (set by the bot brain)
+	inThrottle: number, -- the driver's keys as their client sent them (ChariotRaceDrive), used when the seat reports nothing
+	inSteer: number,
+	inputAt: number,
 	throttle: number, -- last applied input (for bots and debugging)
 	steer: number,
 	-- race
@@ -558,6 +562,9 @@ function Chariot.new(
 		speed = 0,
 		botThrottle = 0,
 		botGoal = nil,
+		inThrottle = 0,
+		inSteer = 0,
+		inputAt = 0,
 		throttle = 0,
 		steer = 0,
 		s = s,
@@ -608,6 +615,9 @@ function Chariot.step(c: Chariot, dt: number, now: number, locked: boolean)
 	local throttle, steer = 0, 0
 	if c.driver and not c.isBot then
 		throttle, steer = c.seat.ThrottleFloat, c.seat.SteerFloat
+		if throttle == 0 and steer == 0 and now - c.inputAt < 0.6 then
+			throttle, steer = c.inThrottle, c.inSteer
+		end
 	else
 		throttle = c.botThrottle
 		local goal = c.botGoal

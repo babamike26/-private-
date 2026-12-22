@@ -16,7 +16,8 @@
 -- Player attributes set during the race (read by ChariotRaceClient):
 --   ChariotRacing (bool), ChariotLap, ChariotLaps, ChariotPlace, ChariotField, ChariotFinished (place),
 --   ChariotWhipReadyAt (workspace:GetServerTimeNow() time), ChariotWhipCooldown (seconds)
--- RemoteEvent ReplicatedStorage.ChariotRaceWhip (created here): client -> server "crack the whip", no args.
+-- RemoteEvents in ReplicatedStorage (created here): ChariotRaceWhip, client -> server "crack the whip", no
+-- args; ChariotRaceDrive, client -> server throttle and steer (-1 .. 1 each).
 --
 -- ===== History: the Circus Maximus =====
 -- Chariot racing was the most popular sport in Rome. The Circus Maximus, between the Palatine and Aventine
@@ -73,6 +74,17 @@ local function getRemote(): RemoteEvent
 	return r
 end
 
+local function getDriveRemote(): RemoteEvent
+	local remote = ReplicatedStorage:FindFirstChild("ChariotRaceDrive")
+	if remote and remote:IsA("RemoteEvent") then
+		return remote
+	end
+	local r = Instance.new("RemoteEvent")
+	r.Name = "ChariotRaceDrive"
+	r.Parent = ReplicatedStorage
+	return r
+end
+
 local HUD_ATTRIBUTES = {
 	"ChariotRacing",
 	"ChariotLap",
@@ -111,6 +123,8 @@ function ChariotRace.Run(ctx: any): { Player }
 	local pit = Track.pit(arena, floorY)
 	local remote = getRemote()
 	local whipGate = Remotes.gate("ChariotRaceWhip")
+	local driveRemote = getDriveRemote()
+	local driveGate = Remotes.gate("ChariotRaceDrive")
 	local chariots: { Chariot.Chariot } = {}
 	local byPlayer: { [Player]: Chariot.Chariot } = {}
 	local saved: { [Player]: Saved } = {}
@@ -220,6 +234,25 @@ function ChariotRace.Run(ctx: any): { Player }
 				if Chariot.whip(c, os.clock()) then
 					setAttr(player, "ChariotWhipReadyAt", workspace:GetServerTimeNow() + Chariot.WHIP_COOLDOWN)
 				end
+			end)
+		)
+
+		-- throttle and steer from the driver's own client: only for the seated driver of a chariot in this race.
+		-- They are wishes, clamped to -1 .. 1 by the gate; speed, turning and position stay on the server.
+		table.insert(
+			connections,
+			driveRemote.OnServerEvent:Connect(function(player: Player, ...: any)
+				local valid, throttle, steer = driveGate:check(player, ...)
+				local c = byPlayer[player]
+				if not valid or not c or c.driver ~= player or c.isBot then
+					return
+				end
+				local character = player.Character
+				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+				if not humanoid or c.seat.Occupant ~= humanoid then
+					return
+				end
+				c.inThrottle, c.inSteer, c.inputAt = throttle, steer, os.clock()
 			end)
 		)
 

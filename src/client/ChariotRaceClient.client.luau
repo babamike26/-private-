@@ -12,6 +12,7 @@ local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local STRIDE = 13 -- studs per gallop stride
@@ -184,6 +185,56 @@ end)
 if player:GetAttribute("ChariotRacing") == true then
 	setRacing(true)
 end
+
+-- ===== driving =====
+-- The server reads the VehicleSeat, but its throttle and steer do not always arrive there, so the same two
+-- numbers are also sent on ChariotRaceDrive: keyboard and gamepad read here, anything else (touch) from the
+-- seat as this client sees it.
+local lastThrottle, lastSteer, lastSent = 0, 0, 0
+local function driveInput(): (number, number)
+	if UserInputService:GetFocusedTextBox() then
+		return 0, 0
+	end
+	local function down(a: Enum.KeyCode, b: Enum.KeyCode): boolean
+		return UserInputService:IsKeyDown(a) or UserInputService:IsKeyDown(b)
+	end
+	local throttle = (if down(Enum.KeyCode.W, Enum.KeyCode.Up) then 1 else 0)
+		- (if down(Enum.KeyCode.S, Enum.KeyCode.Down) then 1 else 0)
+	local steer = (if down(Enum.KeyCode.D, Enum.KeyCode.Right) then 1 else 0)
+		- (if down(Enum.KeyCode.A, Enum.KeyCode.Left) then 1 else 0)
+	if throttle == 0 and steer == 0 then
+		for _, input in ipairs(UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1)) do
+			if input.KeyCode == Enum.KeyCode.Thumbstick1 and input.Position.Magnitude > 0.2 then
+				throttle, steer = input.Position.Y, input.Position.X
+			end
+		end
+	end
+	if throttle == 0 and steer == 0 then
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local seat = humanoid and humanoid.SeatPart
+		if seat and seat:IsA("VehicleSeat") then
+			throttle, steer = seat.ThrottleFloat, seat.SteerFloat
+		end
+	end
+	return math.clamp(throttle, -1, 1), math.clamp(steer, -1, 1)
+end
+RunService.Heartbeat:Connect(function()
+	if player:GetAttribute("ChariotRacing") ~= true then
+		return
+	end
+	local throttle, steer = driveInput()
+	local now = os.clock()
+	local changed = throttle ~= lastThrottle or steer ~= lastSteer
+	if now - lastSent < (if changed then 0.05 else 0.25) then
+		return
+	end
+	local remote = ReplicatedStorage:FindFirstChild("ChariotRaceDrive")
+	if remote and remote:IsA("RemoteEvent") then
+		lastThrottle, lastSteer, lastSent = throttle, steer, now
+		remote:FireServer(throttle, steer)
+	end
+end)
 
 -- ===== animation =====
 type Rig = {

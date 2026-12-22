@@ -957,16 +957,13 @@ function Track.stands(): Stands
 									plug.Size = Vector3.new(d.Size.X, cutY - bottom, d.Size.Z)
 									plug.CFrame = cf + Vector3.new(0, (bottom + cutY) / 2 - p.Y, 0)
 									plug.Parent = plugs
-									table.insert(
-										movers,
-										{
-											inst = plug,
-											cf = plug.CFrame,
-											plug = true,
-											transparency = plug.Transparency,
-											drop = SINK,
-										}
-									)
+									table.insert(movers, {
+										inst = plug,
+										cf = plug.CFrame,
+										plug = true,
+										transparency = plug.Transparency,
+										drop = SINK,
+									})
 								end
 								d.Size = Vector3.new(d.Size.X, top - cutY, d.Size.Z)
 								d.CFrame = cf + Vector3.new(0, (cutY - bottom) / 2, 0)
@@ -974,16 +971,13 @@ function Track.stands(): Stands
 								keep(d)
 								d.CanCollide = false
 								if seen and d.Transparency < 1 then
-									table.insert(
-										movers,
-										{
-											inst = d,
-											cf = d.CFrame,
-											plug = false,
-											transparency = d.Transparency,
-											drop = math.max(SINK, top - floorY + 2),
-										}
-									)
+									table.insert(movers, {
+										inst = d,
+										cf = d.CFrame,
+										plug = false,
+										transparency = d.Transparency,
+										drop = math.max(SINK, top - floorY + 2),
+									})
 								else
 									d.Transparency = 1
 								end
