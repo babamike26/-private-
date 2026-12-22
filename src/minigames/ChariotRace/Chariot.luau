@@ -36,7 +36,7 @@ Chariot.GHOST_TIME = 1.5 -- after a wreck the chariot passes through others for 
 Chariot.WHIP_BOOST = 1.22 -- top speed multiplier while whipped
 Chariot.WHIP_KICK = 6 -- instant speed gain
 Chariot.WHIP_TIME = 2.2
-Chariot.WHIP_COOLDOWN = 7
+Chariot.WHIP_COOLDOWN = 1
 Chariot.FACTIONS = { -- the four circus factions (factiones)
 	{ name = "Russata", color = Color3.fromRGB(190, 35, 35) },
 	{ name = "Veneta", color = Color3.fromRGB(40, 95, 200) },

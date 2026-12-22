@@ -395,6 +395,44 @@ function ChariotRace.Run(ctx: any): { Player }
 		end
 		racing = false
 
+		-- the race is over: everyone straight out of the chariots and up to the Emperor's Box. A driver's own
+		-- client takes its character back when the weld goes and can still put it where the chariot was, so the
+		-- move is made a moment after the weld is cut and checked once more.
+		local lobby = workspace:FindFirstChild("Lobby")
+		local viewer = lobby and lobby:FindFirstChild("ViewerSpot", true)
+		local riders: { Player } = {}
+		for _, c in ipairs(chariots) do
+			local driver = c.driver
+			Chariot.unseat(c)
+			if driver then
+				setAttr(driver, "ChariotRacing", false)
+				table.insert(riders, driver)
+			end
+			c.botThrottle = 0
+			c.inputAt = 0
+			c.isBot = true -- nobody is driving now: the empty chariot rolls to a stop
+		end
+		if viewer and viewer:IsA("BasePart") then
+			for pass = 1, 2 do
+				task.wait(if pass == 1 then 0.15 else 0.35)
+				for _, driver in ipairs(riders) do
+					local character = driver.Character
+					local root = character and character:FindFirstChild("HumanoidRootPart")
+					if
+						character
+						and root
+						and root:IsA("BasePart")
+						and not driver:GetAttribute("AdminMode")
+						and (root.Position - viewer.Position).Magnitude > 40
+					then
+						character:PivotTo(viewer.CFrame * CFrame.new(math.random(-16, 16), 3, math.random(-3, 2)))
+						root.AssemblyLinearVelocity = Vector3.zero
+						root.AssemblyAngularVelocity = Vector3.zero
+					end
+				end
+			end
+		end
+
 		-- no player finished: the player furthest ahead wins
 		if #winners == 0 then
 			local best: Chariot.Chariot? = nil
