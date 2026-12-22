@@ -146,6 +146,7 @@ export type Built = {
 	island: Model, -- the fountain and statue; Track.pit raises and lowers it
 	setLap: (lap: number, laps: number, leader: string?) -> (), -- lap boards; lap > laps means the race is won
 	finish: (to: number, seconds: number) -> (), -- rolls the finish line and banner out (1) or back under the stands (0)
+	braziers: (to: number, seconds: number) -> (), -- raises the braziers round the pool and lights them (1), or sinks them (0)
 }
 
 -- builds the course into `parent` (workspace.Arenas).
@@ -235,6 +236,141 @@ function Track.build(parent: Instance, floorY: number): Built
 
 	-- no fences: a low marble rim at the water's edge; the back wall under the stands is the outer edge
 	edgeWall(model, "PoolRim", PIT_R + 1 - R, floorY, 1.2, 2, MARBLE, Enum.Material.Marble, 9)
+
+	-- tall iron braziers all the way round the pool, standing on the marble rim. They start sunk in the ground
+	-- and are raised once the pool is open (Built.braziers), then burn for the whole race.
+	local IRON = Color3.fromRGB(46, 43, 42)
+	local BRAZIERS = 24
+	local BRAZIER_R = PIT_R + 0.4
+	local BRAZIER_TOP = 19 -- the rim of the fire bowl above the sand
+	local BRAZIER_SINK = BRAZIER_TOP + 9
+	local braziers = Instance.new("Model")
+	braziers.Name = "RimBraziers"
+	braziers.Parent = model
+	local brazierFires: { Instance } = {}
+	for k = 0, BRAZIERS - 1 do
+		local a = (k + 0.5) / BRAZIERS * 2 * math.pi
+		local at = Vector3.new(math.cos(a), 0, math.sin(a)) * BRAZIER_R
+		local function col(
+			name: string,
+			radius: number,
+			y0: number,
+			y1: number,
+			color: Color3,
+			mat: Enum.Material
+		): Part
+			return part(
+				braziers,
+				name,
+				Vector3.new(y1 - y0, radius * 2, radius * 2),
+				CFrame.new(at.X, floorY + (y0 + y1) / 2, at.Z) * UP,
+				color,
+				mat,
+				Enum.PartType.Cylinder
+			)
+		end
+		col("BrazierPlinth", 1.25, 1.2, 2.4, BRONZE, Enum.Material.Metal)
+		col("BrazierStem", 0.5, 2.4, BRAZIER_TOP - 2.6, IRON, Enum.Material.Metal)
+		for _, y in ipairs({ 6, 10.5, 15 }) do
+			col("BrazierBand", 0.8, y, y + 0.6, BRONZE, Enum.Material.Metal)
+		end
+		-- three iron legs splay out from the stem to the plinth
+		for leg = 0, 2 do
+			local la = a + leg / 3 * 2 * math.pi
+			local foot = at + Vector3.new(math.cos(la), 0, math.sin(la)) * 1.1 + Vector3.new(0, floorY + 2.4, 0)
+			local top = at + Vector3.new(0, floorY + 7.5, 0)
+			part(
+				braziers,
+				"BrazierLeg",
+				Vector3.new(0.35, 0.35, (top - foot).Magnitude),
+				CFrame.lookAt((foot + top) / 2, top),
+				IRON,
+				Enum.Material.Metal
+			)
+		end
+		-- the fire bowl: a flared iron basket with a bronze rim, spikes and glowing coals
+		col("BrazierCup", 1.3, BRAZIER_TOP - 2.6, BRAZIER_TOP - 1.6, IRON, Enum.Material.Metal)
+		col("BrazierBowl", 2.2, BRAZIER_TOP - 1.6, BRAZIER_TOP - 0.4, IRON, Enum.Material.Metal)
+		col("BrazierRim", 2.6, BRAZIER_TOP - 0.4, BRAZIER_TOP, BRONZE, Enum.Material.Metal)
+		for spike = 0, 5 do
+			local sa = spike / 6 * 2 * math.pi
+			local sp = at + Vector3.new(math.cos(sa), 0, math.sin(sa)) * 2.4
+			part(
+				braziers,
+				"BrazierSpike",
+				Vector3.new(0.3, 1.5, 0.3),
+				CFrame.new(sp.X, floorY + BRAZIER_TOP + 0.7, sp.Z),
+				IRON,
+				Enum.Material.Metal
+			)
+		end
+		local coals = col(
+			"BrazierCoals",
+			2,
+			BRAZIER_TOP - 0.1,
+			BRAZIER_TOP + 0.3,
+			Color3.fromRGB(255, 120, 30),
+			Enum.Material.Neon
+		)
+		coals.CastShadow = false
+		local fire = Instance.new("Fire")
+		fire.Heat = 13
+		fire.Size = 11
+		fire.Color = Color3.fromRGB(255, 150, 50)
+		fire.SecondaryColor = Color3.fromRGB(255, 80, 20)
+		fire.Enabled = false
+		fire.Parent = coals
+		local glow = Instance.new("PointLight")
+		glow.Color = Color3.fromRGB(255, 190, 120)
+		glow.Range = 38
+		glow.Brightness = 1.1
+		glow.Enabled = false
+		glow.Parent = coals
+		local embers = Instance.new("ParticleEmitter")
+		embers.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		embers.Color = ColorSequence.new(Color3.fromRGB(255, 200, 90), Color3.fromRGB(255, 90, 20))
+		embers.LightEmission = 1
+		embers.Size = NumberSequence.new(0.5, 0)
+		embers.Lifetime = NumberRange.new(1.5, 3)
+		embers.Rate = 5
+		embers.Speed = NumberRange.new(6, 12)
+		embers.SpreadAngle = Vector2.new(25, 25)
+		embers.Acceleration = Vector3.new(0, 4, 0)
+		embers.EmissionDirection = Enum.NormalId.Right
+		embers.Enabled = false
+		embers.Parent = coals
+		table.insert(brazierFires, fire)
+		table.insert(brazierFires, glow)
+		table.insert(brazierFires, embers)
+	end
+	local braziersUp = braziers:GetPivot()
+	local braziersAt = 0
+	braziers:PivotTo(braziersUp - Vector3.new(0, BRAZIER_SINK, 0))
+	local function moveBraziers(to: number, seconds: number)
+		local from = braziersAt
+		if to < from then
+			for _, f in ipairs(brazierFires) do
+				(f :: any).Enabled = false
+			end
+		end
+		local steps = math.max(1, math.floor(seconds * 30))
+		for i = 1, steps do
+			if not braziers.Parent then
+				return
+			end
+			local t = i / steps
+			braziersAt = from + (to - from) * t * t * (3 - 2 * t)
+			braziers:PivotTo(braziersUp - Vector3.new(0, BRAZIER_SINK * (1 - braziersAt), 0))
+			if i < steps then
+				task.wait(1 / 30)
+			end
+		end
+		if to >= 1 then
+			for _, f in ipairs(brazierFires) do
+				(f :: any).Enabled = true
+			end
+		end
+	end
 
 	-- an island in the middle of the pool with the fountain, the lap board and the statue
 	local island = Instance.new("Model")
@@ -376,101 +512,6 @@ function Track.build(parent: Instance, floorY: number): Built
 			)
 			spray(nozzle, 30, 1.35, 60, 1.0)
 		end
-	end
-	-- eight tall iron braziers stand in the pool round the fountain; they are part of the island, so they rise
-	-- out of the water with it and burn for the whole race
-	local IRON = Color3.fromRGB(46, 43, 42)
-	local BRAZIER_R = RING_R + 9
-	local BRAZIER_TOP = 21 -- the rim of the fire bowl above the sand
-	for k = 0, 7 do
-		local a = (k + 0.5) / 8 * 2 * math.pi
-		local at = Vector3.new(math.cos(a), 0, math.sin(a)) * BRAZIER_R
-		local function col(
-			name: string,
-			radius: number,
-			y0: number,
-			y1: number,
-			color: Color3,
-			mat: Enum.Material
-		): Part
-			return part(
-				island,
-				name,
-				Vector3.new(y1 - y0, radius * 2, radius * 2),
-				CFrame.new(at.X, floorY + (y0 + y1) / 2, at.Z) * UP,
-				color,
-				mat,
-				Enum.PartType.Cylinder
-			)
-		end
-		col("BrazierFoot", 3, -8, 0.8, MARBLE, Enum.Material.Marble)
-		col("BrazierPlinth", 2.2, 0.8, 1.8, BRONZE, Enum.Material.Metal)
-		col("BrazierStem", 0.55, 1.8, BRAZIER_TOP - 2.6, IRON, Enum.Material.Metal)
-		for _, y in ipairs({ 6, 11, 16 }) do
-			col("BrazierBand", 0.85, y, y + 0.6, BRONZE, Enum.Material.Metal)
-		end
-		-- three iron legs splay out from the stem to the plinth
-		for leg = 0, 2 do
-			local la = a + leg / 3 * 2 * math.pi
-			local foot = at + Vector3.new(math.cos(la), 0, math.sin(la)) * 2 + Vector3.new(0, floorY + 1.8, 0)
-			local top = at + Vector3.new(0, floorY + 8, 0)
-			part(
-				island,
-				"BrazierLeg",
-				Vector3.new(0.4, 0.4, (top - foot).Magnitude),
-				CFrame.lookAt((foot + top) / 2, top),
-				IRON,
-				Enum.Material.Metal
-			)
-		end
-		-- the fire bowl: a flared iron basket with a bronze rim and glowing coals
-		col("BrazierCup", 1.5, BRAZIER_TOP - 2.6, BRAZIER_TOP - 1.6, IRON, Enum.Material.Metal)
-		col("BrazierBowl", 2.6, BRAZIER_TOP - 1.6, BRAZIER_TOP - 0.4, IRON, Enum.Material.Metal)
-		col("BrazierRim", 3, BRAZIER_TOP - 0.4, BRAZIER_TOP, BRONZE, Enum.Material.Metal)
-		for spike = 0, 5 do
-			local sa = spike / 6 * 2 * math.pi
-			local sp = at + Vector3.new(math.cos(sa), 0, math.sin(sa)) * 2.8
-			part(
-				island,
-				"BrazierSpike",
-				Vector3.new(0.35, 1.6, 0.35),
-				CFrame.new(sp.X, floorY + BRAZIER_TOP + 0.7, sp.Z),
-				IRON,
-				Enum.Material.Metal
-			)
-		end
-		local coals = col(
-			"BrazierCoals",
-			2.4,
-			BRAZIER_TOP - 0.1,
-			BRAZIER_TOP + 0.3,
-			Color3.fromRGB(255, 120, 30),
-			Enum.Material.Neon
-		)
-		coals.CastShadow = false
-		local fire = Instance.new("Fire")
-		fire.Heat = 14
-		fire.Size = 13
-		fire.Color = Color3.fromRGB(255, 150, 50)
-		fire.SecondaryColor = Color3.fromRGB(255, 80, 20)
-		fire.Parent = coals
-		local glow = Instance.new("PointLight")
-		glow.Color = Color3.fromRGB(255, 190, 120)
-		glow.Range = 60
-		glow.Brightness = 1.4
-		glow.Parent = coals
-		local embers = Instance.new("ParticleEmitter")
-		embers.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-		embers.Color = ColorSequence.new(Color3.fromRGB(255, 200, 90), Color3.fromRGB(255, 90, 20))
-		embers.LightEmission = 1
-		embers.Size = NumberSequence.new(0.5, 0)
-		embers.Lifetime = NumberRange.new(1.5, 3)
-		embers.Rate = 8
-		embers.Speed = NumberRange.new(6, 12)
-		embers.SpreadAngle = Vector2.new(25, 25)
-		embers.Acceleration = Vector3.new(0, 4, 0)
-		embers.EmissionDirection = Enum.NormalId.Right
-		embers.Parent = coals
 	end
 	-- soft mist over the bowl and a cool light on the water
 	local mistAt =
@@ -680,7 +721,7 @@ function Track.build(parent: Instance, floorY: number): Built
 	end
 
 	model.Parent = parent
-	return { model = model, island = island, setLap = setLap, finish = finish }
+	return { model = model, island = island, setLap = setLap, finish = finish, braziers = moveBraziers }
 end
 
 -- ===== the pit: doors and water =====
