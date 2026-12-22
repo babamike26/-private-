@@ -695,8 +695,14 @@ function Track.pit(parent: Instance, floorY: number): Pit
 		terrain.WaterWaveSize = 0.12
 		terrain.WaterWaveSpeed = 9
 		terrain.WaterReflectance = 0.55
-		terrain:FillCylinder(CFrame.new(0, HIGH + 0.2 - DEPTH / 2, 0), DEPTH, PIT_R - 0.4, Enum.Material.Water)
-		surface.Transparency = 1
+		-- out to under the marble rim (r 109 .. 111), so the water meets the ring all the way round. Terrain is
+		-- made of 4-stud cells and its edge is ragged, so the flat sheet stays just under the surface as well:
+		-- wherever the real water falls short of the rim, the sheet shows instead of the dark pit wall.
+		terrain:FillCylinder(CFrame.new(0, HIGH + 0.2 - DEPTH / 2, 0), DEPTH, PIT_R + 0.8, Enum.Material.Water)
+		surface.Color = terrain.WaterColor
+		surface.Transparency = 0.15
+		surface.Size = Vector3.new(0.6, (PIT_R + 1.6) * 2, (PIT_R + 1.6) * 2)
+		surface.CFrame = CFrame.new(0, HIGH - 0.45, 0) * UP
 		body.CFrame = CFrame.new(0, HIGH - DEPTH - 24.6, 0) * UP
 	end
 	local function drainWater()
@@ -704,7 +710,7 @@ function Track.pit(parent: Instance, floorY: number): Pit
 			return
 		end
 		realWater = false
-		terrain:FillCylinder(CFrame.new(0, HIGH + 2 - (DEPTH + 6) / 2, 0), DEPTH + 6, PIT_R + 1.5, Enum.Material.Air)
+		terrain:FillCylinder(CFrame.new(0, HIGH + 2 - (DEPTH + 6) / 2, 0), DEPTH + 6, PIT_R + 6, Enum.Material.Air)
 		if savedWater then
 			for key, value in pairs(savedWater) do
 				(terrain :: any)[key] = value
@@ -712,7 +718,9 @@ function Track.pit(parent: Instance, floorY: number): Pit
 			savedWater = nil
 		end
 		if water.Parent then
+			surface.Color = WATER
 			surface.Transparency = 0.35
+			surface.Size = Vector3.new(0.6, PIT_R * 2, PIT_R * 2)
 		end
 	end
 
