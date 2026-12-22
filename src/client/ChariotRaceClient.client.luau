@@ -5,7 +5,7 @@
 --   2. Whip: Space / ButtonX / an on-screen button fires ReplicatedStorage.ChariotRaceWhip. Space is taken
 --      from jumping while racing, and the Jumping state is off, so the driver can't hop out of the chariot.
 --   3. Animation: horse legs, horse bodies and wheels of every chariot in workspace.Arenas.ChariotRaceArena
---      hang on Motor6Ds named "Anim" (attributes Kind = leg / body / wheel, Phase). They are animated here
+--      hang on Motor6Ds named "Anim" (attributes Kind = leg / body / neck / tail / wheel, Phase). They are animated here
 --      from each chariot's speed, so the server only moves one Root part per chariot.
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -15,7 +15,7 @@ local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
 local STRIDE = 13 -- studs per gallop stride
-local WHEEL_RADIUS = 2.2
+local WHEEL_RADIUS = 2.6
 local WHIP_ACTION = "ChariotRaceWhip"
 
 local function ordinal(n: number): string
@@ -258,6 +258,14 @@ RunService.RenderStepped:Connect(function(dt: number)
 						m.Transform = CFrame.Angles(math.sin(rig.gait + phase) * math.rad(38) * running, 0, 0)
 					elseif kind == "body" then
 						m.Transform = CFrame.new(0, math.abs(math.sin(rig.gait + phase)) * 0.45 * running, 0)
+					elseif kind == "neck" then
+						m.Transform = CFrame.Angles(math.sin(rig.gait + phase) * math.rad(7) * running, 0, 0)
+					elseif kind == "tail" then
+						m.Transform = CFrame.Angles(
+							-(math.rad(38) + math.sin(rig.gait * 0.5 + phase) * math.rad(10)) * running,
+							0,
+							0
+						)
 					elseif kind == "wheel" then
 						m.Transform = CFrame.Angles(-rig.spin, 0, 0)
 					end

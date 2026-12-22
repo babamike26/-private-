@@ -3,20 +3,20 @@
 -- A chariot race round the open, water-filled pit in the middle of the arena. Every player drives a two-horse chariot
 -- (W/S throttle, A/D steer, Space / ButtonX / the on-screen button cracks the whip). LAPS laps,
 -- counter-clockwise from the start line in front of the Emperor's Box. Hit a wall or get rammed in the
--- side too hard and your chariot is wrecked for a few seconds (naufragium). BotKit bots fill the field
--- up to MIN_FIELD chariots. Test it with ForceGame = "ChariotRace".
+-- side too hard and your chariot is wrecked for a few seconds (naufragium). There are no built-in
+-- bots: turn on "Test players" in the admin menu and they race too, each in a chariot of their own (Drivers).
+-- Test it with ForceGame = "ChariotRace".
 --
--- Child modules: Track (course geometry and build), Chariot (model and simulation), Drivers (BotKit bots).
+-- Child modules: Track (course geometry and build), Chariot (model and simulation), Drivers (drives the test players' chariots).
 -- Client side: src/client/ChariotRaceClient.client.luau (HUD, whip input, horse and wheel animation).
 --
 -- Winner: the first player to finish. If no player finishes in TIME_LIMIT, the player furthest ahead wins.
--- Bots never win and never get coins (BotKit rule 1). Nobody is knocked out: everyone races to the end.
+-- Nobody is knocked out: everyone races to the end.
 --
 -- Player attributes set during the race (read by ChariotRaceClient):
 --   ChariotRacing (bool), ChariotLap, ChariotLaps, ChariotPlace, ChariotField, ChariotFinished (place),
 --   ChariotWhipReadyAt (workspace:GetServerTimeNow() time), ChariotWhipCooldown (seconds)
 -- RemoteEvent ReplicatedStorage.ChariotRaceWhip (created here): client -> server "crack the whip", no args.
--- ServerStorage attributes: ChariotRaceBots = false (no bots), ChariotRaceBotSkill = Easy/Medium/Hard.
 --
 -- ===== History: the Circus Maximus =====
 -- Chariot racing was the most popular sport in Rome. The Circus Maximus, between the Palatine and Aventine
@@ -26,13 +26,14 @@
 -- Drivers wrapped the reins round their body, so a crash (naufragium, "shipwreck") could drag them. They
 -- raced for four factions: the Reds (Russata), Whites (Albata), Greens (Prasina) and Blues (Veneta).
 -- Gaius Appuleius Diocles won 1,462 races in the 2nd century AD; Flavius Scorpus won over 2,000 before dying
--- in a crash at about 27. Some bot drivers are named after them.
+-- in a crash at about 27.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local RunService = game:GetService("RunService")
 
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
 local Gatehouses = require(game:GetService("ServerScriptService"):WaitForChild("Gatehouses"))
 local Chariot = require(script.Chariot)
 local Drivers = require(script.Drivers)
@@ -44,8 +45,6 @@ ChariotRace.Description =
 	"Race your chariot 3 laps round the pool! W/S to drive, A/D to steer, Space to crack the whip."
 
 local LAPS = 3
-local MIN_FIELD = 6 -- bots fill the grid up to this many chariots
-local MAX_BOTS = 8
 local TIME_LIMIT = 150 -- seconds of racing
 local FINISH_GRACE = 15 -- seconds the others get to finish after the first player crosses the line
 local GRID_LANES = { -45, -35, -25, -15, -5, 5, 15, 25, 35, 45 }
@@ -72,15 +71,6 @@ local function getRemote(): RemoteEvent
 	r.Name = "ChariotRaceWhip"
 	r.Parent = ReplicatedStorage
 	return r
-end
-
-local function loadBotKit(): any?
-	local module = ReplicatedStorage:FindFirstChild("BotKit")
-	if not module or not module:IsA("ModuleScript") then
-		return nil
-	end
-	local ok, kit = pcall(require, module)
-	return if ok then kit else nil
 end
 
 local HUD_ATTRIBUTES = {
@@ -125,13 +115,9 @@ function ChariotRace.Run(ctx: any): { Player }
 	local byPlayer: { [Player]: Chariot.Chariot } = {}
 	local saved: { [Player]: Saved } = {}
 	local connections: { RBXScriptConnection } = {}
-	local round: any = nil
+	local drivers: { Drivers.Driver } = {}
 	local racing = false
 	local winners: { Player } = {}
-
-	local function everyone(): { Chariot.Chariot }
-		return chariots
-	end
 
 	local ok, err = pcall(function()
 		local built = Track.build(arena, floorY)
@@ -147,18 +133,13 @@ function ChariotRace.Run(ctx: any): { Player }
 			bannerOut = true
 		end)
 
-		-- grid: players in random order, then bots
+		-- grid: everyone in random order (Studio test players are in ctx.Players too)
 		local players = table.clone(ctx.Players) :: { Player }
 		for i = #players, 2, -1 do
 			local j = math.random(1, i)
 			players[i], players[j] = players[j], players[i]
 		end
-		local BotKit = loadBotKit()
-		local botCount = 0
-		if BotKit and BotKit.Skill.enabled("ChariotRace") then
-			botCount = math.clamp(MIN_FIELD - #players, 0, MAX_BOTS)
-		end
-		local field = #players + botCount
+		local field = #players
 		local function slot(i: number): (Vector3, number)
 			local row = (i - 1) // #GRID_LANES
 			local lane = GRID_LANES[(i - 1) % #GRID_LANES + 1]
@@ -171,26 +152,21 @@ function ChariotRace.Run(ctx: any): { Player }
 		for i, player in ipairs(players) do
 			local pos, yaw = slot(i)
 			local faction = Chariot.FACTIONS[(i - 1) % #Chariot.FACTIONS + 1]
-			local c = Chariot.new(chariotFolder, floorY, pos, yaw, player.DisplayName, faction.color, false)
+			local isBot = TestBots.isBot(player)
+			local c = Chariot.new(chariotFolder, floorY, pos, yaw, player.DisplayName, faction.color, isBot)
 			c.driver = player
 			table.insert(chariots, c)
 			byPlayer[player] = c
-		end
-		if botCount > 0 then
-			round = BotKit.Round.new({ mode = "ChariotRace", folder = chariotFolder })
-			local names = table.clone(Drivers.NAMES)
-			for b = 1, botCount do
-				local i = #players + b
-				local pos, yaw = slot(i)
-				local faction = Chariot.FACTIONS[(i - 1) % #Chariot.FACTIONS + 1]
-				local name = table.remove(names, math.random(1, #names)) or ("Auriga " .. b)
-				local c = Chariot.new(chariotFolder, floorY, pos, yaw, name .. " (bot)", faction.color, true)
-				table.insert(chariots, c)
-				Drivers.add(BotKit, round, c, everyone, function()
-					return racing
-				end)
+			if isBot then
+				table.insert(drivers, Drivers.new(c))
 			end
 		end
+		-- test players stay put in their seats: no wandering, no jumping out
+		TestBots.setGoal(function(bot: any, pos: Vector3): Vector3?
+			bot._stuck = 0
+			bot._detourUntil = 0
+			return pos
+		end)
 
 		-- seat the players. Jumping is turned off so a player can't hop out (the client also blocks it).
 		local function seat(player: Player)
@@ -271,6 +247,11 @@ function ChariotRace.Run(ctx: any): { Player }
 			RunService.Heartbeat:Connect(function(dt: number)
 				local now = os.clock()
 				dt = math.min(dt, 0.1)
+				for _, d in ipairs(drivers) do
+					if d.chariot.driver then
+						Drivers.step(d, chariots, racing, now)
+					end
+				end
 				for _, c in ipairs(chariots) do
 					Chariot.step(c, dt, now, not racing)
 				end
@@ -314,10 +295,6 @@ function ChariotRace.Run(ctx: any): { Player }
 			end)
 		)
 
-		if round then
-			round.start()
-		end
-
 		-- the start waits until the finish line and its banner have rolled all the way out
 		local waitUntil = os.clock() + 10
 		while not bannerOut and os.clock() < waitUntil do
@@ -342,7 +319,7 @@ function ChariotRace.Run(ctx: any): { Player }
 			for player, c in pairs(byPlayer) do
 				if c.driver and not ctx.IsAlive(player) then
 					c.driver = nil
-					c.botThrottle = 0
+					c.isBot = false
 					Chariot.unseat(c)
 					byPlayer[player] = nil
 				end
@@ -432,9 +409,6 @@ function ChariotRace.Run(ctx: any): { Player }
 	racing = false
 	for _, c in ipairs(connections) do
 		c:Disconnect()
-	end
-	if round then
-		round.stop()
 	end
 	for _, c in ipairs(chariots) do
 		Chariot.unseat(c)

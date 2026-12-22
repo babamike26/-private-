@@ -157,7 +157,9 @@ function Track.build(parent: Instance, floorY: number): Built
 	local sandColor, sandMat = Color3.fromRGB(214, 190, 140), Enum.Material.Sand
 	local floorFolder = workspace:FindFirstChild("Lobby")
 		and (workspace:FindFirstChild("Lobby") :: Instance):FindFirstChild("Colosseum")
-		and ((workspace:FindFirstChild("Lobby") :: Instance):FindFirstChild("Colosseum") :: Instance):FindFirstChild("Floor")
+		and ((workspace:FindFirstChild("Lobby") :: Instance):FindFirstChild("Colosseum") :: Instance):FindFirstChild(
+			"Floor"
+		)
 	local realSand = floorFolder and floorFolder:FindFirstChild("ArenaSand")
 	local sandVariant = ""
 	local sandTop = floorY
@@ -184,7 +186,14 @@ function Track.build(parent: Instance, floorY: number): Built
 		local wide = 2 * math.pi * OUTER_R / SEGS + 1.5
 		local facing = CFrame.lookAt(out * midR, out * (midR + 10)) -- Z runs outward
 		-- flush with the real arena sand (a hair lower where the two overlap), so there is no step or line
-		local sand = part(under, "Sand", Vector3.new(wide, 1.4, depth), facing + Vector3.new(0, sandTop - 0.73, 0), sandColor, sandMat)
+		local sand = part(
+			under,
+			"Sand",
+			Vector3.new(wide, 1.4, depth),
+			facing + Vector3.new(0, sandTop - 0.73, 0),
+			sandColor,
+			sandMat
+		)
 		sand.MaterialVariant = sandVariant
 		sand.CanCollide = true
 		part(
@@ -316,9 +325,13 @@ function Track.build(parent: Instance, floorY: number): Built
 		jet.SpreadAngle = Vector2.new(2.5, 2.5)
 		jet.Color = ColorSequence.new(Color3.fromRGB(232, 246, 255))
 		jet.LightEmission = 0.35
-		jet.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(1, size * 2.2) })
-		jet.Transparency =
-			NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(0.7, 0.45), NumberSequenceKeypoint.new(1, 1) })
+		jet.Size =
+			NumberSequence.new({ NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(1, size * 2.2) })
+		jet.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.2),
+			NumberSequenceKeypoint.new(0.7, 0.45),
+			NumberSequenceKeypoint.new(1, 1),
+		})
 		jet.Parent = on
 		return jet
 	end
@@ -365,7 +378,8 @@ function Track.build(parent: Instance, floorY: number): Built
 		end
 	end
 	-- soft mist over the bowl and a cool light on the water
-	local mistAt = part(island, "Mist", Vector3.new(18, 0.4, 18), CFrame.new(0, floorY + 11.5, 0), MARBLE, Enum.Material.Marble)
+	local mistAt =
+		part(island, "Mist", Vector3.new(18, 0.4, 18), CFrame.new(0, floorY + 11.5, 0), MARBLE, Enum.Material.Marble)
 	mistAt.Transparency = 1
 	local mist = Instance.new("ParticleEmitter")
 	mist.EmissionDirection = Enum.NormalId.Top
@@ -375,8 +389,11 @@ function Track.build(parent: Instance, floorY: number): Built
 	mist.SpreadAngle = Vector2.new(40, 40)
 	mist.Color = ColorSequence.new(Color3.fromRGB(235, 245, 255))
 	mist.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 4), NumberSequenceKeypoint.new(1, 11) })
-	mist.Transparency =
-		NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.86), NumberSequenceKeypoint.new(1, 1) })
+	mist.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.3, 0.86),
+		NumberSequenceKeypoint.new(1, 1),
+	})
 	mist.Parent = mistAt
 	local shimmer = Instance.new("PointLight")
 	shimmer.Color = Color3.fromRGB(170, 225, 255)
@@ -401,7 +418,13 @@ function Track.build(parent: Instance, floorY: number): Built
 		return p
 	end
 	local function ring(name: string, radius: number, y0: number, y1: number, color: Color3?)
-		piece(name, Vector3.new(y1 - y0, radius * 2, radius * 2), CFrame.new(at(0, (y0 + y1) / 2, 0)) * UP, color, Enum.PartType.Cylinder)
+		piece(
+			name,
+			Vector3.new(y1 - y0, radius * 2, radius * 2),
+			CFrame.new(at(0, (y0 + y1) / 2, 0)) * UP,
+			color,
+			Enum.PartType.Cylinder
+		)
 	end
 	local function ball(name: string, d: number, x: number, y: number, z: number, color: Color3?): Part
 		return piece(name, Vector3.new(d, d, d), CFrame.new(at(x, y, z)), color, Enum.PartType.Ball)
@@ -442,7 +465,8 @@ function Track.build(parent: Instance, floorY: number): Built
 	rod("ForearmR", elbowR, handR, 0.95)
 	ball("HandR", 2.0, 8.2, 40.5, 1.2)
 	rod("TorchShaft", at(8.2, 38.5, 1.2), at(8.2, 45.5, 1.2), 0.55, GOLD)
-	local cup = piece("TorchCup", Vector3.new(1.6, 3.4, 3.4), CFrame.new(at(8.2, 46.2, 1.2)) * UP, GOLD, Enum.PartType.Cylinder)
+	local cup =
+		piece("TorchCup", Vector3.new(1.6, 3.4, 3.4), CFrame.new(at(8.2, 46.2, 1.2)) * UP, GOLD, Enum.PartType.Cylinder)
 	local flame = ball("Flame", 2.6, 8.2, 47.8, 1.2, Color3.fromRGB(255, 170, 60))
 	flame.Material = Enum.Material.Neon
 	local fire = Instance.new("Fire")
@@ -462,7 +486,14 @@ function Track.build(parent: Instance, floorY: number): Built
 	ball("Urn", 4.4, -5.0, 22.2, 6.6)
 	rod("UrnNeck", at(-5.0, 22.0, 7.6), at(-5.0, 20.4, 9.6), 1.0)
 	rod("UrnLip", at(-5.0, 20.5, 9.5), at(-5.0, 20.0, 10.1), 1.5, GOLD)
-	local spout = part(island, "UrnSpout", Vector3.new(0.4, 0.4, 0.4), CFrame.new(at(-5.0, 20.0, 10.2)) * CFrame.Angles(math.rad(180), 0, 0), WHITE, Enum.Material.Marble)
+	local spout = part(
+		island,
+		"UrnSpout",
+		Vector3.new(0.4, 0.4, 0.4),
+		CFrame.new(at(-5.0, 20.0, 10.2)) * CFrame.Angles(math.rad(180), 0, 0),
+		WHITE,
+		Enum.Material.Marble
+	)
 	spout.Transparency = 1
 	local pour = Instance.new("ParticleEmitter")
 	pour.EmissionDirection = Enum.NormalId.Top
@@ -768,7 +799,10 @@ function Track.stands(): Stands
 	type Saved = { inst: BasePart, transparency: number, collide: boolean, size: Vector3, cf: CFrame }
 	local saved: { Saved } = {}
 	local function keep(d: BasePart)
-		table.insert(saved, { inst = d, transparency = d.Transparency, collide = d.CanCollide, size = d.Size, cf = d.CFrame })
+		table.insert(
+			saved,
+			{ inst = d, transparency = d.Transparency, collide = d.CanCollide, size = d.Size, cf = d.CFrame }
+		)
 	end
 	if props then
 		for _, d in ipairs(props:GetDescendants()) do
@@ -848,7 +882,10 @@ function Track.stands(): Stands
 						) / 2
 						local bottom, top = p.Y - half, p.Y + half
 						local inner = if post then PIT_R else WALL_R - 14
-						local onSeats = if post and r > inner and r < OUTER_R + 2 and bottom < cutY - 0.5
+						local onSeats = if post
+								and r > inner
+								and r < OUTER_R + 2
+								and bottom < cutY - 0.5
 								and top > BASE_TOP + 2
 							then BASE_TOP
 							else nil
@@ -896,7 +933,13 @@ function Track.stands(): Stands
 							local upright = d.CFrame.UpVector.Y > 0.99
 							local structure = name == "Walls" or name == "Seats"
 							local seen = r < WALL_R + 12 -- the wall itself and the front row
-							if structure and top > cutY + 3 and upright and d:IsA("Part") and d.Shape == Enum.PartType.Block then
+							if
+								structure
+								and top > cutY + 3
+								and upright
+								and d:IsA("Part")
+								and d.Shape == Enum.PartType.Block
+							then
 								keep(d)
 								local cf = d.CFrame
 								if seen and d.Transparency < 1 then
@@ -914,7 +957,16 @@ function Track.stands(): Stands
 									plug.Size = Vector3.new(d.Size.X, cutY - bottom, d.Size.Z)
 									plug.CFrame = cf + Vector3.new(0, (bottom + cutY) / 2 - p.Y, 0)
 									plug.Parent = plugs
-									table.insert(movers, { inst = plug, cf = plug.CFrame, plug = true, transparency = plug.Transparency, drop = SINK })
+									table.insert(
+										movers,
+										{
+											inst = plug,
+											cf = plug.CFrame,
+											plug = true,
+											transparency = plug.Transparency,
+											drop = SINK,
+										}
+									)
 								end
 								d.Size = Vector3.new(d.Size.X, top - cutY, d.Size.Z)
 								d.CFrame = cf + Vector3.new(0, (cutY - bottom) / 2, 0)
@@ -922,7 +974,16 @@ function Track.stands(): Stands
 								keep(d)
 								d.CanCollide = false
 								if seen and d.Transparency < 1 then
-									table.insert(movers, { inst = d, cf = d.CFrame, plug = false, transparency = d.Transparency, drop = math.max(SINK, top - floorY + 2) })
+									table.insert(
+										movers,
+										{
+											inst = d,
+											cf = d.CFrame,
+											plug = false,
+											transparency = d.Transparency,
+											drop = math.max(SINK, top - floorY + 2),
+										}
+									)
 								else
 									d.Transparency = 1
 								end
