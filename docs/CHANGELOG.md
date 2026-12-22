@@ -12,6 +12,26 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 21, 2026 (23:00 PT) - ohBabamiki + Claude
+
+### Chariot Race: new chariots, standing drivers in first person, test players instead of built-in bots, balustrade with braziers (repo change)
+
+Files: `src/minigames/ChariotRace/init.luau`, `Chariot.luau`, `Drivers.luau`, `Track.luau`, `src/client/ChariotRaceClient.client.luau`, `src/server/Gatehouses.luau`, `src/shared/Net/Remotes.luau` (new `ChariotRaceDrive`: throttle and steer, `Guard.number(-1, 1)` each, gap 0.03).
+
+- Start: the countdown waits until the finish line and its banner have rolled all the way out (at most 10 s).
+- Gates: `Gatehouses.setCleared(on)` is now public. Chariot Race calls it before the wall is cut, so the plank gate doors are back in place and sink with the wall (they were left standing on the track).
+- Bots: the BotKit bots built into the race are gone. Studio test players (admin menu) are in `ctx.Players` and each gets a chariot; `Drivers` steers them (own pace and lane, overtakes, whip). They can win like in the other modes. With test players off, only real players race.
+- Chariots: curved breastwork in the faction colour with gold rim and emblem, hand rails, pennant, spoked wheels (radius 2.6), yoke and reins. Horses rebuilt (five coats, matched pairs, mane, tail, tack); new Motor6D kinds `neck` and `tail` animated by the client.
+- Drivers stand: no VehicleSeat. `Chariot.mount` welds the character's root to the chariot Root (RootPriority 127, server keeps the physics) and sets PlatformStand; `Chariot.unseat` undoes it.
+- Driving input: the seat's throttle and steer did not reach the server in Studio (cause not found). The client now sends throttle and steer on `ChariotRaceDrive` (keyboard, gamepad stick, or the default controls' move vector for touch). The server takes them only from the driver welded to a chariot in this race; speed, turning and position stay on the server.
+- Handling: steering is eased (7 per second), the car leans into turns (up to 7 degrees) and rocks back under acceleration.
+- Camera: drivers are held in first person (LockFirstPerson) while `ChariotRacing` is true; the client turns the camera with the chariot each frame. Back to Classic at the finish.
+- Finish: when the race ends every driver is released and moved to the Emperor's Box at once (0.15 s after the weld is cut, checked again 0.35 s later).
+- Whip cooldown 1 s (was 7). The boost still lasts 2.2 s, so it can be kept up all race.
+- Pool: the water now reaches the rim (terrain water to r 109.8 and a flat sheet under it). The rim is a marble balustrade with 24 pedestals; a tall iron brazier rises out of each pedestal once the pool is open (`Built.braziers`) and sinks at the end.
+
+Tested in Studio (Dec 21): start after the banner, gate doors gone with the wall, a full race with 15 test players, driving and steering by keyboard, a full solo race with the move to the box at the finish, whip twice a second apart, water to the rim, balustrade and lit braziers, first-person lock at the start. Not seen: touch and gamepad input, the braziers rising and sinking, the first-person release at the finish, the wall and gates coming back up, a multi-client test (networking changed: do one before the live install).
+
 ## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
 
 ### Spinning Cube overhaul: a die held by lightning in a ring on the scoreboard chains (repo change)
