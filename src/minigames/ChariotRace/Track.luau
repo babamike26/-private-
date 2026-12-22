@@ -234,23 +234,93 @@ function Track.build(parent: Instance, floorY: number): Built
 		end
 	end
 
-	-- no fences: a low marble rim at the water's edge; the back wall under the stands is the outer edge
-	edgeWall(model, "PoolRim", PIT_R + 1 - R, floorY, 1.2, 2, MARBLE, Enum.Material.Marble, 9)
-
-	-- tall iron braziers all the way round the pool, standing on the marble rim. They start sunk in the ground
-	-- and are raised once the pool is open (Built.braziers), then burn for the whole race.
-	local IRON = Color3.fromRGB(46, 43, 42)
+	-- the pool's edge: a marble balustrade all the way round (a base course with a bronze band, turned
+	-- balusters and a rail) with a pedestal every 15 degrees. A tall iron brazier is built into each pedestal:
+	-- it starts down inside it and is raised once the pool is open (Built.braziers), then burns for the race.
+	-- Everything stays inside r 111, the inner edge of the racing surface.
+	local RIM_D = PIT_R + 1 - R -- the base course's centre line, as a track offset
+	edgeWall(model, "PoolRim", RIM_D, floorY, 1.4, 2, MARBLE, Enum.Material.Marble, 9)
+	edgeWall(model, "PoolRimBand", RIM_D + 1.02, floorY + 0.5, 0.4, 0.14, BRONZE, Enum.Material.Metal, 9)
+	edgeWall(model, "PoolRail", RIM_D - 0.1, floorY + 3, 0.5, 1.5, MARBLE, Enum.Material.Marble, 9)
+	edgeWall(model, "PoolRailCap", RIM_D - 0.1, floorY + 3.5, 0.2, 1.9, STONE, Enum.Material.Marble, 9)
 	local BRAZIERS = 24
-	local BRAZIER_R = PIT_R + 0.4
-	local BRAZIER_TOP = 19 -- the rim of the fire bowl above the sand
-	local BRAZIER_SINK = BRAZIER_TOP + 9
+	local BALUSTERS = 9 -- between two pedestals
+	local RIM_R = PIT_R + 0.9
+	for k = 0, BRAZIERS * (BALUSTERS + 1) - 1 do
+		if k % (BALUSTERS + 1) ~= 0 then
+			local a = (k / (BALUSTERS + 1) + 0.5) / BRAZIERS * 2 * math.pi
+			local at = Vector3.new(math.cos(a), 0, math.sin(a)) * RIM_R
+			part(
+				model,
+				"Baluster",
+				Vector3.new(1.6, 0.9, 0.9),
+				CFrame.new(at.X, floorY + 2.2, at.Z) * UP,
+				MARBLE,
+				Enum.Material.Marble,
+				Enum.PartType.Cylinder
+			)
+			part(
+				model,
+				"BalusterBelly",
+				Vector3.new(1.15, 1.15, 1.15),
+				CFrame.new(at.X, floorY + 2, at.Z),
+				MARBLE,
+				Enum.Material.Marble,
+				Enum.PartType.Ball
+			)
+		end
+	end
+
+	local IRON = Color3.fromRGB(46, 43, 42)
+	local BRAZIER_R = PIT_R + 0.1
+	local PEDESTAL_TOP = 5.2 -- above the sand
+	local BRAZIER_TOP = 22 -- the rim of the fire bowl above the sand
+	local BRAZIER_SINK = BRAZIER_TOP - PEDESTAL_TOP + 5.5
 	local braziers = Instance.new("Model")
 	braziers.Name = "RimBraziers"
 	braziers.Parent = model
 	local brazierFires: { Instance } = {}
 	for k = 0, BRAZIERS - 1 do
 		local a = (k + 0.5) / BRAZIERS * 2 * math.pi
-		local at = Vector3.new(math.cos(a), 0, math.sin(a)) * BRAZIER_R
+		local out = Vector3.new(math.cos(a), 0, math.sin(a))
+		local at = out * BRAZIER_R
+		-- the pedestal: part of the balustrade, with a moulded foot and cap, a bronze boss toward the track and
+		-- a dark socket in the top that the brazier comes up through
+		local face = CFrame.lookAt(at, at + out)
+		local function block(
+			name: string,
+			size: Vector3,
+			y: number,
+			color: Color3,
+			mat: Enum.Material,
+			off: Vector3?
+		): Part
+			return part(
+				model,
+				name,
+				size,
+				face * CFrame.new(off or Vector3.zero) + Vector3.new(0, floorY + y, 0),
+				color,
+				mat
+			)
+		end
+		block("PedestalFoot", Vector3.new(4, 0.7, 3), 0.35, STONE, Enum.Material.Marble)
+		block("Pedestal", Vector3.new(3.4, 3.9, 2.6), 2.65, MARBLE, Enum.Material.Marble)
+		block("PedestalCap", Vector3.new(4, 0.6, 3), 4.9, STONE, Enum.Material.Marble)
+		block("PedestalPanel", Vector3.new(2.2, 2.4, 0.2), 2.7, BRONZE, Enum.Material.Metal, Vector3.new(0, 0, -1.32))
+		local boss =
+			block("PedestalBoss", Vector3.new(1.1, 1.1, 1.1), 2.7, GOLD, Enum.Material.Metal, Vector3.new(0, 0, -1.5))
+		boss.Shape = Enum.PartType.Ball
+		part(
+			model,
+			"PedestalSocket",
+			Vector3.new(0.12, 2.2, 2.2),
+			CFrame.new(at.X, floorY + PEDESTAL_TOP + 0.02, at.Z) * UP,
+			Color3.fromRGB(20, 18, 17),
+			Enum.Material.Metal,
+			Enum.PartType.Cylinder
+		)
+
 		local function col(
 			name: string,
 			radius: number,
@@ -269,60 +339,77 @@ function Track.build(parent: Instance, floorY: number): Built
 				Enum.PartType.Cylinder
 			)
 		end
-		col("BrazierPlinth", 1.25, 1.2, 2.4, BRONZE, Enum.Material.Metal)
-		col("BrazierStem", 0.5, 2.4, BRAZIER_TOP - 2.6, IRON, Enum.Material.Metal)
-		for _, y in ipairs({ 6, 10.5, 15 }) do
-			col("BrazierBand", 0.8, y, y + 0.6, BRONZE, Enum.Material.Metal)
-		end
-		-- three iron legs splay out from the stem to the plinth
+		local P = PEDESTAL_TOP
+		col("BrazierPlinth", 1.05, P, P + 0.7, BRONZE, Enum.Material.Metal)
+		col("BrazierStem", 0.42, P + 0.7, BRAZIER_TOP - 3, IRON, Enum.Material.Metal)
+		col("BrazierKnop", 0.8, P + 5.2, P + 6.2, BRONZE, Enum.Material.Metal)
+		col("BrazierDish", 1.5, P + 8.6, P + 8.95, BRONZE, Enum.Material.Metal)
+		col("BrazierBand", 0.7, BRAZIER_TOP - 5.2, BRAZIER_TOP - 4.6, BRONZE, Enum.Material.Metal)
+		-- three iron legs sweep from the knop down to the plinth, three arms up from the dish to the bowl
 		for leg = 0, 2 do
 			local la = a + leg / 3 * 2 * math.pi
-			local foot = at + Vector3.new(math.cos(la), 0, math.sin(la)) * 1.1 + Vector3.new(0, floorY + 2.4, 0)
-			local top = at + Vector3.new(0, floorY + 7.5, 0)
-			part(
-				braziers,
+			local dir = Vector3.new(math.cos(la), 0, math.sin(la))
+			local function rod(name: string, from: Vector3, to: Vector3)
+				part(
+					braziers,
+					name,
+					Vector3.new(0.3, 0.3, (to - from).Magnitude),
+					CFrame.lookAt((from + to) / 2, to),
+					IRON,
+					Enum.Material.Metal
+				)
+			end
+			rod(
 				"BrazierLeg",
-				Vector3.new(0.35, 0.35, (top - foot).Magnitude),
-				CFrame.lookAt((foot + top) / 2, top),
-				IRON,
-				Enum.Material.Metal
+				at + dir * 1 + Vector3.new(0, floorY + P + 0.7, 0),
+				at + Vector3.new(0, floorY + P + 5.4, 0)
+			)
+			rod(
+				"BrazierArm",
+				at + dir * 1.4 + Vector3.new(0, floorY + P + 8.9, 0),
+				at + dir * 1.9 + Vector3.new(0, floorY + BRAZIER_TOP - 1.4, 0)
 			)
 		end
-		-- the fire bowl: a flared iron basket with a bronze rim, spikes and glowing coals
-		col("BrazierCup", 1.3, BRAZIER_TOP - 2.6, BRAZIER_TOP - 1.6, IRON, Enum.Material.Metal)
-		col("BrazierBowl", 2.2, BRAZIER_TOP - 1.6, BRAZIER_TOP - 0.4, IRON, Enum.Material.Metal)
-		col("BrazierRim", 2.6, BRAZIER_TOP - 0.4, BRAZIER_TOP, BRONZE, Enum.Material.Metal)
-		for spike = 0, 5 do
-			local sa = spike / 6 * 2 * math.pi
-			local sp = at + Vector3.new(math.cos(sa), 0, math.sin(sa)) * 2.4
+		-- the fire bowl: an iron cup and bowl with a bronze rim, a crown of flared bars, glowing coals
+		col("BrazierCup", 1.1, BRAZIER_TOP - 3, BRAZIER_TOP - 1.8, IRON, Enum.Material.Metal)
+		col("BrazierBowl", 2.1, BRAZIER_TOP - 1.8, BRAZIER_TOP - 0.4, IRON, Enum.Material.Metal)
+		col("BrazierRim", 2.5, BRAZIER_TOP - 0.4, BRAZIER_TOP, BRONZE, Enum.Material.Metal)
+		for bar = 0, 7 do
+			local sa = bar / 8 * 2 * math.pi
+			local dir = Vector3.new(math.cos(sa), 0, math.sin(sa))
+			local from = at + dir * 2.2 + Vector3.new(0, floorY + BRAZIER_TOP, 0)
+			local to = at + dir * 3 + Vector3.new(0, floorY + BRAZIER_TOP + 2.2, 0)
 			part(
 				braziers,
-				"BrazierSpike",
-				Vector3.new(0.3, 1.5, 0.3),
-				CFrame.new(sp.X, floorY + BRAZIER_TOP + 0.7, sp.Z),
+				"BrazierCrown",
+				Vector3.new(0.28, 0.28, (to - from).Magnitude),
+				CFrame.lookAt((from + to) / 2, to),
 				IRON,
 				Enum.Material.Metal
 			)
+			local tip =
+				part(braziers, "BrazierTip", Vector3.new(0.5, 0.5, 0.5), CFrame.new(to), BRONZE, Enum.Material.Metal)
+			tip.Shape = Enum.PartType.Ball
 		end
 		local coals = col(
 			"BrazierCoals",
-			2,
+			1.9,
 			BRAZIER_TOP - 0.1,
-			BRAZIER_TOP + 0.3,
+			BRAZIER_TOP + 0.35,
 			Color3.fromRGB(255, 120, 30),
 			Enum.Material.Neon
 		)
 		coals.CastShadow = false
 		local fire = Instance.new("Fire")
-		fire.Heat = 13
-		fire.Size = 11
+		fire.Heat = 14
+		fire.Size = 12
 		fire.Color = Color3.fromRGB(255, 150, 50)
 		fire.SecondaryColor = Color3.fromRGB(255, 80, 20)
 		fire.Enabled = false
 		fire.Parent = coals
 		local glow = Instance.new("PointLight")
 		glow.Color = Color3.fromRGB(255, 190, 120)
-		glow.Range = 38
+		glow.Range = 40
 		glow.Brightness = 1.1
 		glow.Enabled = false
 		glow.Parent = coals
