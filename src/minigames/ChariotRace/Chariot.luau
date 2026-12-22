@@ -9,9 +9,8 @@
 -- necks, tails and the wheels hang on Motor6Ds (Kind = leg / body / neck / tail / wheel); ChariotRaceClient
 -- animates them on each client from the Root speed.
 --
--- Players sit in a VehicleSeat: its ThrottleFloat (W/S) and SteerFloat (A/D) replicate to the server. That
--- stopped arriving in Studio (Dec 2026), so ChariotRaceClient also sends the same two numbers on the
--- ChariotRaceDrive remote and the server uses them when the seat reports nothing. Studio test players sit in the same seat; Drivers
+-- Drivers stand in the car, welded to Root (Chariot.mount); there is no seat. ChariotRaceClient sends throttle
+-- and steer (-1 .. 1) on the ChariotRaceDrive remote. Studio test players stand in the same way; Drivers
 -- sets botThrottle and botGoal for them.
 --
 -- Contact: the track edges are walls (Track.HALF_WIDTH minus half a chariot). A glancing hit scrapes
@@ -46,6 +45,9 @@ Chariot.FACTIONS = { -- the four circus factions (factiones)
 }
 
 local ROOT_HEIGHT = 1 -- Root centre above the sand
+local CAR_FLOOR_TOP = 3 -- top of the car's floor above the sand
+local STAND_Z = 6.9 -- where the driver stands, behind the pivot
+local STEER_EASE = 7 -- how fast the applied steering follows the input (per second)
 local CIRCLE_R = 4.5
 local CIRCLE_OFFSET = 5 -- circle centres in front of / behind the pivot
 local WOOD = Color3.fromRGB(120, 35, 30)
@@ -69,7 +71,11 @@ local HORSE_COATS = {
 export type Chariot = {
 	model: Model,
 	root: Part,
-	seat: VehicleSeat,
+	riderWeld: WeldConstraint?,
+	rider: Humanoid?,
+	steerNow: number, -- the steering actually applied: eased toward the input so the chariot swings, not snaps
+	lean: number,
+	pitch: number,
 	alignPos: AlignPosition,
 	alignOri: AlignOrientation,
 	dust: ParticleEmitter,
@@ -86,7 +92,7 @@ export type Chariot = {
 	-- input
 	botThrottle: number,
 	botGoal: Vector3?, -- bots steer toward this point every frame (set by the bot brain)
-	inThrottle: number, -- the driver's keys as their client sent them (ChariotRaceDrive), used when the seat reports nothing
+	inThrottle: number, -- the driver's keys as their client sent them (ChariotRaceDrive)
 	inSteer: number,
 	inputAt: number,
 	throttle: number, -- last applied input (for bots and debugging)
@@ -167,7 +173,7 @@ end
 Chariot.forwardOf = forwardOf
 
 -- Builds a chariot at flat position `pos` facing `yaw`. isBot: its driver is a Studio test player, steered by
--- ChariotRace.Drivers (botThrottle, botGoal) instead of the seat.
+-- ChariotRace.Drivers (botThrottle, botGoal) instead of the remote.
 function Chariot.new(
 	parent: Instance,
 	floorY: number,
@@ -187,6 +193,7 @@ function Chariot.new(
 	local root = newPart(m, "Root", Vector3.new(4, 1, 8), at(0, ROOT_HEIGHT, 0), color, Enum.Material.SmoothPlastic)
 	root.Transparency = 1
 	root.Massless = false
+	root.RootPriority = 127 -- stays the root of the assembly when a driver is welded on, so the server keeps the physics
 	m.PrimaryPart = root
 
 	local statics: { BasePart } = {}
@@ -349,22 +356,6 @@ function Chariot.new(
 			Enum.PartType.Ball
 		)
 	end
-
-	-- driver's seat (players and test players sit here)
-	local seat = Instance.new("VehicleSeat")
-	seat.Name = "DriverSeat"
-	seat.Size = Vector3.new(2, 0.6, 2)
-	seat.CFrame = at(0, 3.3, 6.8)
-	seat.Anchored = true
-	seat.CanCollide = false
-	seat.CanTouch = false -- drivers are seated by the server only
-	seat.Massless = true
-	seat.Transparency = 1
-	seat.MaxSpeed = 0
-	seat.Torque = 0
-	seat.HeadsUpDisplay = false
-	seat.Parent = m
-	static(seat)
 
 	-- ===== two horses (in front, at -Z), a matched pair =====
 	local coat = HORSE_COATS[math.random(1, #HORSE_COATS)]
@@ -547,7 +538,11 @@ function Chariot.new(
 	return {
 		model = m,
 		root = root,
-		seat = seat,
+		riderWeld = nil,
+		rider = nil,
+		steerNow = 0,
+		lean = 0,
+		pitch = 0,
 		alignPos = alignPos,
 		alignOri = alignOri,
 		dust = dust,
@@ -614,8 +609,7 @@ end
 function Chariot.step(c: Chariot, dt: number, now: number, locked: boolean)
 	local throttle, steer = 0, 0
 	if c.driver and not c.isBot then
-		throttle, steer = c.seat.ThrottleFloat, c.seat.SteerFloat
-		if throttle == 0 and steer == 0 and now - c.inputAt < 0.6 then
+		if now - c.inputAt < 0.6 then
 			throttle, steer = c.inThrottle, c.inSteer
 		end
 	else
@@ -638,6 +632,9 @@ function Chariot.step(c: Chariot, dt: number, now: number, locked: boolean)
 		throttle = math.min(throttle, 0.3)
 	end
 	c.throttle, c.steer = throttle, steer
+	c.steerNow += (steer - c.steerNow) * math.min(1, dt * STEER_EASE)
+	steer = c.steerNow
+	local speedBefore = c.speed
 
 	-- speed
 	local top = Chariot.MAX_SPEED * (if now < c.whipUntil then Chariot.WHIP_BOOST else 1)
@@ -689,6 +686,12 @@ function Chariot.step(c: Chariot, dt: number, now: number, locked: boolean)
 	end
 	c.speed = speed
 	c.pos = pos
+	-- the car leans into a turn and rocks back a little as the horses pull away; both eased
+	local k = math.min(1, dt * 5)
+	local pace = math.clamp(speed / Chariot.MAX_SPEED, 0, 1)
+	c.lean += (c.steerNow * pace * math.rad(7) - c.lean) * k
+	local accel = math.clamp((speed - speedBefore) / math.max(dt, 1e-3), -40, 40)
+	c.pitch += (accel / 40 * math.rad(3) - c.pitch) * k
 	c.dist += Track.delta(c.s, s)
 	c.s, c.d = s, d
 
@@ -706,7 +709,7 @@ function Chariot.pose(c: Chariot, now: number)
 		local tip = math.sin(math.clamp(t * 3, 0, 1) * math.pi / 2) * (1 - math.clamp((t - 0.8) * 5, 0, 1))
 		cf *= CFrame.new(0, tip * 1.5, 0) * CFrame.Angles(0, 0, tip * math.rad(55))
 	else
-		cf *= CFrame.Angles(0, 0, c.steer * math.clamp(c.speed / Chariot.MAX_SPEED, 0, 1) * math.rad(4))
+		cf *= CFrame.Angles(c.pitch, 0, c.lean)
 	end
 	c.alignPos.Position = cf.Position
 	c.alignOri.CFrame = cf.Rotation
@@ -717,7 +720,7 @@ function Chariot.pose(c: Chariot, now: number)
 		c.dust.Enabled = dusty
 		c.hooves.Volume = if dusty then 0.7 else 0
 	end
-	-- a seated player can hand physics to their client; keep the server in charge
+	-- a welded-on driver can hand physics to their client; keep the server in charge
 	pcall(function()
 		if c.root:GetNetworkOwner() ~= nil then
 			c.root:SetNetworkOwner(nil)
@@ -773,16 +776,56 @@ function Chariot.collide(a: Chariot, b: Chariot, now: number)
 	b.speed = math.max(0, vb2:Dot(fb))
 end
 
--- frees the driver (a seated character is welded to the seat)
+-- Stands a character in the car and welds it to the chariot: no seat, the driver stands like a Roman
+-- charioteer. PlatformStand keeps the Humanoid from walking or balancing against the weld. True if it is riding.
+function Chariot.mount(c: Chariot, character: Model): boolean
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not hrp or not hrp:IsA("BasePart") or humanoid.Health <= 0 then
+		return false
+	end
+	local weld = c.riderWeld
+	if weld and weld.Parent and weld.Part1 == hrp then
+		if not humanoid.PlatformStand then
+			humanoid.PlatformStand = true
+		end
+		return true
+	end
+	Chariot.unseat(c)
+	humanoid.Sit = false
+	humanoid.PlatformStand = true
+	local up = if humanoid.RigType == Enum.HumanoidRigType.R15 then humanoid.HipHeight + hrp.Size.Y / 2 else 3
+	character:PivotTo(c.root.CFrame * CFrame.new(0, CAR_FLOOR_TOP - ROOT_HEIGHT + up, STAND_Z))
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
+	local w = Instance.new("WeldConstraint")
+	w.Name = "RiderWeld"
+	w.Part0 = c.root
+	w.Part1 = hrp
+	w.Parent = c.root
+	c.riderWeld = w
+	c.rider = humanoid
+	return true
+end
+
+function Chariot.isRiding(c: Chariot, character: Model?): boolean
+	local weld = c.riderWeld
+	local hrp = character and character:FindFirstChild("HumanoidRootPart")
+	return weld ~= nil and weld.Parent ~= nil and hrp ~= nil and weld.Part1 == hrp
+end
+
+-- frees the driver
 function Chariot.unseat(c: Chariot)
-	local occupant = c.seat.Occupant
-	if occupant then
-		occupant.Sit = false
+	local weld = c.riderWeld
+	if weld then
+		weld:Destroy()
+		c.riderWeld = nil
 	end
-	local w = c.seat:FindFirstChild("SeatWeld")
-	if w then
-		w:Destroy()
+	local humanoid = c.rider
+	if humanoid and humanoid.Parent then
+		humanoid.PlatformStand = false
 	end
+	c.rider = nil
 end
 
 function Chariot.destroy(c: Chariot)

@@ -1,7 +1,7 @@
 --!strict
 -- ChariotRace (ModuleScript in ServerStorage > MiniGames)
--- A chariot race round the open, water-filled pit in the middle of the arena. Every player drives a two-horse chariot
--- (W/S throttle, A/D steer, Space / ButtonX / the on-screen button cracks the whip). LAPS laps,
+-- A chariot race round the open, water-filled pit in the middle of the arena. Every player drives a two-horse chariot,
+-- standing in the car (W/S throttle, A/D steer, Space / ButtonX / the on-screen button cracks the whip). LAPS laps,
 -- counter-clockwise from the start line in front of the Emperor's Box. Hit a wall or get rammed in the
 -- side too hard and your chariot is wrecked for a few seconds (naufragium). There are no built-in
 -- bots: turn on "Test players" in the admin menu and they race too, each in a chariot of their own (Drivers).
@@ -175,22 +175,19 @@ function ChariotRace.Run(ctx: any): { Player }
 				table.insert(drivers, Drivers.new(c))
 			end
 		end
-		-- test players stay put in their seats: no wandering, no jumping out
+		-- test players stay put in their chariots: no wandering
 		TestBots.setGoal(function(bot: any, pos: Vector3): Vector3?
 			bot._stuck = 0
 			bot._detourUntil = 0
 			return pos
 		end)
 
-		-- seat the players. Jumping is turned off so a player can't hop out (the client also blocks it).
+		-- stand the drivers in their chariots (welded on). Jumping is turned off as well.
 		local function seat(player: Player)
 			local c = byPlayer[player]
 			local character = player.Character
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 			if not c or not c.driver or not character or not humanoid or humanoid.Health <= 0 then
-				return
-			end
-			if c.seat.Occupant == humanoid then
 				return
 			end
 			if not saved[player] then
@@ -204,9 +201,7 @@ function ChariotRace.Run(ctx: any): { Player }
 			humanoid.UseJumpPower = true
 			humanoid.JumpPower = 0
 			humanoid.JumpHeight = 0
-			humanoid.Sit = false
-			character:PivotTo(c.seat.CFrame + Vector3.new(0, 3, 0))
-			c.seat:Sit(humanoid)
+			Chariot.mount(c, character)
 		end
 		for _, player in ipairs(players) do
 			setAttr(player, "ChariotLaps", LAPS)
@@ -226,9 +221,7 @@ function ChariotRace.Run(ctx: any): { Player }
 				if not whipGate:check(player, ...) or not racing or not c or c.driver ~= player then
 					return
 				end
-				local character = player.Character
-				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-				if not humanoid or c.seat.Occupant ~= humanoid then
+				if not Chariot.isRiding(c, player.Character) then
 					return
 				end
 				if Chariot.whip(c, os.clock()) then
@@ -247,9 +240,7 @@ function ChariotRace.Run(ctx: any): { Player }
 				if not valid or not c or c.driver ~= player or c.isBot then
 					return
 				end
-				local character = player.Character
-				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-				if not humanoid or c.seat.Occupant ~= humanoid then
+				if not Chariot.isRiding(c, player.Character) then
 					return
 				end
 				c.inThrottle, c.inSteer, c.inputAt = throttle, steer, os.clock()
