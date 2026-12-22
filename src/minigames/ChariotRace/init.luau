@@ -33,6 +33,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
 local RunService = game:GetService("RunService")
 
+local Gatehouses = require(game:GetService("ServerScriptService"):WaitForChild("Gatehouses"))
 local Chariot = require(script.Chariot)
 local Drivers = require(script.Drivers)
 local Track = require(script.Track)
@@ -136,9 +137,15 @@ function ChariotRace.Run(ctx: any): { Player }
 		local built = Track.build(arena, floorY)
 		pit.attach(built.island)
 		task.spawn(pit.open, 4)
+		-- the plank gate doors are put back before the wall is cut, so they sink with it
+		Gatehouses.setCleared(true)
 		task.spawn(stands.open, 4)
 		rollFinish = built.finish
-		task.delay(2.5, built.finish, 1, 3)
+		local bannerOut = false
+		task.delay(2.5, function()
+			pcall(built.finish, 1, 3)
+			bannerOut = true
+		end)
 
 		-- grid: players in random order, then bots
 		local players = table.clone(ctx.Players) :: { Player }
@@ -309,6 +316,13 @@ function ChariotRace.Run(ctx: any): { Player }
 
 		if round then
 			round.start()
+		end
+
+		-- the start waits until the finish line and its banner have rolled all the way out
+		local waitUntil = os.clock() + 10
+		while not bannerOut and os.clock() < waitUntil do
+			ctx.SetStatus("Chariot Race | " .. LAPS .. " laps | Drivers, to the line...")
+			task.wait(0.1)
 		end
 
 		-- countdown on the grid

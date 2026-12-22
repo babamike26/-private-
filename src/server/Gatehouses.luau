@@ -299,7 +299,10 @@ function Gatehouses.move(open: boolean, seconds: number)
 	end
 end
 
-local function setCleared(on: boolean)
+-- hides the archways and shows the plank doors again (true), or the reverse. Runs by itself when a CLEAR_FOR
+-- game's folder appears; a game calls it first when it needs the doors back before it touches the wall.
+function Gatehouses.setCleared(on: boolean)
+	Gatehouses.get()
 	if on == cleared then
 		return
 	end
@@ -365,7 +368,7 @@ function Gatehouses.get(): { Gate }
 					need = true
 				end
 			end
-			setCleared(need)
+			Gatehouses.setCleared(need)
 		end
 		arenas.ChildAdded:Connect(check)
 		arenas.ChildRemoved:Connect(function()
