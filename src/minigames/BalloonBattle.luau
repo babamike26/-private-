@@ -714,55 +714,124 @@ function BalloonBattle.Run(ctx: any): { Player }
 		Debris:AddItem(blast, 2.5)
 	end
 
-	-- the cannon's report: a flash and a bang at the muzzle and a cloud of smoke that hangs where it was fired
-	local function report(from: Vector3, dir: Vector3)
-		local at = part(folder, "MuzzleBlast", Vector3.one, CFrame.lookAt(from, from + dir), IRON, Enum.Material.Metal)
-		at.Transparency = 1
-		at.CanQuery = false
-		local face = Instance.new("Attachment")
-		face.CFrame = CFrame.Angles(math.rad(-90), 0, 0) -- emitters fire along the attachment's Y: turn it to the front
-		face.Parent = at
+	-- the cannon's report, in layers that ride on the muzzle so they stay with a moving balloon: a flash, a
+	-- fast jet of smoke straight out of the barrel, a slow cloud that billows and rises ahead of it, a spray
+	-- of embers, a puff from the touch hole and a wisp that curls out of the barrel afterwards. The cloud
+	-- starts thin and well ahead of the gun so the gunner's first-person view clears within about a second.
+	local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
+	local FIRE = "rbxasset://textures/particles/fire_main.dds"
+	local function keys(...: number): NumberSequence
+		local list = { ... }
+		local points = {}
+		for i = 1, #list, 2 do
+			table.insert(points, NumberSequenceKeypoint.new(list[i], list[i + 1]))
+		end
+		return NumberSequence.new(points)
+	end
+	local function report(b: Balloon)
+		local swivel = b.aim.Part1
+		if not swivel then
+			return
+		end
+		-- emitters fire along their attachment's Y: the muzzle's is turned to the front
+		local mouth = Instance.new("Attachment")
+		mouth.Name = "MuzzleBlast"
+		mouth.CFrame = CFrame.new(b.muzzleOffset) * CFrame.Angles(math.rad(-90), 0, 0)
+		mouth.Parent = swivel
+		local vent = Instance.new("Attachment")
+		vent.Name = "TouchHole"
+		vent.CFrame = CFrame.new(0, 0.6, 0.55)
+		vent.Parent = swivel
+
 		local flash = Instance.new("ParticleEmitter")
-		flash.Color = ColorSequence.new(Color3.fromRGB(255, 240, 190), Color3.fromRGB(255, 140, 40))
+		flash.Texture = FIRE
+		flash.Color = ColorSequence.new(Color3.fromRGB(255, 244, 200), Color3.fromRGB(255, 130, 30))
 		flash.LightEmission = 1
-		flash.Brightness = 3
-		flash.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 2.6),
-			NumberSequenceKeypoint.new(0.4, 3.6),
-			NumberSequenceKeypoint.new(1, 0.4),
-		})
-		flash.Transparency = NumberSequence.new(0, 1)
-		flash.Lifetime = NumberRange.new(0.08, 0.16)
-		flash.Speed = NumberRange.new(20, 45)
-		flash.SpreadAngle = Vector2.new(16, 16)
-		flash.Parent = face
-		burst(flash, 16, 0.08)
-		local smoke = Instance.new("ParticleEmitter")
-		smoke.Color = ColorSequence.new(Color3.fromRGB(235, 232, 225), Color3.fromRGB(120, 118, 115))
-		smoke.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1.4),
-			NumberSequenceKeypoint.new(0.3, 4.5),
-			NumberSequenceKeypoint.new(1, 8),
-		})
-		smoke.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.25),
-			NumberSequenceKeypoint.new(0.5, 0.55),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		smoke.Lifetime = NumberRange.new(1.6, 2.8)
-		smoke.Speed = NumberRange.new(6, 22)
-		smoke.Drag = 3
-		smoke.Acceleration = Vector3.new(0, 2.5, 0)
-		smoke.SpreadAngle = Vector2.new(24, 24)
-		smoke.Rotation = NumberRange.new(0, 360)
-		smoke.RotSpeed = NumberRange.new(-40, 40)
-		smoke.Parent = face
-		burst(smoke, 30, 0.15)
+		flash.Brightness = 4
+		flash.Size = keys(0, 1.2, 0.3, 3.2, 1, 0.3)
+		flash.Transparency = keys(0, 0, 0.6, 0.2, 1, 1)
+		flash.Lifetime = NumberRange.new(0.06, 0.13)
+		flash.Speed = NumberRange.new(25, 55)
+		flash.SpreadAngle = Vector2.new(13, 13)
+		flash.Rotation = NumberRange.new(0, 360)
+		flash.Parent = mouth
+		burst(flash, 14, 0.06)
+
+		local jet = Instance.new("ParticleEmitter")
+		jet.Texture = SMOKE
+		jet.Color = ColorSequence.new(Color3.fromRGB(245, 242, 235), Color3.fromRGB(150, 147, 142))
+		jet.LightEmission = 0.15
+		jet.Size = keys(0, 0.7, 0.25, 3.2, 1, 6.5)
+		jet.Transparency = keys(0, 0.3, 0.4, 0.62, 1, 1)
+		jet.Lifetime = NumberRange.new(0.9, 1.7)
+		jet.Speed = NumberRange.new(45, 75)
+		jet.Drag = 4.5
+		jet.SpreadAngle = Vector2.new(7, 7)
+		jet.Rotation = NumberRange.new(0, 360)
+		jet.RotSpeed = NumberRange.new(-60, 60)
+		jet.Parent = mouth
+		burst(jet, 28, 0.12)
+
+		local cloud = Instance.new("ParticleEmitter")
+		cloud.Texture = SMOKE
+		cloud.Color = ColorSequence.new(Color3.fromRGB(225, 222, 215), Color3.fromRGB(105, 103, 100))
+		cloud.Size = keys(0, 2, 0.35, 7, 1, 12)
+		cloud.Transparency = keys(0, 0.5, 0.5, 0.72, 1, 1)
+		cloud.Lifetime = NumberRange.new(2.6, 4.2)
+		cloud.Speed = NumberRange.new(14, 26)
+		cloud.Drag = 3
+		cloud.Acceleration = Vector3.new(1.5, 1.8, 0.8)
+		cloud.SpreadAngle = Vector2.new(30, 30)
+		cloud.Rotation = NumberRange.new(0, 360)
+		cloud.RotSpeed = NumberRange.new(-25, 25)
+		cloud.Parent = mouth
+		burst(cloud, 20, 0.25)
+
+		local embers = Instance.new("ParticleEmitter")
+		embers.Color = ColorSequence.new(Color3.fromRGB(255, 210, 120), Color3.fromRGB(255, 90, 20))
+		embers.LightEmission = 1
+		embers.Brightness = 3
+		embers.Size = keys(0, 0.28, 1, 0)
+		embers.Lifetime = NumberRange.new(0.35, 0.9)
+		embers.Speed = NumberRange.new(40, 85)
+		embers.Drag = 2
+		embers.Acceleration = Vector3.new(0, -45, 0)
+		embers.SpreadAngle = Vector2.new(15, 15)
+		embers.Parent = mouth
+		burst(embers, 20, 0.05)
+
+		local wisp = Instance.new("ParticleEmitter")
+		wisp.Texture = SMOKE
+		wisp.Color = ColorSequence.new(Color3.fromRGB(215, 212, 205))
+		wisp.Size = keys(0, 0.45, 1, 2)
+		wisp.Transparency = keys(0, 0.5, 1, 1)
+		wisp.Lifetime = NumberRange.new(1, 1.7)
+		wisp.Speed = NumberRange.new(1.5, 3.5)
+		wisp.Acceleration = Vector3.new(0, 3.5, 0)
+		wisp.SpreadAngle = Vector2.new(20, 20)
+		wisp.RotSpeed = NumberRange.new(-30, 30)
+		wisp.Parent = mouth
+		task.delay(0.25, function()
+			burst(wisp, 26, 1.8)
+		end)
+
+		local puff = Instance.new("ParticleEmitter")
+		puff.Texture = SMOKE
+		puff.Color = ColorSequence.new(Color3.fromRGB(240, 238, 230))
+		puff.Size = keys(0, 0.3, 1, 1.7)
+		puff.Transparency = keys(0, 0.4, 1, 1)
+		puff.Lifetime = NumberRange.new(0.5, 0.9)
+		puff.Speed = NumberRange.new(6, 11)
+		puff.Drag = 3
+		puff.SpreadAngle = Vector2.new(14, 14)
+		puff.Parent = vent
+		burst(puff, 8, 0.05)
+
 		local glow = Instance.new("PointLight")
 		glow.Color = Color3.fromRGB(255, 190, 90)
 		glow.Brightness = 2.5
 		glow.Range = 14
-		glow.Parent = at
+		glow.Parent = mouth
 		task.delay(0.09, function()
 			glow:Destroy()
 		end)
@@ -772,9 +841,10 @@ function BalloonBattle.Run(ctx: any): { Player }
 		bang.PlaybackSpeed = 0.62 + math.random() * 0.12
 		bang.RollOffMinDistance = 40
 		bang.RollOffMaxDistance = 700
-		bang.Parent = at
+		bang.Parent = mouth
 		bang:Play()
-		Debris:AddItem(at, 4)
+		Debris:AddItem(mouth, 6.5)
+		Debris:AddItem(vent, 3)
 	end
 
 	-- cuts one rope: the constraint goes and a loose length of rope falls away
@@ -950,16 +1020,17 @@ function BalloonBattle.Run(ctx: any): { Player }
 			Enum.PartType.Ball
 		)
 		p.CanQuery = false
-		local smoke = Instance.new("ParticleEmitter")
-		smoke.Color = ColorSequence.new(Color3.fromRGB(200, 200, 200))
-		smoke.Size = NumberSequence.new(1.5, 4)
-		smoke.Transparency = NumberSequence.new(0.3, 1)
-		smoke.Lifetime = NumberRange.new(0.6, 1)
-		smoke.Speed = NumberRange.new(4, 8)
-		smoke.Rate = 0
-		smoke.Parent = p
-		smoke:Emit(12)
-		report(from, barrel.LookVector)
+		-- a thin trail behind the shell, so its arc can be followed
+		local trail = Instance.new("ParticleEmitter")
+		trail.Texture = SMOKE
+		trail.Color = ColorSequence.new(Color3.fromRGB(205, 202, 196))
+		trail.Size = keys(0, 0.5, 1, 1.6)
+		trail.Transparency = keys(0, 0.55, 1, 1)
+		trail.Lifetime = NumberRange.new(0.5, 0.9)
+		trail.Speed = NumberRange.new(0, 1)
+		trail.Rate = 45
+		trail.Parent = p
+		report(b)
 		table.insert(balls, { part = p, pos = from, vel = vel, by = player, born = now })
 	end)
 
