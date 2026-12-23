@@ -1,4 +1,4 @@
-# Pull requests: check-in, checks, grading, merge
+# Pull requests: check-in, checks, review, merge
 
 ## Before every push
 
@@ -34,19 +34,29 @@ Report the results to your human in plain words.
 - Add any label only after your human says yes in chat. Never edit the check scripts or `.github/` to get past a
   failure.
 
-## Grade by risk (agreed Dec 17, 2026, mailbox J-017)
+## Review by risk
 
-Full PR grading (the strict grading loop, merge only at A or B with a Pass) is needed when a PR:
+A PR is risky when it:
 
 - touches a core system: `src/server/GameLoop.server.luau` or the ctx contract, `src/server/AdminServer.server.luau`,
   `src/shared/BotKit`, `src/shared/TestBots.luau`, `src/shared/ModelAssets.luau` layout, or `default.project.json`;
 - touches saves: DataStoreService, saved leaderstats, purchases;
 - touches CI: `.github/`, `tools/safety_check.py`, `tools/review_check.py`, the test runner;
-- touches netcode: a new or changed RemoteEvent/RemoteFunction handler, network ownership, client-trusted values;
-- or changes more than about 300 lines (`git diff --shortstat origin/main...HEAD`, not counting
-  `docs/CHANGELOG.md`).
+- touches netcode: a new or changed RemoteEvent/RemoteFunction handler, network ownership, client-trusted values.
 
-Every other PR merges when safety-check and review-grade pass. If unsure, grade it.
+J-Rose's PRs (since Dec 21, 2026, issue #102):
+
+- Every PR gets one goal check: a different model than the one that built the PR checks that it does what the job
+  asked. There is no grading loop.
+- A risky PR gets a strict grade as its one review, and merges only on a Pass. Size alone does not make a PR risky.
+- Merge when CI is green and the review passed.
+
+Mike's PRs (agreed Dec 17, 2026, mailbox J-017):
+
+- A risky PR, or one that changes more than about 300 lines (`git diff --shortstat origin/main...HEAD`, not counting
+  `docs/CHANGELOG.md`), gets full PR grading: the strict grading loop, merge only at A or B with a Pass. If unsure,
+  grade it.
+- Every other PR merges when safety-check and review-grade pass.
 
 ## Input safety in PR grading
 

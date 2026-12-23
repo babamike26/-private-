@@ -117,7 +117,8 @@ git commit -m "Add shop UI"
 git push -u origin <yourname>/<thing>
 ```
 
-Open a PR on GitHub, the other person reviews and merges. Claude Code can do the commit/push steps too —
+Open a PR on GitHub. Each person merges their own PRs after the checks and the review in
+[docs/pull-requests.md](docs/pull-requests.md) pass. Claude Code can do the commit/push steps too —
 it'll ask first.
 
 ### Avoiding stepping on each other
