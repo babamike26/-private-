@@ -212,6 +212,8 @@ opens Studio). See docs/playtest.md. QA list: docs/qa/naval-battle.md.
   by a cannonball or spear is knocked off and removed. ServerStorage attributes: `NavalBots = false` turns bots off,
   `NavalBotSkill` = Easy / Medium / Hard (default Medium). In Studio the server prints
   "Naval Battle perf: ..." every 10 s (ships + combat + bots time per frame).
+  Since Dec 18, 2026 a ship with players also gets one bot carpenter that patches holes (6 planks, waterline
+  first, `Carpentry.luau` picks the hole). Bot-only ships get none.
 - **TODO (later): smoother flood fill.** Terrain water rises in visible steps (2 terrain writes per second,
   `TERRAIN_RATE`; measured 49 writes, max 1.2 ms each, so there is headroom to raise the rate or animate the
   FloodWater part surface on top while terrain fills underneath). Requested by Jon 2026-12-13.
