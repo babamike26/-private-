@@ -4,11 +4,14 @@
 -- surface built by this script rises over the sand). Fly with the move keys, Space to rise, Q / Shift to sink.
 -- Aim with the mouse and click to fire (phone: Fire button, aims at the screen centre). Each balloon is built
 -- brick by brick; a shell blows off every brick near where it bursts, and the balloon goes down when most of
--- its envelope (60%) is gone. A damaged balloon also climbs worse (model attribute Damage, used by the
+-- its envelope (60%) is gone, when a whole side of it is gone, or when fewer than four ropes are left. The
+-- basket hangs from the envelope by eight real ropes: it swings, and tilts as ropes are cut. A damaged balloon also climbs worse (model attribute Damage, used by the
 -- client). Anyone whose basket goes below the waterline is out (blown apart, or just flown too low). Last balloon flying wins; at the time limit everyone still up wins.
 -- Meant for 3+ players (MinPlayers); for now it stays in the rotation at any player count.
--- Physics: each balloon is one welded assembly (basket floor = root) owned by its player's client, which sets
--- the BalloonLift LinearVelocity and BalloonFacing AlignOrientation (BalloonBattleClient). The server places
+-- Physics: each balloon is two assemblies owned by its player's client: the envelope (bricks welded to an
+-- invisible core, the model's PrimaryPart) and the basket (bricks welded to its floor), joined by ropes. The
+-- client sets the BalloonLift LinearVelocity and BalloonFacing AlignOrientation on the core and applies the
+-- Jolt attribute to the basket (BalloonBattleClient). The server places
 -- the balloons, seats the players, fires the cannonballs and decides hits, pops and who is out.
 -- Remote: ReplicatedStorage.BalloonBattle   ("Fire", aimPoint: Vector3)
 -- Player attributes: BalloonHealth (percent of the envelope left before it goes down). ObjectValue "BalloonBattle" under the player points at the balloon.
@@ -39,6 +42,9 @@ local ENV_H = 23 -- throat to crown
 local BLAST_R = 7 -- a shell blows off every brick this close to where it bursts
 local POP_AT = 0.4 -- the balloon goes down when this share of its envelope is left (60% blown away)
 local BRICK_LIFE = 4 -- seconds a loose brick lasts
+local SECTORS = 8 -- the envelope in eighths by direction; one rope to each; two next to each other make a side
+local MIN_ROPES = 4 -- with fewer ropes than this the basket tears loose
+local ROPE_CUT_R = 3 -- a shell bursting this close to a rope cuts it
 local START_HEIGHT = 45 -- basket floor above the sand at the start
 local START_R = 120 -- balloons start in a ring this far from the centre
 local MAX_HEIGHT = 140 -- the client keeps balloons below this (above the sand)
@@ -100,13 +106,19 @@ local function part(
 	return p
 end
 
-type Brick = { part: BasePart, weld: WeldConstraint, envelope: boolean }
+-- sector: which eighth of the envelope (by compass direction) a brick is in; hold: one of the bricks a rope is
+-- tied to (the low rings)
+type Brick = { part: BasePart, weld: WeldConstraint, envelope: boolean, sector: number?, hold: boolean }
+type Rope = { rope: RopeConstraint, sector: number, top: Attachment, bottom: Attachment }
 type Balloon = {
 	owner: Player,
 	model: Model,
 	root: BasePart, -- basket floor
 	seat: Seat,
-	centre: BasePart, -- invisible, in the middle of the envelope
+	core: BasePart, -- invisible, in the middle of the envelope: the envelope's bricks are welded to it and the lift acts on it
+	ropes: { Rope }, -- the basket hangs from the envelope by these
+	sectorLeft: { number }, -- envelope bricks left in each of the 8 sectors
+	holdLeft: { number }, -- bricks left that each sector's rope is tied to
 	muzzle: BasePart,
 	lift: LinearVelocity,
 	color: Color3,
@@ -147,17 +159,20 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 	local function at3(x: number, y: number, z: number): CFrame
 		return base * CFrame.new(x, y, z)
 	end
-	local looseEnvelope: { [BasePart]: boolean } = {} -- the bricks, and whether each is part of the envelope
+	-- the bricks: whether each is part of the envelope, its sector and whether a rope is tied to it
+	local info: { [BasePart]: { envelope: boolean, sector: number?, hold: boolean } } = {}
 	local function brick(
 		name: string,
 		size: Vector3,
 		cf: CFrame,
 		col: Color3,
 		mat: Enum.Material,
-		envelope: boolean
+		envelope: boolean,
+		sector: number?,
+		hold: boolean?
 	): Part
 		local p = part(model, name, size, cf, col, mat)
-		looseEnvelope[p] = envelope
+		info[p] = { envelope = envelope, sector = sector, hold = hold == true }
 		return p
 	end
 
@@ -231,7 +246,9 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 				cf,
 				shade(band, 0.93 + ((k * 7 + i * 3) % 5) * 0.035),
 				Enum.Material.SmoothPlastic,
-				true
+				true,
+				math.floor(a / (2 * math.pi) * SECTORS) % SECTORS + 1,
+				i >= 2 and i <= 4
 			)
 		end
 	end
@@ -243,33 +260,44 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 		Enum.Material.SmoothPlastic,
 		true
 	)
-	local centre = part(
+	local core = part(
 		model,
-		"EnvelopeCentre",
-		Vector3.one,
+		"EnvelopeCore",
+		Vector3.new(4, 4, 4),
 		at3(0, envBase + ENV_H * 0.58, 0),
 		color,
 		Enum.Material.SmoothPlastic
 	)
-	centre.Transparency = 1
-	centre.CanQuery = false
+	core.Transparency = 1
+	core.CanQuery = false
 
-	-- ropes from the rim to the lowest rings, a burner and its flame
-	for k = 0, 7 do
-		local a = (k + 0.5) / 8 * 2 * math.pi
+	-- the basket hangs from the envelope by eight real ropes, one to each sector's low rings, so it swings under
+	-- the envelope and tilts when ropes on one side are gone. A burner and its flame ride on the basket.
+	local ropes: { Rope } = {}
+	for k = 0, SECTORS - 1 do
+		local a = (k + 0.5) / SECTORS * 2 * math.pi
 		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
-		local from = (base * CFrame.new(dir * 3.1 + Vector3.new(0, 3.95, 0))).Position
-		local to = (base * CFrame.new(
+		local bottom = Instance.new("Attachment")
+		bottom.Name = "RopeBottom"
+		bottom.Parent = root
+		bottom.WorldPosition = (base * CFrame.new(dir * 3.1 + Vector3.new(0, 3.95, 0))).Position
+		local top = Instance.new("Attachment")
+		top.Name = "RopeTop"
+		top.Parent = core
+		top.WorldPosition = (base * CFrame.new(
 			dir * (PROFILE[3][2] * ENV_R) + Vector3.new(0, envBase + PROFILE[3][1] * ENV_H, 0)
 		)).Position
-		brick(
-			"Rope",
-			Vector3.new(0.2, 0.2, (to - from).Magnitude),
-			CFrame.lookAt((from + to) / 2, to),
-			ROPE,
-			Enum.Material.Fabric,
-			false
-		)
+		local rope = Instance.new("RopeConstraint")
+		rope.Name = "BasketRope"
+		rope.Attachment0 = top
+		rope.Attachment1 = bottom
+		rope.Length = (top.WorldPosition - bottom.WorldPosition).Magnitude
+		rope.Restitution = 0
+		rope.Visible = true
+		rope.Thickness = 0.22
+		rope.Color = BrickColor.new(ROPE)
+		rope.Parent = core
+		table.insert(ropes, { rope = rope, sector = k + 1, top = top, bottom = bottom })
 	end
 	for _, c in ipairs({ { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } }) do
 		part(
@@ -342,36 +370,46 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 	local muzzle = part(model, "Muzzle", Vector3.new(0.4, 0.4, 0.4), at3(0, 5.2, -6.6), IRON, Enum.Material.Metal)
 	muzzle.Transparency = 1
 
-	-- weld everything to the basket floor; the bricks keep their weld so it can be cut
+	-- the envelope's bricks are welded to the core, everything else to the basket floor; each brick keeps its own
+	-- weld so it can be cut
 	local bricks: { Brick } = {}
 	local total = 0
+	local sectorLeft = table.create(SECTORS, 0)
+	local holdLeft = table.create(SECTORS, 0)
 	for _, d in ipairs(model:GetDescendants()) do
-		if d:IsA("BasePart") and d ~= root then
+		if d:IsA("BasePart") and d ~= root and d ~= core then
+			local i = info[d]
 			local w = Instance.new("WeldConstraint")
-			w.Part0 = root
+			w.Part0 = if i and i.envelope then core else root
 			w.Part1 = d
 			w.Parent = d
 			d.Anchored = false
 			d.Massless = true
-			if looseEnvelope[d] ~= nil then
-				table.insert(bricks, { part = d, weld = w, envelope = looseEnvelope[d] })
-				if looseEnvelope[d] then
+			if i then
+				table.insert(bricks, { part = d, weld = w, envelope = i.envelope, sector = i.sector, hold = i.hold })
+				if i.envelope then
 					total += 1
+					if i.sector then
+						sectorLeft[i.sector] += 1
+						if i.hold then
+							holdLeft[i.sector] += 1
+						end
+					end
 				end
 			end
 		end
 	end
-	-- movers, driven by the owner's client
+	-- movers on the envelope, driven by the owner's client
 	local att = Instance.new("Attachment")
 	att.Name = "BalloonAttachment"
-	att.Parent = root
+	att.Parent = core
 	local lift = Instance.new("LinearVelocity")
 	lift.Name = "BalloonLift"
 	lift.Attachment0 = att
 	lift.RelativeTo = Enum.ActuatorRelativeTo.World
 	lift.VectorVelocity = Vector3.zero
 	lift.MaxForce = 4e5
-	lift.Parent = root
+	lift.Parent = core
 	local face = Instance.new("AlignOrientation")
 	face.Name = "BalloonFacing"
 	face.Mode = Enum.OrientationAlignmentMode.OneAttachment
@@ -379,15 +417,39 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 	face.CFrame = CFrame.lookAt(Vector3.zero, Vector3.new(look.X, 0, look.Z))
 	face.MaxTorque = 1e6
 	face.Responsiveness = 12
-	face.Parent = root
-	model.PrimaryPart = root
+	face.Parent = core
+	-- the basket turns with the envelope (so the cannon points where the player looks) but is free to swing
+	-- fore and aft on its ropes: only its side-to-side axis is held
+	local basketAtt = Instance.new("Attachment")
+	basketAtt.Name = "BasketAttachment"
+	basketAtt.Parent = root
+	local turn = Instance.new("AlignOrientation")
+	turn.Name = "BasketFacing"
+	turn.Attachment0 = basketAtt
+	turn.Attachment1 = att
+	turn.PrimaryAxisOnly = true
+	turn.MaxTorque = 3e5
+	turn.Responsiveness = 18
+	turn.Parent = root
+	-- and a little drag so the swing dies down
+	local calm = Instance.new("AngularVelocity")
+	calm.Name = "BasketCalm"
+	calm.Attachment0 = basketAtt
+	calm.RelativeTo = Enum.ActuatorRelativeTo.World
+	calm.AngularVelocity = Vector3.zero
+	calm.MaxTorque = 900
+	calm.Parent = root
+	model.PrimaryPart = core -- BalloonBattleClient finds the movers on the PrimaryPart
 	model.Parent = parent
 	return {
 		owner = owner,
 		model = model,
 		root = root,
 		seat = seat,
-		centre = centre,
+		core = core,
+		ropes = ropes,
+		sectorLeft = sectorLeft,
+		holdLeft = holdLeft,
 		muzzle = muzzle,
 		lift = lift,
 		color = color,
@@ -421,7 +483,7 @@ function BalloonBattle.Run(ctx: any): { Player }
 	end
 	local remote = Instance.new("RemoteEvent")
 	remote.Name = REMOTE_NAME
-	remote:SetAttribute("MaxHeight", SAND_TOP + MAX_HEIGHT)
+	remote:SetAttribute("MaxHeight", SAND_TOP + MAX_HEIGHT + 8.5 + ENV_H * 0.58) -- the client measures at the envelope core
 	remote:SetAttribute("MaxR", MAX_R)
 	remote:SetAttribute("FireCooldown", FIRE_COOLDOWN)
 	remote:SetAttribute("Flying", false)
@@ -519,6 +581,12 @@ function BalloonBattle.Run(ctx: any): { Player }
 		br.weld:Destroy()
 		if br.envelope then
 			b.left -= 1
+			if br.sector then
+				b.sectorLeft[br.sector] -= 1
+				if br.hold then
+					b.holdLeft[br.sector] -= 1
+				end
+			end
 		end
 		if not p.Parent then
 			return
@@ -562,7 +630,32 @@ function BalloonBattle.Run(ctx: any): { Player }
 		Debris:AddItem(burst, 2.5)
 	end
 
-	local function pop(b: Balloon)
+	-- cuts one rope: the constraint goes and a loose length of rope falls away
+	local function snap(r: Rope)
+		if not r.rope.Parent then
+			return
+		end
+		local from, to = r.bottom.WorldPosition, r.top.WorldPosition
+		r.rope:Destroy()
+		if (to - from).Magnitude > 1 then
+			local piece = part(
+				debrisFolder,
+				"LooseRope",
+				Vector3.new(0.22, 0.22, (to - from).Magnitude),
+				CFrame.lookAt((from + to) / 2, to),
+				ROPE,
+				Enum.Material.Fabric
+			)
+			piece.CanQuery = false
+			piece.Anchored = false
+			piece.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 8
+			Debris:AddItem(piece, 3)
+		end
+	end
+
+	-- the balloon is finished: every rope goes, so the basket drops with its player, and what is left of the
+	-- envelope bursts
+	local function pop(b: Balloon, why: string)
 		if b.popped then
 			return
 		end
@@ -570,15 +663,18 @@ function BalloonBattle.Run(ctx: any): { Player }
 		b.poppedAt = os.clock()
 		b.lift.Enabled = false
 		b.model:SetAttribute("Damage", 1)
-		local mid = b.centre.Position
+		for _, r in ipairs(b.ropes) do
+			snap(r)
+		end
+		local mid = b.core.Position
 		boom(mid, b.color, 9)
 		for _, br in ipairs(b.bricks) do
-			if br.weld.Parent and (br.envelope or br.part.Name == "Rope") then
+			if br.weld.Parent and br.envelope then
 				blowOff(b, br, mid, Vector3.zero, 38)
 			end
 		end
 		b.owner:SetAttribute("BalloonHealth", 0)
-		ctx.SetStatus(b.owner.Name .. "'s balloon was blown apart!")
+		ctx.SetStatus(b.owner.Name .. why)
 	end
 
 	-- a shell burst at `at`: every brick of this balloon within BLAST_R is blown off. The balloon stays up until
@@ -594,13 +690,45 @@ function BalloonBattle.Run(ctx: any): { Player }
 				blowOff(b, br, at, push, 46)
 			end
 		end
+		-- ropes: one goes when a shell bursts right by it, or when the bricks it was tied to are gone. The basket
+		-- then hangs from the rest and tilts.
+		local ropesLeft = 0
+		for _, r in ipairs(b.ropes) do
+			if r.rope.Parent then
+				local from, to = r.bottom.WorldPosition, r.top.WorldPosition
+				local along = math.clamp((at - from):Dot(to - from) / math.max(1e-3, (to - from):Dot(to - from)), 0, 1)
+				local near = (from + (to - from) * along - at).Magnitude
+				if near <= ROPE_CUT_R or b.holdLeft[r.sector] <= 0 then
+					snap(r)
+				else
+					ropesLeft += 1
+				end
+			end
+		end
+		-- the basket swings away from the blast (its owner's client applies the push)
+		b.model:SetAttribute("Jolt", push * 0.6 + Vector3.new(0, 4, 0))
+		b.model:SetAttribute("JoltId", ((b.model:GetAttribute("JoltId") :: any) or 0) + 1)
+		if TestBots.isBot(b.owner) then
+			b.root:ApplyImpulse((push * 0.6 + Vector3.new(0, 4, 0)) * b.root.AssemblyMass)
+		end
 		local health = math.clamp(b.left / math.max(1, b.total), 0, 1)
 		-- shown as what is left before it goes down
 		local shown = math.clamp((health - POP_AT) / (1 - POP_AT), 0, 1)
 		b.owner:SetAttribute("BalloonHealth", math.ceil(shown * 100))
 		b.model:SetAttribute("Damage", 1 - shown)
-		if health <= POP_AT then
-			pop(b)
+		-- a whole side blown away: two sectors next to each other with nothing left
+		local sideGone = false
+		for k = 1, SECTORS do
+			if b.sectorLeft[k] <= 0 and b.sectorLeft[k % SECTORS + 1] <= 0 then
+				sideGone = true
+			end
+		end
+		if sideGone then
+			pop(b, "'s balloon lost a whole side and collapsed!")
+		elseif ropesLeft < MIN_ROPES then
+			pop(b, "'s basket tore loose!")
+		elseif health <= POP_AT then
+			pop(b, "'s balloon was blown apart!")
 		end
 	end
 
@@ -718,9 +846,11 @@ function BalloonBattle.Run(ctx: any): { Player }
 		-- let go: unanchor and hand each balloon to its player's client
 		for player, b in pairs(balloons) do
 			b.root.Anchored = false
+			b.core.Anchored = false
 			if player.Parent then
 				pcall(function()
 					b.root:SetNetworkOwner(player)
+					b.core:SetNetworkOwner(player)
 				end)
 			end
 		end

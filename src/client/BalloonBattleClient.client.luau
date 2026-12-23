@@ -29,6 +29,7 @@ local player = Players.LocalPlayer
 local rising, sinking = false, false
 local active = false
 local velocity = Vector3.zero
+local lastJolt: any = nil
 
 local controls: any = nil
 task.spawn(function()
@@ -209,6 +210,16 @@ RunService.RenderStepped:Connect(function(dt)
 		return
 	end
 	setActive(true)
+	-- a shell burst near the balloon: the server names the push, this client (which owns the basket) applies it
+	local joltId = (balloon :: Model):GetAttribute("JoltId")
+	if joltId ~= lastJolt then
+		lastJolt = joltId
+		local jolt = (balloon :: Model):GetAttribute("Jolt")
+		local basket = (balloon :: Model):FindFirstChild("Basket")
+		if typeof(jolt) == "Vector3" and basket and basket:IsA("BasePart") then
+			basket:ApplyImpulse(jolt * basket.AssemblyMass)
+		end
+	end
 	if not lift.Enabled then
 		return -- popped: the server let go of the balloon
 	end
