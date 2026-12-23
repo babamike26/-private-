@@ -21,38 +21,51 @@ local function part(parent: Instance, cf: CFrame, size: Vector3, color: Color3)
 	return p
 end
 
+local OFFSET: { [string]: Vector3 } = {}
+local pedestal: MeshPart? = nil
+
+local function loadMesh(set: any, name: string): MeshPart?
+	local asset = set and set[name]
+	if not asset then
+		return nil
+	end
+	local ok, result = pcall(function()
+		local mesh = AssetService:CreateMeshPartAsync(asset.mesh, { CollisionFidelity = Enum.CollisionFidelity.Box })
+		mesh.Anchored = true
+		mesh.CanCollide = false
+		mesh.CanTouch = false
+		if asset.texture then
+			mesh.TextureID = asset.texture
+		else
+			mesh.Material = Enum.Material.Marble
+			mesh.Color = marble
+		end
+		return mesh
+	end)
+	if ok then
+		return result
+	end
+	warn("[StatueHide] Using parts for " .. name .. ": " .. tostring(result))
+	return nil
+end
+
 function Looks.prepare()
 	if #templates > 0 then
 		return
 	end
 	local assets: any = require(ReplicatedStorage:WaitForChild("ModelAssets"))
 	local set = assets.romangods_v01
+	pedestal = loadMesh(set, "Pedestal")
 	for i, name in gods do
 		local model = Instance.new("Model")
 		model.Name = name
 		model.WorldPivot = CFrame.identity
-		local asset = set and set[name]
-		if asset then
-			local ok = pcall(function()
-				local mesh =
-					AssetService:CreateMeshPartAsync(asset.mesh, { CollisionFidelity = Enum.CollisionFidelity.Box })
-				mesh.Size = Vector3.new(5, 9, 5)
-				mesh.CFrame = CFrame.new(0, 4.5, 0)
-				mesh.Anchored = true
-				mesh.CanCollide = false
-				mesh.CanTouch = false
-				if asset.texture then
-					mesh.TextureID = asset.texture
-				else
-					mesh.Material = Enum.Material.Marble
-					mesh.Color = marble
-				end
-				mesh.Parent = model
-			end)
-			if ok then
-				templates[i] = model
-				continue
-			end
+		local mesh = loadMesh(set, name)
+		if mesh then
+			mesh.CFrame = CFrame.new(Vector3.yAxis * (mesh.Size.Y / 2) + (OFFSET[name] or Vector3.zero))
+			mesh.Parent = model
+			templates[i] = model
+			continue
 		end
 		part(model, CFrame.new(0, 2, 0), Vector3.new(3, 4, 2), marble)
 		part(model, CFrame.new(0, 4, 0), Vector3.new(3.2, 0.5, 2.2), gold)
@@ -81,8 +94,14 @@ function Looks.prepare()
 end
 
 function Looks.pad(parent: Instance, pos: Vector3)
-	local pad = part(parent, CFrame.new(pos - Vector3.yAxis * 0.4), Vector3.new(7, 0.8, 7), marble)
+	local pad = part(parent, CFrame.new(pos - Vector3.yAxis * 1), Vector3.new(6.5, 2, 6.5), marble)
 	pad.CanCollide = true
+	if pedestal then
+		local mesh = pedestal:Clone()
+		mesh.CFrame = CFrame.new(pos - Vector3.yAxis * (mesh.Size.Y / 2) + (OFFSET.Pedestal or Vector3.zero))
+		mesh.Parent = pad
+		pad.Transparency = 1
+	end
 	return pad
 end
 

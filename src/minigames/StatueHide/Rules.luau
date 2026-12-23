@@ -8,7 +8,25 @@ function Rules.counts(players: number, fill: boolean)
 	local bots = if fill then math.max(0, 4 - hiding) else 0
 	local total = hiding + bots
 	local pads = math.clamp(total * 3, 18, 42)
-	return seekers - botSeekers, botSeekers, bots, pads, math.min(math.round(pads * 0.6), math.max(0, pads - total))
+	return seekers - botSeekers,
+		botSeekers,
+		bots,
+		pads,
+		math.min(math.round(pads * 0.6), math.max(0, pads - total - math.ceil(total / 2)))
+end
+
+function Rules.inRange(d: Vector3)
+	return math.abs(d.X) <= 4.5 and math.abs(d.Z) <= 4.5 and math.abs(d.Y) <= 5
+end
+
+function Rules.refill(gods: { number }, empty: { number }, target: number, randomGod: () -> number)
+	for _ = #gods - #empty + 1, target do
+		local i = table.remove(empty)
+		if not i then
+			break
+		end
+		gods[i] = randomGod()
+	end
 end
 
 function Rules.phase(step: number)

@@ -18,6 +18,12 @@ local function watch(remote: Instance)
 	local views: { [number]: Model } = {}
 	local gui = Instance.new("ScreenGui")
 	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	local blackout = Instance.new("Frame")
+	blackout.Size = UDim2.fromScale(1, 1)
+	blackout.BackgroundColor3 = Color3.new(0, 0, 0)
+	blackout.BorderSizePixel = 0
+	blackout.Parent = gui
 	local hint = Instance.new("TextLabel")
 	hint.AnchorPoint = Vector2.new(0.5, 1)
 	hint.Position = UDim2.fromScale(0.5, 0.89)
@@ -26,23 +32,38 @@ local function watch(remote: Instance)
 	hint.BackgroundTransparency = 0.2
 	hint.TextColor3 = Color3.fromRGB(255, 222, 143)
 	hint.TextScaled = true
+	hint.ZIndex = 2
 	hint.Parent = gui
 	local subject: BasePart? = nil
-	local function reset()
-		tint.Parent = nil
-		gui.Parent = nil
-		Actions:UnbindAction(action)
+	local function restoreCamera()
 		local camera = workspace.CurrentCamera
 		if subject and camera and camera.CameraSubject == subject and player.Character then
 			camera.CameraSubject = player.Character:FindFirstChildOfClass("Humanoid")
 		end
 		subject = nil
+	end
+	local function reset()
+		tint.Parent = nil
+		gui.Parent = nil
+		Actions:UnbindAction(action)
+		restoreCamera()
 		folder:ClearAllChildren()
 		table.clear(views)
 	end
 	local function render(phase: string, seeker: boolean, slot: number?, gods: { number }, pads: { Vector3 })
-		reset()
 		local dark = phase == "Dark"
+		blackout.Visible = seeker and dark
+		tint.Parent = nil
+		Actions:UnbindAction(action)
+		if not slot then
+			restoreCamera()
+		end
+		for i, model in views do
+			if not gods[i] or model.Name ~= tostring(math.abs(gods[i])) then
+				model:Destroy()
+				views[i] = nil
+			end
+		end
 		if dark then
 			tint.Brightness = if seeker then -1 else -0.28
 			tint.Parent = Lighting
@@ -67,16 +88,23 @@ local function watch(remote: Instance)
 			if g == 0 then
 				continue
 			end
-			local template = remote:FindFirstChild(tostring(math.abs(g)))
-			if not template or not template:IsA("Model") then
-				continue
+			local model = views[i]
+			if not model then
+				local template = remote:FindFirstChild(tostring(math.abs(g)))
+				if not template or not template:IsA("Model") then
+					continue
+				end
+				model = template:Clone()
+				model.WorldPivot = CFrame.identity
+				local pos = pads[i]
+				model:PivotTo(CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0)))
+				model.Parent = folder
+				views[i] = model
 			end
-			local model = template:Clone()
-			model.WorldPivot = CFrame.identity
-			local pos = pads[i]
-			model:PivotTo(CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0)))
-			model.Parent = folder
-			views[i] = model
+			local existing = model:FindFirstChild("Own") or model:FindFirstChild("Glow")
+			if existing then
+				existing:Destroy()
+			end
 			if i == slot or g < 0 then
 				local mark = Instance.new("Highlight")
 				mark.FillColor = Color3.fromRGB(255, 192, 39)
@@ -85,9 +113,10 @@ local function watch(remote: Instance)
 				mark.Name = if i == slot then "Own" else "Glow"
 				mark.Parent = model
 			end
-			if i == slot and workspace.CurrentCamera then
+			local camera = workspace.CurrentCamera
+			if i == slot and camera and not subject then
 				subject = model:FindFirstChildWhichIsA("BasePart")
-				workspace.CurrentCamera.CameraSubject = subject
+				camera.CameraSubject = subject
 			end
 		end
 	end
@@ -110,6 +139,7 @@ local function watch(remote: Instance)
 			end
 		elseif kind == "Crumble" and views[a] then
 			local model = views[a]
+			views[a] = nil
 			model.Parent = workspace
 			for _, part in model:GetChildren() do
 				if part:IsA("BasePart") then

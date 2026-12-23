@@ -28,14 +28,41 @@ return function(t)
 		local _, _, fill, count, decoys = Rules.counts(10, true)
 		expect(fill).toBe(0)
 		expect(count).toBe(24)
-		expect(decoys).toBe(14)
+		expect(decoys).toBe(12)
+		local _, _, _, pads20, decoys20 = Rules.counts(20, true)
+		expect(pads20).toBe(42)
+		expect(decoys20).toBe(18)
 		for n = 2, 50 do
 			local s, b, h, p, d = Rules.counts(n, true)
 			expect(b).toBe(0)
 			expect(n - s + h).toBe(math.max(4, n - s))
 			expect(p).toBe(math.clamp(3 * (n - s + h), 18, 42))
-			expect(p - d >= n - s + h).toBe(true)
+			local total = n - s + h
+			expect(p - d >= math.min(p, total + math.ceil(total / 2))).toBe(true)
 		end
+	end)
+	t.test("refill consumes only free pads up to the starting count", function()
+		local gods = { 2, 0, 4, 0, 0 }
+		local free = { 2, 4, 5 }
+		Rules.refill(gods, free, 4, function()
+			return 6
+		end)
+		expect(#free).toBe(1)
+		expect(gods[1]).toBe(2)
+		expect(gods[2]).toBe(0)
+		expect(gods[3]).toBe(4)
+		expect(gods[4]).toBe(6)
+		expect(gods[5]).toBe(6)
+		Rules.refill(gods, free, 4, function()
+			return 1
+		end)
+		expect(#free).toBe(1)
+	end)
+	t.test("claim includes side contact on both axes", function()
+		expect(Rules.inRange(V.new(-4.5, 5, 4.5))).toBe(true)
+		expect(Rules.inRange(V.new(4.51, 0, 0))).toBe(false)
+		expect(Rules.inRange(V.new(0, 0, -4.51))).toBe(false)
+		expect(Rules.inRange(V.new(0, 5.1, 0))).toBe(false)
 	end)
 	t.test("strike selects nearest facing statue including ten studs and rejects rear, side and beyond", function()
 		local targets = { [2] = -V.xAxis, [5] = V.zAxis, [8] = V.xAxis * 10.01 }

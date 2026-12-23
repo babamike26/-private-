@@ -25,7 +25,10 @@ local function live(ctx: any, m: any)
 		and (not m.player or (ctx.IsAlive(m.player) and m.player.Character == m.model))
 end
 
-local function release(m: any, pos: Vector3?)
+local function release(m: any, pos: Vector3?, stillHiding: boolean?)
+	if not stillHiding and m.hum.Parent then
+		m.hum.DisplayDistanceType = m.display
+	end
 	if not m.root.Parent then
 		return
 	end
@@ -39,12 +42,11 @@ local function release(m: any, pos: Vector3?)
 		end
 	end
 	table.clear(m.saved)
-	m.hum.DisplayDistanceType = m.display
 end
 
 local function park(m: any)
 	m.root.Anchored = true
-	m.hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+
 	for _, p in m.model:GetDescendants() do
 		if p:IsA("BasePart") or p:IsA("Decal") then
 			m.saved[p] = p.Transparency
@@ -172,10 +174,14 @@ function StatueHide.Run(ctx: any): { Player }
 			display = hum.DisplayDistanceType,
 		}
 		table.insert(members, m)
+		if not seeker then
+			hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		end
 		if player then
 			byPlayer[player] = m
 		end
 	end
+	local startDecoys = 0
 	local function setup()
 		Looks.prepare()
 		Looks.publish(remote)
@@ -183,10 +189,27 @@ function StatueHide.Run(ctx: any): { Player }
 		local players = table.clone(ctx.GetAlive())
 		shuffle(players)
 		local seekers, botSeekers, bots, count, decoys = Rules.counts(#players, BotKit.Skill.enabled("StatueHide"))
+		startDecoys = decoys
 		for n = 1, botSeekers + bots do
-			local model = BotKit.Body.newCharacter("Gladiator " .. n, CFrame.new(0, ctx.FloorY + 4, 0), folder)
-			round.add({ body = BotKit.Body.humanoid(model, { walkSpeed = 16 * round.skill.speed }), actions = {} })
-			add(nil, model, n <= botSeekers)
+			local name = "Gladiator " .. n
+			for attempt = 1, 3 do
+				local ok, model = pcall(BotKit.Body.newCharacter, name, CFrame.new(0, ctx.FloorY + 4, 0), folder)
+				if ok and model then
+					round.add({
+						body = BotKit.Body.humanoid(model, { walkSpeed = 16 * round.skill.speed }),
+						actions = {},
+					})
+					add(nil, model, n <= botSeekers)
+					break
+				end
+				local partial = folder:FindFirstChild(name)
+				if partial then
+					partial:Destroy()
+				end
+				if attempt == 3 then
+					warn("[StatueHide] Skipping " .. name .. " after 3 spawn attempts: " .. tostring(model))
+				end
+			end
 		end
 		for n, p in players do
 			if ctx.IsAlive(p) then
@@ -199,7 +222,7 @@ function StatueHide.Run(ctx: any): { Player }
 			for k = 1, size do
 				local a = 2 * math.pi * k / size + ring * 0.45
 				local pos = Vector3.new(math.cos(a), 0, math.sin(a)) * (ring * 50 - 20)
-					+ Vector3.yAxis * (ctx.FloorY + 0.8)
+					+ Vector3.yAxis * (ctx.FloorY + 1.6)
 				index += 1
 				pads[index] = pos
 				Looks.pad(folder, pos).Name = tostring(index)
@@ -240,7 +263,7 @@ function StatueHide.Run(ctx: any): { Player }
 				owners[i] = nil
 				gods[i] = 0
 				m.slot = nil
-				release(m, pads[i] + pads[i].Unit * 6)
+				release(m, pads[i] + pads[i].Unit * 6, true)
 			end
 		end
 		local full, empty = {}, {}
@@ -250,6 +273,9 @@ function StatueHide.Run(ctx: any): { Player }
 		end
 		shuffle(full)
 		shuffle(empty)
+		Rules.refill(gods, empty, startDecoys, function()
+			return rng:NextInteger(1, 6)
+		end)
 		for n = 1, math.min(Rules.moves, #full, #empty) do
 			gods[empty[n]] = gods[full[n]]
 			gods[full[n]] = 0
@@ -269,7 +295,7 @@ function StatueHide.Run(ctx: any): { Player }
 		end
 		for i, g in gods do
 			local m = owners[i]
-			if g ~= 0 and (if m then m.previous == i else rng:NextNumber() < 0.15) then
+			if g ~= 0 and m and m.previous == i then
 				gods[i] = -g
 			end
 		end
@@ -295,7 +321,7 @@ function StatueHide.Run(ctx: any): { Player }
 			local i = nearest(m, false)
 			if i then
 				local d = m.root.Position - pads[i]
-				if math.abs(d.X) <= 3.5 and math.abs(d.Z) <= 3.5 and math.abs(d.Y) <= 5 then
+				if Rules.inRange(d) then
 					claim(m, i)
 					m.goal = nil
 					broadcast()
@@ -307,6 +333,10 @@ function StatueHide.Run(ctx: any): { Player }
 			return
 		end
 		m.think = now + round.skill.think
+		if m.goal and m.lastPosition and (m.root.Position - m.lastPosition).Magnitude < 1 then
+			m.hum.Jump = true
+		end
+		m.lastPosition = m.root.Position
 		local i = nearest(m, m.seeker, if m.seeker then nil else m.previous)
 		m.goal = i
 		if not i then

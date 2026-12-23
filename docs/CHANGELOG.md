@@ -12,6 +12,33 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 22, 2026 (21:17 PT) - J-Rose + Codex
+
+### Statue Hide decoys and claims (repo, #110)
+
+`src/minigames/StatueHide/{Rules,init}.luau`, `tests/StatueHide/Rules.spec.luau` and `docs/qa/statue-hide.md`.
+Random decoy glow 15% -> 0%. Only repeat hiders glow for 2 s. Lost decoys -> random replacements each dark.
+Cap pads - total -> pads - total - ceil(total / 2) for total hiders, minimum 0.
+Solo 11 -> 11, 10 players 14 -> 12, 20 players 25 -> 18. Claim X/Z 3.5 -> 4.5 studs.
+Seven StatueHide Lune tests passed. Studio glow and live claims unseen.
+
+### Pedestals and meshes (repo)
+
+`src/minigames/StatueHide/{Looks,init}.luau`. Pads 7 x 0.8 x 7 -> 6.5 x 2 x 6.5, top FloorY + 0.8 -> + 1.6.
+Part only -> optional Pedestal over fixed collision. Gods 5 x 9 x 5 -> native size with base at 0 plus named Vector3 offsets (default zero).
+Silent load failure -> warning and parts. Rojo passed. Studio meshes and collision unseen.
+
+### Bots and name tags (repo)
+
+`src/minigames/StatueHide/init.luau`. Spawn attempts 1 -> 3 then warn and skip. No stuck response -> jump under 1 stud per think with a goal.
+Names hidden while parked -> throughout hiding until capture, death or cleanup. Rojo passed. Studio bots and names unseen.
+
+### Client visibility and camera (repo)
+
+`src/client/StatueHideClient.client.luau`. Dark seeker tint alone -> full black frame under hint ignoring inset.
+Rebuild every State -> retain unchanged gods and own camera subject. Direct CurrentCamera writes -> local camera.
+StyLua and Rojo passed. Selene unverified offline. Studio visuals and human gameplay unseen.
+
 ## Dec 22, 2026 (20:59 PT) - J-Rose + Codex
 
 ### Statue Hide round and statues (repo, #110)
