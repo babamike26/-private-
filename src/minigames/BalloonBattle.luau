@@ -45,6 +45,9 @@ local BRICK_LIFE = 4 -- seconds a loose brick lasts
 local SECTORS = 8 -- the envelope in eighths by direction; one rope to each; two next to each other make a side
 local MIN_ROPES = 4 -- with fewer ropes than this the basket tears loose
 local ROPE_CUT_R = 3 -- a shell bursting this close to a rope cuts it
+local AIM_YAW = math.rad(45) -- how far the cannon swivels to each side of the basket's front
+local AIM_UP = math.rad(50)
+local AIM_DOWN = math.rad(45)
 local START_HEIGHT = 45 -- basket floor above the sand at the start
 local START_R = 120 -- balloons start in a ring this far from the centre
 local MAX_HEIGHT = 140 -- the client keeps balloons below this (above the sand)
@@ -119,7 +122,9 @@ type Balloon = {
 	ropes: { Rope }, -- the basket hangs from the envelope by these
 	sectorLeft: { number }, -- envelope bricks left in each of the 8 sectors
 	holdLeft: { number }, -- bricks left that each sector's rope is tied to
-	muzzle: BasePart,
+	aim: Weld, -- root to the cannon's swivel; C0 = aimBase turned by the aim angles
+	aimBase: CFrame,
+	muzzleOffset: Vector3, -- the muzzle in the swivel's space
 	lift: LinearVelocity,
 	color: Color3,
 	bricks: { Brick }, -- every piece a shell can blow off: envelope bricks, basket bricks, ropes
@@ -210,11 +215,20 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 			false
 		)
 	end
-	part(model, "Rim", Vector3.new(6.5, 0.4, 6.5), at3(0, 3.95, 0), Color3.fromRGB(110, 75, 40), Enum.Material.Wood)
+	-- an open rim of four rails, and a gunner's bench behind the cannon high enough to see over the rim
+	local wood = Color3.fromRGB(110, 75, 40)
+	for side = 0, 3 do
+		local wall = base * CFrame.Angles(0, side * math.pi / 2, 0)
+		part(model, "Rim", Vector3.new(6.5, 0.4, 0.7), wall * CFrame.new(0, 3.95, -2.9), wood, Enum.Material.Wood)
+	end
+	part(model, "GunnerBench", Vector3.new(3.2, 0.35, 1.7), at3(0, 1.75, 0.5), wood, Enum.Material.WoodPlanks)
+	for _, x in ipairs({ -1.35, 1.35 }) do
+		part(model, "BenchLeg", Vector3.new(0.35, 1.3, 1.5), at3(x, 0.95, 0.5), wood, Enum.Material.Wood)
+	end
 	local seat = Instance.new("Seat")
 	seat.Name = "BalloonSeat"
-	seat.Size = Vector3.new(2, 0.4, 2)
-	seat.CFrame = at3(0, 0.5, 0.8)
+	seat.Size = Vector3.new(2, 0.4, 1.6)
+	seat.CFrame = at3(0, 2.1, 0.5)
 	seat.Transparency = 1
 	seat.Anchored = true
 	seat.CanCollide = false
@@ -303,12 +317,21 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 		rope.Parent = core
 		table.insert(ropes, { rope = rope, sector = k + 1, top = top, bottom = bottom })
 	end
-	for _, c in ipairs({ { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } }) do
+	-- from the back corners and the middle of the side rails up to the burner, so nothing stands in front of
+	-- the gunner
+	for _, c in ipairs({
+		{ -2.85, 2.85, -1.25, 1.25 },
+		{ 2.85, 2.85, 1.25, 1.25 },
+		{ -2.9, 0.4, -1.3, 0 },
+		{ 2.9, 0.4, 1.3, 0 },
+	}) do
+		local foot = at3(c[1], 4.15, c[2]).Position
+		local head = at3(c[3], 7.1, c[4]).Position
 		part(
 			model,
 			"BurnerStrut",
-			Vector3.new(0.25, 3.4, 0.25),
-			at3(1.2 * c[1], 5.6, 1.2 * c[2]),
+			Vector3.new(0.22, 0.22, (head - foot).Magnitude),
+			CFrame.lookAt((foot + head) / 2, head),
 			IRON,
 			Enum.Material.Metal
 		)
@@ -332,47 +355,30 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 	light.Brightness = 2
 	light.Parent = burner
 
-	-- a bronze cannon on the front rim (front = -Z, the way the balloon faces)
+	-- a bronze cannon on a swivel on the front rim (front = -Z, the way the balloon faces). Everything that
+	-- turns is welded to CannonSwivel; the weld from the basket to the swivel (CannonAim) carries the aim.
 	local bronze = Color3.fromRGB(165, 115, 55)
-	part(
-		model,
-		"CannonMount",
-		Vector3.new(1.8, 0.9, 1.6),
-		at3(0, 4.4, -3),
-		Color3.fromRGB(90, 60, 35),
-		Enum.Material.Wood
-	)
-	local barrelCf = at3(0, 5.2, -4.3) * CFrame.Angles(0, math.rad(90), 0)
-	part(model, "CannonBarrel", Vector3.new(4, 1.1, 1.1), barrelCf, bronze, Enum.Material.Metal, Enum.PartType.Cylinder)
-	part(
-		model,
-		"CannonRing",
-		Vector3.new(0.5, 1.5, 1.5),
-		barrelCf * CFrame.new(-1.9, 0, 0),
-		bronze,
-		Enum.Material.Metal,
-		Enum.PartType.Cylinder
-	)
-	part(
-		model,
-		"CannonBand",
-		Vector3.new(0.4, 1.35, 1.35),
-		barrelCf * CFrame.new(0.3, 0, 0),
-		IRON,
-		Enum.Material.Metal,
-		Enum.PartType.Cylinder
-	)
-	part(
-		model,
-		"CannonBreech",
-		Vector3.new(1.3, 1.3, 1.3),
-		at3(0, 5.2, -2.3),
-		bronze,
-		Enum.Material.Metal,
-		Enum.PartType.Ball
-	)
-	local muzzle = part(model, "Muzzle", Vector3.new(0.4, 0.4, 0.4), at3(0, 5.2, -6.6), IRON, Enum.Material.Metal)
-	muzzle.Transparency = 1
+	part(model, "CannonMount", Vector3.new(2.1, 0.75, 1), at3(0, 4.33, -3.05), wood, Enum.Material.Wood)
+	for _, x in ipairs({ -0.85, 0.85 }) do
+		part(model, "CannonCheek", Vector3.new(0.3, 1.25, 0.9), at3(x, 5.2, -3.05), wood, Enum.Material.Wood)
+	end
+	local swivelCf = at3(0, 5.5, -3.05)
+	local swivel = part(model, "CannonSwivel", Vector3.new(1.4, 0.3, 0.3), swivelCf, IRON, Enum.Material.Metal)
+	local turning: { [BasePart]: boolean } = {}
+	local function gun(name: string, size: Vector3, cf: CFrame, col: Color3, shape: Enum.PartType?): Part
+		local g = part(model, name, size, cf, col, Enum.Material.Metal, shape)
+		turning[g] = true
+		return g
+	end
+	local barrelCf = swivelCf * CFrame.new(0, 0, -1.3) * CFrame.Angles(0, math.rad(90), 0)
+	gun("CannonBarrel", Vector3.new(4, 1.1, 1.1), barrelCf, bronze, Enum.PartType.Cylinder)
+	gun("CannonRing", Vector3.new(0.5, 1.5, 1.5), barrelCf * CFrame.new(-1.9, 0, 0), bronze, Enum.PartType.Cylinder)
+	gun("CannonBand", Vector3.new(0.4, 1.35, 1.35), barrelCf * CFrame.new(0.3, 0, 0), IRON, Enum.PartType.Cylinder)
+	gun("CannonLip", Vector3.new(0.35, 1.4, 1.4), barrelCf * CFrame.new(1.85, 0, 0), bronze, Enum.PartType.Cylinder)
+	gun("CannonBreech", Vector3.new(1.15, 1.15, 1.15), swivelCf * CFrame.new(0, 0, 0.8), bronze, Enum.PartType.Ball)
+	-- a bead on the muzzle to aim along
+	gun("CannonSight", Vector3.new(0.12, 0.3, 0.12), swivelCf * CFrame.new(0, 0.8, -3.1), IRON)
+	local muzzleOffset = Vector3.new(0, 0, -3.6)
 
 	-- the envelope's bricks are welded to the core, everything else to the basket floor; each brick keeps its own
 	-- weld so it can be cut
@@ -381,10 +387,10 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 	local sectorLeft = table.create(SECTORS, 0)
 	local holdLeft = table.create(SECTORS, 0)
 	for _, d in ipairs(model:GetDescendants()) do
-		if d:IsA("BasePart") and d ~= root and d ~= core then
+		if d:IsA("BasePart") and d ~= root and d ~= core and d ~= swivel then
 			local i = info[d]
 			local w = Instance.new("WeldConstraint")
-			w.Part0 = if i and i.envelope then core else root
+			w.Part0 = if i and i.envelope then core elseif turning[d] then swivel else root
 			w.Part1 = d
 			w.Parent = d
 			d.Anchored = false
@@ -403,6 +409,16 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 			end
 		end
 	end
+	local aimBase = root.CFrame:ToObjectSpace(swivelCf)
+	local aim = Instance.new("Weld")
+	aim.Name = "CannonAim"
+	aim.Part0 = root
+	aim.Part1 = swivel
+	aim.C0 = aimBase
+	aim:SetAttribute("Base", aimBase)
+	aim.Parent = root
+	swivel.Anchored = false
+	swivel.Massless = true
 	-- movers on the envelope, driven by the owner's client
 	local att = Instance.new("Attachment")
 	att.Name = "BalloonAttachment"
@@ -454,7 +470,9 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 		ropes = ropes,
 		sectorLeft = sectorLeft,
 		holdLeft = holdLeft,
-		muzzle = muzzle,
+		aim = aim,
+		aimBase = aimBase,
+		muzzleOffset = muzzleOffset,
 		lift = lift,
 		color = color,
 		bricks = bricks,
@@ -762,7 +780,7 @@ function BalloonBattle.Run(ctx: any): { Player }
 
 	local gate = Remotes.gate(REMOTE_NAME)
 	remote.OnServerEvent:Connect(function(player: Player, ...: any)
-		local valid, _, aim = gate:check(player, ...)
+		local valid, action, aim, pitchAsked = gate:check(player, ...)
 		if not valid then
 			return
 		end
@@ -770,16 +788,31 @@ function BalloonBattle.Run(ctx: any): { Player }
 		if roundOver or not b or b.popped or out[player] or remote:GetAttribute("Flying") ~= true then
 			return
 		end
+		if action == "Aim" then
+			-- the owner's client turns its own cannon every frame; this shows the others where it points
+			b.aim.C0 = b.aimBase
+				* CFrame.Angles(0, math.clamp(aim, -AIM_YAW, AIM_YAW), 0)
+				* CFrame.Angles(math.clamp(pitchAsked, -AIM_DOWN, AIM_UP), 0, 0)
+			return
+		end
 		local now = os.clock()
 		if lastFire[player] and now - lastFire[player] < FIRE_COOLDOWN then
 			return
 		end
 		lastFire[player] = now
-		local from = b.muzzle.Position
-		local to = aim - from
-		if to.Magnitude < 1 then
+		-- the cannon turns to the aim point as far as its swivel allows, and the shell leaves along the barrel
+		local swivelAt = b.root.CFrame * b.aimBase
+		local want = swivelAt:VectorToObjectSpace(aim - swivelAt.Position)
+		if want.Magnitude < 1 then
 			return
 		end
+		local yaw = math.clamp(math.atan2(-want.X, -want.Z), -AIM_YAW, AIM_YAW)
+		local pitch = math.clamp(math.atan2(want.Y, math.sqrt(want.X ^ 2 + want.Z ^ 2)), -AIM_DOWN, AIM_UP)
+		local turned = b.aimBase * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+		b.aim.C0 = turned
+		local barrel = b.root.CFrame * turned
+		local from = barrel:PointToWorldSpace(b.muzzleOffset)
+		local to = barrel.LookVector * math.max(want.Magnitude - 3.6, 1)
 		local t = to.Magnitude / BALL_SPEED
 		local vel = to.Unit * BALL_SPEED + Vector3.new(0, 0.5 * BALL_GRAVITY * t, 0)
 		local p = part(
