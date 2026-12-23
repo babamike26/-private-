@@ -317,32 +317,33 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 		rope.Parent = core
 		table.insert(ropes, { rope = rope, sector = k + 1, top = top, bottom = bottom })
 	end
-	-- from the back corners and the middle of the side rails up to the burner, so nothing stands in front of
-	-- the gunner
+	-- a small burner tucked up into the envelope's throat, well above the gunner's head, on four thin legs
+	-- from the back corners and the middle of the side rails so nothing stands in front of the gunner. The
+	-- owner's client hides all of it in first person (BalloonBattleClient).
 	for _, c in ipairs({
-		{ -2.85, 2.85, -1.25, 1.25 },
-		{ 2.85, 2.85, 1.25, 1.25 },
-		{ -2.9, 0.4, -1.3, 0 },
-		{ 2.9, 0.4, 1.3, 0 },
+		{ -2.85, 2.85, -0.85, 0.85 },
+		{ 2.85, 2.85, 0.85, 0.85 },
+		{ -2.9, 0.4, -0.9, 0 },
+		{ 2.9, 0.4, 0.9, 0 },
 	}) do
 		local foot = at3(c[1], 4.15, c[2]).Position
-		local head = at3(c[3], 7.1, c[4]).Position
+		local head = at3(c[3], 8.1, c[4]).Position
 		part(
 			model,
 			"BurnerStrut",
-			Vector3.new(0.22, 0.22, (head - foot).Magnitude),
+			Vector3.new(0.18, 0.18, (head - foot).Magnitude),
 			CFrame.lookAt((foot + head) / 2, head),
 			IRON,
 			Enum.Material.Metal
 		)
 	end
-	local burner = part(model, "Burner", Vector3.new(2.8, 0.7, 2.8), at3(0, 7.3, 0), IRON, Enum.Material.Metal)
+	local burner = part(model, "Burner", Vector3.new(1.9, 0.5, 1.9), at3(0, 8.3, 0), IRON, Enum.Material.Metal)
 	-- a small steady flame (a Fire effect streams a huge trail across the camera when the balloon moves)
 	local flame = part(
 		model,
 		"Flame",
-		Vector3.new(1.1, 2.4, 1.1),
-		at3(0, 8.8, 0),
+		Vector3.new(1, 2.2, 1),
+		at3(0, 9.6, 0),
 		Color3.fromRGB(255, 150, 40),
 		Enum.Material.Neon,
 		Enum.PartType.Ball

@@ -39,6 +39,7 @@ local active = false
 local velocity = Vector3.zero
 local lastJolt: any = nil
 local savedMode: Enum.CameraMode? = nil
+local burnerHidden = 0
 local sentYaw, sentPitch, sentAt = 0, 0, 0
 
 local controls: any = nil
@@ -262,6 +263,7 @@ local function setActive(on: boolean)
 		ContextActionService:UnbindAction(SINK_ACTION)
 		ContextActionService:UnbindAction(FIRE_ACTION)
 		ContextActionService:UnbindAction(VIEW_ACTION)
+		burnerHidden = 0
 		if savedMode then
 			player.CameraMode = savedMode
 			savedMode = nil
@@ -328,6 +330,16 @@ RunService.RenderStepped:Connect(function(dt)
 				if now - sentAt > 0.12 and (math.abs(yaw - sentYaw) > 0.02 or math.abs(pitch - sentPitch) > 0.02) then
 					sentAt, sentYaw, sentPitch = now, yaw, pitch;
 					(remote :: RemoteEvent):FireServer("Aim", yaw, pitch)
+				end
+			end
+		end
+		-- the burner overhead is hidden from its own gunner in first person
+		local hide = if inFirstPerson() then 1 else 0
+		if hide ~= burnerHidden then
+			burnerHidden = hide
+			for _, d in ipairs((balloon :: Model):GetChildren()) do
+				if d:IsA("BasePart") and (d.Name == "Burner" or d.Name == "BurnerStrut" or d.Name == "Flame") then
+					d.LocalTransparencyModifier = hide
 				end
 			end
 		end
