@@ -6,8 +6,9 @@
 --   Move keys / joystick: drift around (camera-relative). Space / A: rise. Q / Shift / B: sink.
 --   The balloon turns to face where the camera looks; the cannon is on the front of the basket.
 --   Click / R2 / the Fire button: fire the cannon where you aim (phone: aims at the screen centre).
---   V / Y / the Aim button (or zooming all the way in): first person from the gunner's bench, looking along
---   the cannon. The cannon swivels to the aim point in either view (weld CannonAim on the basket).
+--   The view is locked to first person behind the cannon while the balloon flies, and goes back to the
+--   player's own camera when the balloon is lost or the round ends. The cannon swivels to the aim point (weld
+--   CannonAim on the basket).
 -- A balloon that has lost bricks (model attribute Damage, 0 to 1) climbs worse and sinks slowly.
 -- The balloon is owned by this client, so this script sets its BalloonLift velocity and BalloonFacing
 -- direction. The server fires the cannonballs and decides hits, pops and who is out.
@@ -22,7 +23,6 @@ local REMOTE_NAME = "BalloonBattle"
 local RISE_ACTION = "BalloonRise"
 local SINK_ACTION = "BalloonSink"
 local FIRE_ACTION = "BalloonFire"
-local VIEW_ACTION = "BalloonView"
 
 local AIM_YAW = math.rad(45) -- the same limits as the server's
 local AIM_UP = math.rad(50)
@@ -120,18 +120,6 @@ local function fireAction(_n: string, state: Enum.UserInputState, _i: InputObjec
 	return Enum.ContextActionResult.Sink
 end
 
-local function viewAction(_n: string, state: Enum.UserInputState, _i: InputObject): Enum.ContextActionResult
-	if state ~= Enum.UserInputState.Begin then
-		return Enum.ContextActionResult.Pass
-	end
-	if player.CameraMode == Enum.CameraMode.LockFirstPerson then
-		player.CameraMode = Enum.CameraMode.Classic
-	else
-		player.CameraMode = Enum.CameraMode.LockFirstPerson
-	end
-	return Enum.ContextActionResult.Sink
-end
-
 local function inFirstPerson(): boolean
 	if player.CameraMode == Enum.CameraMode.LockFirstPerson then
 		return true
@@ -200,10 +188,7 @@ local function setHud(on: boolean)
 	end
 	local health = player:GetAttribute("BalloonHealth")
 	local l = label :: TextLabel
-	l.Text = string.format(
-		"Balloon: %s%% left  |  Space up, Q down  |  Click to fire  |  V first person",
-		tostring(health or "?")
-	)
+	l.Text = string.format("Balloon: %s%% left  |  Space up, Q down  |  Click to fire", tostring(health or "?"))
 	if dot then
 		dot.Visible = inFirstPerson()
 	end
@@ -245,16 +230,8 @@ local function setActive(on: boolean)
 			Enum.KeyCode.ButtonR2
 		)
 		ContextActionService:SetTitle(FIRE_ACTION, "Fire")
-		ContextActionService:BindActionAtPriority(
-			VIEW_ACTION,
-			viewAction,
-			true,
-			Enum.ContextActionPriority.High.Value,
-			Enum.KeyCode.V,
-			Enum.KeyCode.ButtonY
-		)
-		ContextActionService:SetTitle(VIEW_ACTION, "Aim")
 		savedMode = player.CameraMode
+		player.CameraMode = Enum.CameraMode.LockFirstPerson
 		if hum then
 			hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 		end
@@ -262,7 +239,6 @@ local function setActive(on: boolean)
 		ContextActionService:UnbindAction(RISE_ACTION)
 		ContextActionService:UnbindAction(SINK_ACTION)
 		ContextActionService:UnbindAction(FIRE_ACTION)
-		ContextActionService:UnbindAction(VIEW_ACTION)
 		burnerHidden = 0
 		if savedMode then
 			player.CameraMode = savedMode
@@ -307,6 +283,10 @@ RunService.RenderStepped:Connect(function(dt)
 	if not lift.Enabled then
 		if hum then
 			hum.CameraOffset = Vector3.zero
+		end
+		if savedMode then
+			player.CameraMode = savedMode
+			savedMode = nil
 		end
 		return -- popped: the server let go of the balloon
 	end
