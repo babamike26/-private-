@@ -6,6 +6,10 @@
 --   Move keys / joystick: drift around (camera-relative). Space / A: rise. Q / Shift / B: sink.
 --   The balloon turns to face where the camera looks; the cannon is on the front of the basket.
 --   Click / R2 / the Fire button: fire the cannon where you aim (phone: aims at the screen centre).
+--   The view is locked to first person behind the cannon while the balloon flies, and goes back to the
+--   player's own camera when the balloon is lost or the round ends. The cannon swivels to the aim point (weld
+--   CannonAim on the basket).
+-- A balloon that has lost bricks (model attribute Damage, 0 to 1) climbs worse and sinks slowly.
 -- The balloon is owned by this client, so this script sets its BalloonLift velocity and BalloonFacing
 -- direction. The server fires the cannonballs and decides hits, pops and who is out.
 
@@ -20,6 +24,11 @@ local RISE_ACTION = "BalloonRise"
 local SINK_ACTION = "BalloonSink"
 local FIRE_ACTION = "BalloonFire"
 
+local AIM_YAW = math.rad(45) -- the same limits as the server's
+local AIM_UP = math.rad(50)
+local AIM_DOWN = math.rad(45)
+local EYE = Vector3.new(0, 1.2, 1.6) -- the first-person eye in the cannon's space: behind the breech, just over the barrel
+
 local H_SPEED = 26 -- studs per second sideways
 local V_SPEED = 16 -- up / down
 local EASE = 1.6 -- how quickly the balloon reaches the speed asked for (lower = floatier)
@@ -28,6 +37,10 @@ local player = Players.LocalPlayer
 local rising, sinking = false, false
 local active = false
 local velocity = Vector3.zero
+local lastJolt: any = nil
+local savedMode: Enum.CameraMode? = nil
+local burnerHidden = 0
+local sentYaw, sentPitch, sentAt = 0, 0, 0
 
 local controls: any = nil
 task.spawn(function()
@@ -107,15 +120,34 @@ local function fireAction(_n: string, state: Enum.UserInputState, _i: InputObjec
 	return Enum.ContextActionResult.Sink
 end
 
+local function inFirstPerson(): boolean
+	if player.CameraMode == Enum.CameraMode.LockFirstPerson then
+		return true
+	end
+	-- zoomed all the way in: the camera sits at the head (moved by the humanoid's CameraOffset)
+	local camera = workspace.CurrentCamera
+	local character = player.Character
+	local hum = character and character:FindFirstChildOfClass("Humanoid")
+	local hrp = character and character:FindFirstChild("HumanoidRootPart")
+	local head = character and character:FindFirstChild("Head")
+	if not (camera and hum and hrp and hrp:IsA("BasePart") and head and head:IsA("BasePart")) then
+		return false
+	end
+	local eye = hrp.CFrame:PointToWorldSpace(Vector3.new(0, 1.5, 0) + hum.CameraOffset)
+	return (camera.CFrame.Position - eye).Magnitude < 2
+end
+
 -- ===== HUD =====
 local gui: ScreenGui? = nil
 local label: TextLabel? = nil
+local dot: Frame? = nil
 local function setHud(on: boolean)
 	if not on then
 		if gui then
 			gui:Destroy()
 			gui = nil
 			label = nil
+			dot = nil
 		end
 		return
 	end
@@ -126,7 +158,7 @@ local function setHud(on: boolean)
 		local l = Instance.new("TextLabel")
 		l.AnchorPoint = Vector2.new(0.5, 1)
 		l.Position = UDim2.new(0.5, 0, 1, -90)
-		l.Size = UDim2.new(0, 520, 0, 30)
+		l.Size = UDim2.new(0, 640, 0, 30)
 		l.BackgroundColor3 = Color3.fromRGB(20, 40, 60)
 		l.BackgroundTransparency = 0.3
 		l.TextColor3 = Color3.new(1, 1, 1)
@@ -135,13 +167,31 @@ local function setHud(on: boolean)
 		local corner = Instance.new("UICorner")
 		corner.Parent = l
 		l.Parent = g
+		local d = Instance.new("Frame")
+		d.AnchorPoint = Vector2.new(0.5, 0.5)
+		d.Position = UDim2.fromScale(0.5, 0.5)
+		d.Size = UDim2.fromOffset(6, 6)
+		d.BackgroundColor3 = Color3.new(1, 1, 1)
+		d.Visible = false
+		local round = Instance.new("UICorner")
+		round.CornerRadius = UDim.new(1, 0)
+		round.Parent = d
+		local edge = Instance.new("UIStroke")
+		edge.Color = Color3.new(0, 0, 0)
+		edge.Parent = d
+		d.Parent = g
+		g.IgnoreGuiInset = true
 		g.Parent = player:WaitForChild("PlayerGui")
 		gui = g
 		label = l
+		dot = d
 	end
-	local hits = player:GetAttribute("BalloonHits")
+	local health = player:GetAttribute("BalloonHealth")
 	local l = label :: TextLabel
-	l.Text = string.format("Balloon: %s hits left  |  Space up, Q down  |  Click to fire", tostring(hits or "?"))
+	l.Text = string.format("Balloon: %s%% left  |  Space up, Q down  |  Click to fire", tostring(health or "?"))
+	if dot then
+		dot.Visible = inFirstPerson()
+	end
 end
 
 local function setActive(on: boolean)
@@ -152,12 +202,36 @@ local function setActive(on: boolean)
 	local character = player.Character
 	local hum = character and character:FindFirstChildOfClass("Humanoid")
 	if on then
-		ContextActionService:BindActionAtPriority(RISE_ACTION, riseAction, true, Enum.ContextActionPriority.High.Value, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
+		ContextActionService:BindActionAtPriority(
+			RISE_ACTION,
+			riseAction,
+			true,
+			Enum.ContextActionPriority.High.Value,
+			Enum.KeyCode.Space,
+			Enum.KeyCode.ButtonA
+		)
 		ContextActionService:SetTitle(RISE_ACTION, "Up")
-		ContextActionService:BindActionAtPriority(SINK_ACTION, sinkAction, true, Enum.ContextActionPriority.High.Value, Enum.KeyCode.Q, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonB)
+		ContextActionService:BindActionAtPriority(
+			SINK_ACTION,
+			sinkAction,
+			true,
+			Enum.ContextActionPriority.High.Value,
+			Enum.KeyCode.Q,
+			Enum.KeyCode.LeftShift,
+			Enum.KeyCode.ButtonB
+		)
 		ContextActionService:SetTitle(SINK_ACTION, "Down")
-		ContextActionService:BindActionAtPriority(FIRE_ACTION, fireAction, true, Enum.ContextActionPriority.High.Value, Enum.UserInputType.MouseButton1, Enum.KeyCode.ButtonR2)
+		ContextActionService:BindActionAtPriority(
+			FIRE_ACTION,
+			fireAction,
+			true,
+			Enum.ContextActionPriority.High.Value,
+			Enum.UserInputType.MouseButton1,
+			Enum.KeyCode.ButtonR2
+		)
 		ContextActionService:SetTitle(FIRE_ACTION, "Fire")
+		savedMode = player.CameraMode
+		player.CameraMode = Enum.CameraMode.LockFirstPerson
 		if hum then
 			hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 		end
@@ -165,6 +239,14 @@ local function setActive(on: boolean)
 		ContextActionService:UnbindAction(RISE_ACTION)
 		ContextActionService:UnbindAction(SINK_ACTION)
 		ContextActionService:UnbindAction(FIRE_ACTION)
+		burnerHidden = 0
+		if savedMode then
+			player.CameraMode = savedMode
+			savedMode = nil
+		end
+		if hum then
+			hum.CameraOffset = Vector3.zero
+		end
 		rising, sinking = false, false
 		velocity = Vector3.zero
 		if hum then
@@ -186,10 +268,76 @@ RunService.RenderStepped:Connect(function(dt)
 		return
 	end
 	setActive(true)
+	-- a shell burst near the balloon: the server names the push, this client (which owns the basket) applies it
+	local joltId = (balloon :: Model):GetAttribute("JoltId")
+	if joltId ~= lastJolt then
+		lastJolt = joltId
+		local jolt = (balloon :: Model):GetAttribute("Jolt")
+		local basket = (balloon :: Model):FindFirstChild("Basket")
+		if typeof(jolt) == "Vector3" and basket and basket:IsA("BasePart") then
+			basket:ApplyImpulse(jolt * basket.AssemblyMass)
+		end
+	end
+	local character = player.Character
+	local hum = character and character:FindFirstChildOfClass("Humanoid")
 	if not lift.Enabled then
+		if hum then
+			hum.CameraOffset = Vector3.zero
+		end
+		if savedMode then
+			player.CameraMode = savedMode
+			savedMode = nil
+		end
 		return -- popped: the server let go of the balloon
 	end
 	local camera = workspace.CurrentCamera
+	local basket = (balloon :: Model):FindFirstChild("Basket")
+	if basket and basket:IsA("BasePart") then
+		-- the cannon swivels to the aim point; the server is told a few times a second so the others see it
+		local sight = basket.CFrame * CFrame.new(0, 5.5, -3.05)
+		local weld = basket:FindFirstChild("CannonAim")
+		local aimBase = weld and weld:GetAttribute("Base")
+		local target = aimPoint(balloon :: Model)
+		if weld and weld:IsA("Weld") and typeof(aimBase) == "CFrame" and target then
+			local swivelAt = basket.CFrame * aimBase
+			local want = swivelAt:VectorToObjectSpace(target - swivelAt.Position)
+			if want.Magnitude > 1 then
+				local yaw = math.clamp(math.atan2(-want.X, -want.Z), -AIM_YAW, AIM_YAW)
+				local pitch = math.clamp(math.atan2(want.Y, math.sqrt(want.X ^ 2 + want.Z ^ 2)), -AIM_DOWN, AIM_UP)
+				weld.C0 = aimBase * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+				sight = basket.CFrame * weld.C0
+				local now = os.clock()
+				if now - sentAt > 0.12 and (math.abs(yaw - sentYaw) > 0.02 or math.abs(pitch - sentPitch) > 0.02) then
+					sentAt, sentYaw, sentPitch = now, yaw, pitch;
+					(remote :: RemoteEvent):FireServer("Aim", yaw, pitch)
+				end
+			end
+		end
+		-- the burner overhead is hidden from its own gunner in first person
+		local hide = if inFirstPerson() then 1 else 0
+		if hide ~= burnerHidden then
+			burnerHidden = hide
+			for _, d in ipairs((balloon :: Model):GetChildren()) do
+				if d:IsA("BasePart") and (d.Name == "Burner" or d.Name == "BurnerStrut" or d.Name == "Flame") then
+					d.LocalTransparencyModifier = hide
+				end
+			end
+		end
+		-- in first person the eye sits at the gunner's place whatever the avatar's size
+		local hrp = character and character:FindFirstChild("HumanoidRootPart")
+		local head = character and character:FindFirstChild("Head")
+		if hum and hrp and hrp:IsA("BasePart") and head and head:IsA("BasePart") then
+			if inFirstPerson() then
+				-- the eye rides behind the cannon and turns with it, so the view is always along the barrel
+				local eye = sight:PointToWorldSpace(EYE)
+				-- the camera follows a point 1.5 above the root part, not the head itself
+				local offset = hrp.CFrame:PointToObjectSpace(eye) - Vector3.new(0, 1.5, 0)
+				hum.CameraOffset = hum.CameraOffset:Lerp(offset, math.min(1, dt * 12))
+			else
+				hum.CameraOffset = hum.CameraOffset:Lerp(Vector3.zero, math.min(1, dt * 12))
+			end
+		end
+	end
 	-- sideways input, relative to the camera
 	local move = Vector3.zero
 	-- keys first (a seated player's move vector can read as zero), then the touch / gamepad stick
@@ -222,7 +370,10 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 	local up = (if rising then 1 else 0) - (if sinking then 1 else 0)
-	local target = move * H_SPEED + Vector3.new(0, up * V_SPEED, 0)
+	-- a holed balloon climbs worse and slowly loses height on its own
+	local damage = math.clamp(((balloon :: Model):GetAttribute("Damage") :: any) or 0, 0, 1)
+	local climb = if up > 0 then V_SPEED * (1 - 0.55 * damage) else V_SPEED
+	local target = move * H_SPEED * (1 - 0.25 * damage) + Vector3.new(0, up * climb - 3.5 * damage, 0)
 	-- keep inside the arena and below the ceiling
 	local maxR: number = ((remote :: RemoteEvent):GetAttribute("MaxR") :: any) or 200
 	local maxY: number = ((remote :: RemoteEvent):GetAttribute("MaxHeight") :: any) or 140
@@ -246,7 +397,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 end)
 
-player:GetAttributeChangedSignal("BalloonHits"):Connect(function()
+player:GetAttributeChangedSignal("BalloonHealth"):Connect(function()
 	if gui then
 		setHud(true)
 	end
