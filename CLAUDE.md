@@ -68,8 +68,9 @@ Then say what to test in Studio (Play, Play Here, or a multi-client test if netw
 - Before every push: the check-in in [docs/pull-requests.md](docs/pull-requests.md). Add a label
   (`overlap-ok`, `allow-delete`, `allow-project-change`, `allow-low-grade`) only after your human says yes;
   `allow-safety-change` needs both humans.
-- Each person merges their own PRs when **safety-check** and **review-grade** pass. Full PR grading only for
-  risky PRs (core systems, saves, CI, netcode, or more than about 300 lines): see the grade-by-risk list.
+- Each person merges their own PRs when **safety-check** and **review-grade** pass. J-Rose's PRs also need
+  one goal check, or a strict grade if they are risky (core systems, saves, CI, netcode). Mike's PRs keep full PR
+  grading for risky PRs and for more than about 300 lines. See [Review by risk](docs/pull-requests.md#review-by-risk).
 - `do-not-merge` holds a PR; only the human who set it lifts it.
 - Every PR that changes the game adds an entry at the top of [docs/CHANGELOG.md](docs/CHANGELOG.md) and says
   `Closes #<n>` for the issue it finishes.
