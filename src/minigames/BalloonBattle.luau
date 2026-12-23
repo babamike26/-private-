@@ -1140,6 +1140,30 @@ function BalloonBattle.Run(ctx: any): { Player }
 	for player in pairs(balloons) do
 		unseat(player)
 	end
+	-- straight back to the Emperor's Box. A client takes its character back when the seat weld goes and can
+	-- still put it where the basket was, so the move is made a moment after and checked once more.
+	local lobby = workspace:FindFirstChild("Lobby")
+	local viewer = lobby and lobby:FindFirstChild("ViewerSpot", true)
+	if viewer and viewer:IsA("BasePart") then
+		for pass = 1, 2 do
+			task.wait(if pass == 1 then 0.15 else 0.35)
+			for player in pairs(balloons) do
+				local character = player.Character
+				local hrp = character and character:FindFirstChild("HumanoidRootPart")
+				if
+					character
+					and hrp
+					and hrp:IsA("BasePart")
+					and not player:GetAttribute("AdminMode")
+					and (hrp.Position - viewer.Position).Magnitude > 40
+				then
+					character:PivotTo(viewer.CFrame * CFrame.new(math.random(-16, 16), 3, math.random(-3, 2)))
+					hrp.AssemblyLinearVelocity = Vector3.zero
+					hrp.AssemblyAngularVelocity = Vector3.zero
+				end
+			end
+		end
+	end
 	task.delay(0.5, function()
 		stepConn:Disconnect()
 		for humanoid, s in pairs(saved) do
