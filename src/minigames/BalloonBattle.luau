@@ -525,8 +525,60 @@ function BalloonBattle.Run(ctx: any): { Player }
 	water.Reflectance = 0.08
 	water.Transparency = 0.15
 	local waterLevel = SAND_TOP
+	-- the arena's own flames (torches, braziers) that the flood will cover: each goes out while the water is
+	-- over it and comes back when the water has gone
+	type Flame = { effect: any, y: number, doused: boolean }
+	local flames: { Flame } = {}
+	local FLAME_WORDS = { "torch", "brazier", "fire", "flame", "ember", "lantern", "candle" }
+	local function isFlame(d: Instance): boolean
+		if d:IsA("Fire") then
+			return true
+		end
+		local at: Instance? = d
+		for _ = 1, 4 do
+			if not at or at == workspace then
+				break
+			end
+			local name = string.lower(at.Name)
+			for _, word in ipairs(FLAME_WORDS) do
+				if string.find(name, word, 1, true) then
+					return true
+				end
+			end
+			at = at.Parent
+		end
+		return false
+	end
+	for _, d in ipairs(workspace:GetDescendants()) do
+		if
+			(d:IsA("Fire") or d:IsA("Smoke") or d:IsA("ParticleEmitter") or d:IsA("Light"))
+			and not d:IsDescendantOf(folder)
+			and isFlame(d)
+		then
+			local holder = d.Parent
+			local pos: Vector3? = nil
+			if holder and holder:IsA("Attachment") then
+				pos = holder.WorldPosition
+			elseif holder and holder:IsA("BasePart") then
+				pos = holder.Position
+			end
+			if pos and pos.Y < SAND_TOP + WATER_DEPTH + 1 and Vector3.new(pos.X, 0, pos.Z).Magnitude < WATER_R + 15 then
+				table.insert(flames, { effect = d, y = pos.Y, doused = false })
+			end
+		end
+	end
 	local function setWater(level: number)
 		waterLevel = level
+		for _, f in ipairs(flames) do
+			local under = f.y < level - 0.5
+			if under and not f.doused and f.effect.Enabled then
+				f.doused = true
+				f.effect.Enabled = false
+			elseif not under and f.doused then
+				f.doused = false
+				f.effect.Enabled = true
+			end
+		end
 		local h = math.max(0.2, level - (SAND_TOP - 0.1))
 		water.Size = Vector3.new(h, WATER_R * 2, WATER_R * 2)
 		water.CFrame = CFrame.new(0, SAND_TOP - 0.1 + h / 2, 0) * CFrame.Angles(0, 0, math.rad(90))
@@ -650,6 +702,71 @@ function BalloonBattle.Run(ctx: any): { Player }
 		sound.Parent = burst
 		sound:Play()
 		Debris:AddItem(burst, 2.5)
+	end
+
+	-- the cannon's report: a flash and a bang at the muzzle and a cloud of smoke that hangs where it was fired
+	local function report(from: Vector3, dir: Vector3)
+		local at = part(folder, "MuzzleBlast", Vector3.one, CFrame.lookAt(from, from + dir), IRON, Enum.Material.Metal)
+		at.Transparency = 1
+		at.CanQuery = false
+		local face = Instance.new("Attachment")
+		face.CFrame = CFrame.Angles(math.rad(-90), 0, 0) -- emitters fire along the attachment's Y: turn it to the front
+		face.Parent = at
+		local flash = Instance.new("ParticleEmitter")
+		flash.Color = ColorSequence.new(Color3.fromRGB(255, 240, 190), Color3.fromRGB(255, 140, 40))
+		flash.LightEmission = 1
+		flash.Brightness = 3
+		flash.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 2.6),
+			NumberSequenceKeypoint.new(0.4, 3.6),
+			NumberSequenceKeypoint.new(1, 0.4),
+		})
+		flash.Transparency = NumberSequence.new(0, 1)
+		flash.Lifetime = NumberRange.new(0.08, 0.16)
+		flash.Speed = NumberRange.new(20, 45)
+		flash.SpreadAngle = Vector2.new(16, 16)
+		flash.Rate = 0
+		flash.Parent = face
+		flash:Emit(16)
+		local smoke = Instance.new("ParticleEmitter")
+		smoke.Color = ColorSequence.new(Color3.fromRGB(235, 232, 225), Color3.fromRGB(120, 118, 115))
+		smoke.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1.4),
+			NumberSequenceKeypoint.new(0.3, 4.5),
+			NumberSequenceKeypoint.new(1, 8),
+		})
+		smoke.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.25),
+			NumberSequenceKeypoint.new(0.5, 0.55),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		smoke.Lifetime = NumberRange.new(1.6, 2.8)
+		smoke.Speed = NumberRange.new(6, 22)
+		smoke.Drag = 3
+		smoke.Acceleration = Vector3.new(0, 2.5, 0)
+		smoke.SpreadAngle = Vector2.new(24, 24)
+		smoke.Rotation = NumberRange.new(0, 360)
+		smoke.RotSpeed = NumberRange.new(-40, 40)
+		smoke.Rate = 0
+		smoke.Parent = face
+		smoke:Emit(26)
+		local glow = Instance.new("PointLight")
+		glow.Color = Color3.fromRGB(255, 190, 90)
+		glow.Brightness = 6
+		glow.Range = 26
+		glow.Parent = at
+		task.delay(0.09, function()
+			glow:Destroy()
+		end)
+		local bang = Instance.new("Sound")
+		bang.SoundId = "rbxassetid://3149249837"
+		bang.Volume = 1.4
+		bang.PlaybackSpeed = 0.62 + math.random() * 0.12
+		bang.RollOffMinDistance = 40
+		bang.RollOffMaxDistance = 700
+		bang.Parent = at
+		bang:Play()
+		Debris:AddItem(at, 4)
 	end
 
 	-- cuts one rope: the constraint goes and a loose length of rope falls away
@@ -834,6 +951,7 @@ function BalloonBattle.Run(ctx: any): { Player }
 		smoke.Rate = 0
 		smoke.Parent = p
 		smoke:Emit(12)
+		report(from, barrel.LookVector)
 		table.insert(balls, { part = p, pos = from, vel = vel, by = player, born = now })
 	end)
 
@@ -972,6 +1090,7 @@ function BalloonBattle.Run(ctx: any): { Player }
 			setWater(from + (SAND_TOP - from) * ((os.clock() - d0) / 4))
 			task.wait()
 		end
+		setWater(SAND_TOP - 100)
 		folder:Destroy()
 	end)
 	return winners
