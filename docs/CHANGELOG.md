@@ -12,6 +12,146 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 21, 2026 (23:00 PT) - ohBabamiki + Claude
+
+### Chariot Race: new chariots, standing drivers in first person, test players instead of built-in bots, balustrade with braziers (repo change)
+
+Files: `src/minigames/ChariotRace/init.luau`, `Chariot.luau`, `Drivers.luau`, `Track.luau`, `src/client/ChariotRaceClient.client.luau`, `src/server/Gatehouses.luau`, `src/shared/Net/Remotes.luau` (new `ChariotRaceDrive`: throttle and steer, `Guard.number(-1, 1)` each, gap 0.03).
+
+- Start: the countdown waits until the finish line and its banner have rolled all the way out (at most 10 s).
+- Gates: `Gatehouses.setCleared(on)` is now public. Chariot Race calls it before the wall is cut, so the plank gate doors are back in place and sink with the wall (they were left standing on the track).
+- Bots: the BotKit bots built into the race are gone. Studio test players (admin menu) are in `ctx.Players` and each gets a chariot; `Drivers` steers them (own pace and lane, overtakes, whip). They can win like in the other modes. With test players off, only real players race.
+- Chariots: curved breastwork in the faction colour with gold rim and emblem, hand rails, pennant, spoked wheels (radius 2.6), yoke and reins. Horses rebuilt (five coats, matched pairs, mane, tail, tack); new Motor6D kinds `neck` and `tail` animated by the client.
+- Drivers stand: no VehicleSeat. `Chariot.mount` welds the character's root to the chariot Root (RootPriority 127, server keeps the physics) and sets PlatformStand; `Chariot.unseat` undoes it.
+- Driving input: the seat's throttle and steer did not reach the server in Studio (cause not found). The client now sends throttle and steer on `ChariotRaceDrive` (keyboard, gamepad stick, or the default controls' move vector for touch). The server takes them only from the driver welded to a chariot in this race; speed, turning and position stay on the server.
+- Handling: steering is eased (7 per second), the car leans into turns (up to 7 degrees) and rocks back under acceleration.
+- Camera: drivers are held in first person (LockFirstPerson) while `ChariotRacing` is true; the client turns the camera with the chariot each frame. Back to Classic at the finish.
+- Finish: when the race ends every driver is released and moved to the Emperor's Box at once (0.15 s after the weld is cut, checked again 0.35 s later).
+- Whip cooldown 1 s (was 7). The boost still lasts 2.2 s, so it can be kept up all race.
+- Pool: the water now reaches the rim (terrain water to r 109.8 and a flat sheet under it). The rim is a marble balustrade with 24 pedestals; a tall iron brazier rises out of each pedestal once the pool is open (`Built.braziers`) and sinks at the end.
+
+Tested in Studio (Dec 21): start after the banner, gate doors gone with the wall, a full race with 15 test players, driving and steering by keyboard, a full solo race with the move to the box at the finish, whip twice a second apart, water to the rim, balustrade and lit braziers, first-person lock at the start. Not seen: touch and gamepad input, the braziers rising and sinking, the first-person release at the finish, the wall and gates coming back up, a multi-client test (networking changed: do one before the live install).
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Spinning Cube overhaul: a die held by lightning in a ring on the scoreboard chains (repo change)
+
+Files: `src/minigames/SpinningCube.luau` (rewritten), `src/client/SpinningCubeClient.client.luau` (new), `src/shared/Net/Remotes.luau` (new `SpinningCube` entry: `Shove`, no arguments, gap 0.1; to client `Push`).
+
+- Opening: pit doors slide open, lava to the brim. A copy of the hanging scoreboard rides its chains down into the lava (the real rig in `workspace.GrandPillars` and `Colosseum.TopBoards` is only hidden and is restored after the round); the chains drift apart on the way and take hold of a ring, then haul it up in 8 s. The ring and die wait 106 studs down, under the pit floor.
+- Ring: bronze outer ring (radius 54) with gold housings and crystals where the four chains hold it, a gold inner ring (radius 43) turning slowly, ten orbs of light running round between them. Non-colliding.
+- Die: 30 studs, marble stones with gold pips, bronze edges, 4 posts on each face. Lightning from the ring holds it (code-drawn; model request M-012 for better effects). Spin starts at 0.38 rad/s (was 0.15) and reaches 1.6.
+- Reversals from 16 s, every 12 to 22 s (1.8 s each). The die shrinks 3.5% per full turn down to 70%. Posts snap off from 35 s, face stones drop out from 45 s (up to 26).
+- Shove: left click, range 7.5, cooldown 1 s, checked on the server.
+- A fall: ragdoll and first-person camera for up to 6 s; out at the lava.
+- Ending: the ring sinks (4 s), the scoreboard rides back up (3.5 s), the doors close (3.5 s).
+- Studio test players keep heading for the middle of the top face.
+
+Tested in Studio: full rounds from the Emperor's Box, opening to doors closed, reversals, 15 down to 2 players in about 50 s. Not seen: a real player's fall camera, the shove, the die after much shrinking.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Ball Sumo rework: shield balls, rising platform, dash, tilt, geysers (repo change)
+
+Files: `src/minigames/BallSumo.luau` (rewritten), `src/client/OlympusBallClient.client.luau` (Mount Olympus behaviour unchanged).
+
+- Sliding pit doors, lava to the brim, a round marble platform (6 rings) rises in 5 s; a ring breaks up every 18 s with no warning. Players start facing the middle.
+- Balls carry Roman shields, a boss and studs.
+- Collisions: the slower ball is knocked back the way it was hit (base 8, gain 0.6, max 42). Each client works out the knock on its own ball at once; the server knocks only test players' balls. Grinding makes sparks. Hit sound only for hard hits, at most every 0.6 s.
+- Dash on left click or ButtonX (speed 34, cooldown 3 s). The platform tips up to 6 degrees toward the crowded side. Lava geysers from 10 s, every 6 s, with a 1.1 s warm-up.
+
+Tested in Studio: opening, shield balls facing in, rings breaking, a geyser, pacing (15, 14, 11 left at 23, 41, 59 s), reset. Not seen: the tilt, a player's dash, how the knock feels.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Burning Village overhaul: a volcano, burning Roman houses, last one standing (repo change)
+
+File: `src/minigames/BurningVillage.luau` (rewritten).
+
+- Village: Roman houses 5 to 12 storeys (stucco, red ground floor, shutters, pitched roofs, ladders), plank and rope bridges between roofs that burn away. A gap in the blocks faces the Emperor's Box.
+- Volcano: a craggy mountain of boulders (12 layers, base radius 100) rises from the pit while the pit fills with lava to the brim. 7 lava rivers cascade down in falls and pools with surges. Touching the mountain after the eruption is out.
+- Lava bombs every 3.2 s down to 1.1 s; fire within 14 studs, out within 7. Fire climbs houses (9 studs a second), spreads when one collapses.
+- Flood from 8 s up to 72 studs at 150 s.
+- Ending: every house burns down at once (2.2 s), the wreckage goes down with the lava (2.5 s), the volcano sinks (3 s), the doors close (3.5 s). If a round ends early the lava is shallow when the houses come down.
+- Studio test players climb the nearest standing house.
+
+Tested in Studio: volcano rise, bombs, cascades, flood, bridges, rounds ending and resetting. Not seen: a house toppling, fire spreading, the burn-down ending.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Emperor's Box glass: effects show through (repo change)
+
+File: `src/server/BoxGlass.server.luau` (new). At server start, parts of material Glass with Transparency above 0 within 90 studs of `Lobby.ViewerSpot` become SmoothPlastic (attribute `WasGlass`), because Glass hides neon and particles behind it. A part with the attribute `ShowMaterial` is left alone.
+
+Not tested: it is not confirmed that the box panes are Glass or that explosions now show from the box.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Hot Potato Torch overhaul (repo change)
+
+Files: `src/minigames/HotPotatoTorch.luau`, `src/client/TorchThrowClient.client.luau`, `src/shared/Net/Remotes.luau` (`TorchThrow` takes a charge, `Guard.number(0, 1)`).
+
+- Arena: sliding pit doors; square fluted Roman columns with capitals and a round altar with a brazier in the middle; the sand ring crumbles and slides back at the end. From 15 s the outermost columns sink; a blast drops the column under it. Round limit 150 s. An invisible wall at radius 133 keeps players over the pit.
+- Torch: hidden fuse; the tick starts slow and speeds up to the blast (interval 0.07 + 1.0 x (1 - progress)^1.6 s) and keeps going while the torch travels to the next player. The holder glows.
+- Throw: hold the left mouse button to charge (full at 1.2 s), release to throw; range 40 to 115 studs. The server clamps the charge.
+- Blast: 24-stud shockwave; everyone in it ragdolls for 3 s and watches the fall in first person; the camera moves back out afterwards.
+- Studio test players hop between columns, chase and flee the torch.
+
+Tested in Studio: opening, columns and altar, holding with glow and hint, a blast with first-person fall and camera recovery, test players playing a round. Not seen: a column sinking or breaking, a charged throw, a bystander ragdoll, the wall.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Chariot Dodge overhaul and permanent gatehouses (repo change)
+
+Files: `src/minigames/ChariotDodge.luau`, `src/client/ChariotDodgeClient.client.luau`, `src/server/Gatehouses.luau` (new), `src/server/GatehouseBoot.server.luau` (new), `src/minigames/LionPit.luau`, `src/shared/Net/Remotes.luau` (new `ChariotDodge` entry).
+
+- Gatehouses: three marble arch gatehouses at the arena gates (0, 180, 270 degrees) are built once at server start into `workspace.Gatehouses` and stay for every game. API: `Gatehouses.get()`, `.set(amount)`, `.move(open, seconds)`. The passage is one unlit black with a black back 3 studs in front of the wall. They are hidden while `ChariotRaceArena` or `GladiatorGauntlet` exists in `workspace.Arenas` (not tested). Lion Pit's `liftGates` also opens them.
+- Chariots drive out of the gates, each with its own pace and swerve; new chariot model; knockback, ragdoll on a hit (any rig, test players too), dive roll, close dodge, crashes and loose horses. Loose horses run back out through a gate. A herd of 4 riderless horse teams joins from 8 s, one every 5 s.
+- Pit doors drop 3.2 studs and slide open, hidden while open. Sand rings fall at 8, 30 and 52 s. No warnings: no red paths, glowing loops, trembling bands or collapse text.
+- Ending: every chariot speeds up and drives back into a gate (7 s), the grilles shut, the fallen rings slide back out in 3.5 s while the pit doors close.
+
+Tested in Studio: gatehouses between rounds, the herd, sliding doors with hidden panels, clean arch holes, no warnings, whole floor after rounds. Not seen: chariots and horses driving in at the end, the ring slide in motion, a ragdoll hit.
+
+## Dec 20, 2026 (01:00 PT) - ohBabamiki + Claude
+
+### Lava Rising: side towers, weak floors, charged lightning, shields (repo change)
+
+Files: `src/minigames/LavaRising.luau`, `src/client/LavaBoltClient.client.luau`, `src/shared/Net/Remotes.luau` (`Strike` takes a charge, `Guard.number(0, 1)`).
+
+- Two side towers with stairs from the ground and bridges and ground gangways to the main tower; a stone summit; weak floors that give way; lava fountains; slower lava.
+- Lightning: the left mouse button strikes; holding it charges the bolt. The server checks the charge, the cooldown and the reach.
+- Shields: up to 4 pickups on the tower; a carried shield blocks one bolt and breaks. Plain part for now (model request M-010).
+
+Tested in Studio by Mike over several rounds while it was built (Dec 19). Not seen again after the last two commits.
+
+## Dec 19, 2026 (13:00 PT) - ohBabamiki + Claude
+
+### Cannon Siege: tower rises from the pit, rubble crumbles, new cannons (repo change)
+
+File: `src/minigames/CannonSiege.luau`.
+
+- Tower: five 60 x 60 decks -> seven decks that step in (two at 10 cells, two at 8, two at 6, one at 4 with a beacon), tops 42 to 126. Terraces have merlons and doorways. It stands on a plinth and rises 142 studs out of the open pit in 9 s; players wait in the Emperor's Box and board after the rise.
+- Pit: doors open and close in 4 s (per frame, eased). Lava parts and effects in Floor.LavaPit are hidden for the round and a black disc covers the pit floor. Water fills from the pit floor; a solid DeepWater layer 8 studs under the surface shows through the box glass.
+- Rubble: a stone blasted loose is destroyed after 2.5 s, a chunk cut off from the footing after 4 s, anything 3 studs under the water at once. When half of the first deck is gone the foundation walls and piers let go from the top row down (4 stones per check).
+- Cannons: same 8 positions and timing. Half the shots aim at stones within 9 studs of a player. Round stone turrets replace the block pedestals. Part-built guns (banded barrel, carriage, wheels, shot, keg, ramrod); the naval_v01 CannonBase, CannonCarriage and CannonBarrel meshes are used at scale 1.7 if they load (they did not in Mike's test copy). Firing: boom sound rbxassetid://3149249837, flame burst, flash ball, shockwave disc, water ripple, smoke, eased recoil.
+- End: players go to the box, the tower and water sink in 5 s, the doors close, lava and FloorDecor are restored before the round returns.
+
+Tested in Studio: opening, tower rise, a round with the tower blown down and no rubble left, water seen from the box, the new gun. Not seen: firing effects close up, the foundation collapse, the ending.
+## Dec 19, 2026 (12:55 PT) - ohBabamiki + Claude
+
+### Lion Pit: ruins rise from the pit, leaping lions, temple roof fight (repo change)
+
+Files: `src/minigames/LionPit.luau` (rewritten), `src/client/LionPitClient.client.luau` (new), `src/shared/Net/Remotes.luau` (new entry `LionPit`: toServer `Shove`, toClient `Push`).
+
+- Start: players wait in the Emperor's Box, the pit doors open, a stone plaza (radius 108.6) rises 70 studs out of the pit and plugs it. Four ruin clusters (steps 5 to 25) and four braziers stand on it; five clusters (steps 5 to 20) rise through the sand at radius 162. Players are then placed on the sand at radius 120 to 134.
+- Lions: 2 per player (6 to 36), speed 13.5 -> 16.5. They crouch 0.3 s and leap onto ruins at a player in reach within 16 studs (aim follows for the first half of the leap); out of reach they circle and snap. Reach: 6 at 0 s, 11 at 25 s, 16 at 45 s, 21 at 60 s, 26 at 72 s, 36 at 84 s. New part-built model; legs, jaw and tail are animated on the client through Welds named LegFL, LegFR, LegBL, LegBR, Jaw, Tail and the model attribute `Pose`.
+- Squeeze: ground shakes at 17 s, outer clusters sink from 20 s (one every 5 s), temple rises at 30 s (warning at 26 s), plaza clusters sink from 55 s (one every 6 s). Round 105 -> 110 s.
+- Temple: 12 columns at radius 38 with a walkway at 20, four stairways (5, 10, 15), bridge blocks at 25, inner ring at 30, two piers at 35, open roof (radius 15.5) at 40.
+- Shove: click (or R2) pushes the player in front, range 7.5, cooldown 1 s, same values as Shark Platform.
+- End: everything sinks back, the doors close, FloorDecor over the pit is restored.
+
+Tested in Studio (solo and with 15 test players): opening, lions hunting and catching on the sand, round end and floor restore. Not seen: leaps onto ruins, sinking clusters, temple rise, shove, a win.
+
 ## Dec 18, 2026 (23:15 PT) - JROSE + Claude
 
 ### Naval Battle: bot carpenter patches holes (repo change, branch claude/project-thread-zjprsa)

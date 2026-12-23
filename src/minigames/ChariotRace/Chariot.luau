@@ -5,11 +5,13 @@
 --
 -- How it moves: the server keeps position, heading and speed for each chariot and moves its invisible Root
 -- with a rigid AlignPosition + AlignOrientation. The server owns the physics (smooth replication, like the
--- Naval Battle ships). Every visible part is welded to Root, Massless and non-colliding. Horse legs, horse
--- bodies and wheels hang on Motor6Ds; ChariotRaceClient animates them on each client from the Root speed.
+-- Naval Battle ships). Every visible part is welded to Root, Massless and non-colliding. Horse legs, bodies,
+-- necks, tails and the wheels hang on Motor6Ds (Kind = leg / body / neck / tail / wheel); ChariotRaceClient
+-- animates them on each client from the Root speed.
 --
--- Players sit in a VehicleSeat: its ThrottleFloat (W/S) and SteerFloat (A/D) replicate to the server, so
--- keyboard, touch and gamepad work without a RemoteEvent. Bots set botThrottle and botGoal instead.
+-- Drivers stand in the car, welded to Root (Chariot.mount); there is no seat. ChariotRaceClient sends throttle
+-- and steer (-1 .. 1) on the ChariotRaceDrive remote. Studio test players stand in the same way; Drivers
+-- sets botThrottle and botGoal for them.
 --
 -- Contact: the track edges are walls (Track.HALF_WIDTH minus half a chariot). A glancing hit scrapes
 -- speed off; a hard hit (CRASH_IMPACT) wrecks the chariot (naufragium) for WRECK_TIME seconds. Chariots
@@ -34,7 +36,7 @@ Chariot.GHOST_TIME = 1.5 -- after a wreck the chariot passes through others for 
 Chariot.WHIP_BOOST = 1.22 -- top speed multiplier while whipped
 Chariot.WHIP_KICK = 6 -- instant speed gain
 Chariot.WHIP_TIME = 2.2
-Chariot.WHIP_COOLDOWN = 7
+Chariot.WHIP_COOLDOWN = 1
 Chariot.FACTIONS = { -- the four circus factions (factiones)
 	{ name = "Russata", color = Color3.fromRGB(190, 35, 35) },
 	{ name = "Veneta", color = Color3.fromRGB(40, 95, 200) },
@@ -43,17 +45,37 @@ Chariot.FACTIONS = { -- the four circus factions (factiones)
 }
 
 local ROOT_HEIGHT = 1 -- Root centre above the sand
+local CAR_FLOOR_TOP = 3 -- top of the car's floor above the sand
+local STAND_Z = 6.9 -- where the driver stands, behind the pivot
+local STEER_EASE = 7 -- how fast the applied steering follows the input (per second)
 local CIRCLE_R = 4.5
 local CIRCLE_OFFSET = 5 -- circle centres in front of / behind the pivot
 local WOOD = Color3.fromRGB(120, 35, 30)
 local GOLD = Color3.fromRGB(212, 175, 55)
 local DARK = Color3.fromRGB(60, 45, 35)
-local HORSE_COLORS = { Color3.fromRGB(110, 70, 40), Color3.fromRGB(235, 230, 220), Color3.fromRGB(40, 30, 25) }
+local WOOD_LIGHT = Color3.fromRGB(150, 105, 60)
+local BRONZE = Color3.fromRGB(150, 105, 50)
+local WHEEL_R = 2.6 -- ChariotRaceClient spins the wheels with the same radius
+local function rgb(r: number, g: number, b: number): Color3
+	return Color3.fromRGB(r, g, b)
+end
+-- coat, mane and tail, muzzle, and the socks above the hooves
+local HORSE_COATS = {
+	{ body = rgb(120, 72, 40), mane = rgb(35, 26, 22), dark = rgb(70, 45, 30), sock = rgb(40, 30, 25) }, -- bay
+	{ body = rgb(232, 228, 220), mane = rgb(200, 196, 188), dark = rgb(150, 145, 140), sock = rgb(215, 210, 202) }, -- grey
+	{ body = rgb(42, 34, 30), mane = rgb(20, 16, 15), dark = rgb(28, 22, 20), sock = rgb(230, 225, 215) }, -- black, white socks
+	{ body = rgb(160, 85, 40), mane = rgb(215, 175, 110), dark = rgb(110, 60, 32), sock = rgb(235, 228, 215) }, -- chestnut
+	{ body = rgb(205, 165, 95), mane = rgb(240, 232, 215), dark = rgb(150, 115, 70), sock = rgb(240, 232, 215) }, -- palomino
+}
 
 export type Chariot = {
 	model: Model,
 	root: Part,
-	seat: VehicleSeat,
+	riderWeld: WeldConstraint?,
+	rider: Humanoid?,
+	steerNow: number, -- the steering actually applied: eased toward the input so the chariot swings, not snaps
+	lean: number,
+	pitch: number,
 	alignPos: AlignPosition,
 	alignOri: AlignOrientation,
 	dust: ParticleEmitter,
@@ -70,6 +92,9 @@ export type Chariot = {
 	-- input
 	botThrottle: number,
 	botGoal: Vector3?, -- bots steer toward this point every frame (set by the bot brain)
+	inThrottle: number, -- the driver's keys as their client sent them (ChariotRaceDrive)
+	inSteer: number,
+	inputAt: number,
 	throttle: number, -- last applied input (for bots and debugging)
 	steer: number,
 	-- race
@@ -147,7 +172,8 @@ local function forwardOf(yaw: number): Vector3
 end
 Chariot.forwardOf = forwardOf
 
--- Builds a chariot at flat position `pos` facing `yaw`. isBot: true adds a charioteer figure (players sit instead).
+-- Builds a chariot at flat position `pos` facing `yaw`. isBot: its driver is a Studio test player, steered by
+-- ChariotRace.Drivers (botThrottle, botGoal) instead of the remote.
 function Chariot.new(
 	parent: Instance,
 	floorY: number,
@@ -167,6 +193,7 @@ function Chariot.new(
 	local root = newPart(m, "Root", Vector3.new(4, 1, 8), at(0, ROOT_HEIGHT, 0), color, Enum.Material.SmoothPlastic)
 	root.Transparency = 1
 	root.Massless = false
+	root.RootPriority = 127 -- stays the root of the assembly when a driver is welded on, so the server keeps the physics
 	m.PrimaryPart = root
 
 	local statics: { BasePart } = {}
@@ -174,108 +201,263 @@ function Chariot.new(
 		table.insert(statics, p)
 		return p
 	end
-	-- cart (behind the horses, at +Z)
-	local floor = static(newPart(m, "CartFloor", Vector3.new(6, 0.6, 5), at(0, 2.4, 6), WOOD, Enum.Material.WoodPlanks))
-	static(newPart(m, "CartFront", Vector3.new(6, 3.6, 0.6), at(0, 4.5, 3.8), color, Enum.Material.WoodPlanks))
-	static(newPart(m, "CartSideL", Vector3.new(0.5, 2.6, 4.6), at(-2.9, 4, 6), color, Enum.Material.WoodPlanks))
-	static(newPart(m, "CartSideR", Vector3.new(0.5, 2.6, 4.6), at(2.9, 4, 6), color, Enum.Material.WoodPlanks))
-	static(newPart(m, "CartRim", Vector3.new(6.4, 0.4, 0.8), at(0, 6.4, 3.8), GOLD, Enum.Material.Metal))
-	static(newPart(m, "Axle", Vector3.new(8.2, 0.4, 0.4), at(0, 2.2, 7), DARK, Enum.Material.Wood))
-	static(newPart(m, "Pole", Vector3.new(0.4, 0.4, 9), at(0, 3, -0.5), DARK, Enum.Material.Wood))
+	local function piece(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		col: Color3,
+		mat: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		return static(newPart(m, name, size, cf, col, mat, shape)) :: Part
+	end
+	-- a thin straight bar from one point to another (local coordinates)
+	local function bar(name: string, from: Vector3, to: Vector3, thick: number, col: Color3, mat: Enum.Material): Part
+		local a, b = base * from, base * to
+		return newPart(m, name, Vector3.new(thick, thick, (b - a).Magnitude), CFrame.lookAt((a + b) / 2, b), col, mat)
+	end
+
+	-- ===== the car: a light racing chariot with a curved breastwork, open at the back =====
+	local floor = piece("CartFloor", Vector3.new(6, 0.5, 5.2), at(0, 2.75, 6.3), WOOD, Enum.Material.WoodPlanks)
+	piece("CartSill", Vector3.new(6.3, 0.35, 0.5), at(0, 2.75, 9), BRONZE, Enum.Material.Metal)
+	local PANELS = 9
+	for i = 1, PANELS do
+		local a = math.rad(-80 + (i - 1) * 160 / (PANELS - 1))
+		local h = 2.5 + 1.7 * math.cos(a) -- tallest at the front, sweeping down to the sides
+		local cf = at(3.05 * math.sin(a), 0, 6.9 - 3.3 * math.cos(a)) * CFrame.Angles(0, -a, 0)
+		piece(
+			"CartPanel",
+			Vector3.new(1.3, h, 0.4),
+			cf * CFrame.new(0, 3 + h / 2, 0),
+			color,
+			Enum.Material.SmoothPlastic
+		)
+		piece("CartRim", Vector3.new(1.4, 0.4, 0.65), cf * CFrame.new(0, 3.1 + h, 0), GOLD, Enum.Material.Metal)
+		piece("CartFoot", Vector3.new(1.4, 0.4, 0.6), cf * CFrame.new(0, 3.05, 0), BRONZE, Enum.Material.Metal)
+		if i % 2 == 0 then
+			piece(
+				"CartStud",
+				Vector3.new(0.5, 0.5, 0.5),
+				cf * CFrame.new(0, 3 + h * 0.55, -0.25),
+				GOLD,
+				Enum.Material.Metal,
+				Enum.PartType.Ball
+			)
+		end
+	end
+	-- the faction's emblem on the bow: a gold sun disc with a laurel bar
+	piece(
+		"Emblem",
+		Vector3.new(0.3, 2.3, 2.3),
+		at(0, 5.3, 3.42) * CFrame.Angles(0, math.rad(90), 0),
+		GOLD,
+		Enum.Material.Metal,
+		Enum.PartType.Cylinder
+	)
+	piece(
+		"EmblemCore",
+		Vector3.new(0.4, 1.2, 1.2),
+		at(0, 5.3, 3.38) * CFrame.Angles(0, math.rad(90), 0),
+		color,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Cylinder
+	)
+	-- hand rails sweeping back from the sides, and a faction pennant on a staff
 	for _, sx in ipairs({ -1, 1 }) do
+		static(
+			bar(
+				"HandRail",
+				Vector3.new(sx * 3.0, 5.7, 6.4),
+				Vector3.new(sx * 3.0, 4.2, 9),
+				0.35,
+				GOLD,
+				Enum.Material.Metal
+			)
+		)
+		static(
+			bar(
+				"RailPost",
+				Vector3.new(sx * 3.0, 4.3, 8.9),
+				Vector3.new(sx * 3.0, 3, 8.9),
+				0.35,
+				GOLD,
+				Enum.Material.Metal
+			)
+		)
+	end
+	piece("Staff", Vector3.new(0.25, 6, 0.25), at(-2.95, 6.9, 8.9), DARK, Enum.Material.Wood)
+	piece("StaffTip", Vector3.new(0.6, 0.6, 0.6), at(-2.95, 10.1, 8.9), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+	piece("Pennant", Vector3.new(0.12, 1.5, 2.6), at(-2.95, 9, 10.3), color, Enum.Material.Fabric)
+	piece("PennantTail", Vector3.new(0.12, 0.8, 1.2), at(-2.95, 9, 12.1), color, Enum.Material.Fabric)
+
+	-- axle and two big spoked wheels
+	piece("Axle", Vector3.new(9.2, 0.5, 0.5), at(0, WHEEL_R, 7), DARK, Enum.Material.Wood)
+	for _, sx in ipairs({ -1, 1 }) do
+		local hubCf = at(sx * 4.1, WHEEL_R, 7)
 		local wheel = newPart(
 			m,
 			"Wheel",
-			Vector3.new(0.6, 4.4, 4.4),
-			at(sx * 3.8, 2.2, 7),
+			Vector3.new(0.5, WHEEL_R * 2, WHEEL_R * 2),
+			hubCf,
 			DARK,
 			Enum.Material.Wood,
 			Enum.PartType.Cylinder
 		)
-		local hub = newPart(
+		motor(root, wheel, wheel.CFrame, "wheel", 0)
+		local face = newPart(
 			m,
-			"WheelHub",
-			Vector3.new(0.8, 1.2, 1.2),
-			at(sx * 4.1, 2.2, 7),
-			GOLD,
-			Enum.Material.Metal,
+			"WheelFace",
+			Vector3.new(0.56, WHEEL_R * 2 - 0.9, WHEEL_R * 2 - 0.9),
+			hubCf,
+			WOOD_LIGHT,
+			Enum.Material.Wood,
 			Enum.PartType.Cylinder
 		)
-		motor(root, wheel, wheel.CFrame, "wheel", 0)
-		weld(wheel, hub)
-	end
-
-	-- driver's seat (players sit here); bots get a charioteer figure instead
-	local seat = Instance.new("VehicleSeat")
-	seat.Name = "DriverSeat"
-	seat.Size = Vector3.new(2, 0.6, 2)
-	seat.CFrame = at(0, 3, 6.4)
-	seat.Anchored = true
-	seat.CanCollide = false
-	seat.CanTouch = false -- players are seated by the server only
-	seat.Massless = true
-	seat.Transparency = 1
-	seat.MaxSpeed = 0
-	seat.Torque = 0
-	seat.HeadsUpDisplay = false
-	seat.Parent = m
-	static(seat)
-	if isBot then
-		static(newPart(m, "DriverBody", Vector3.new(2, 2.6, 1.2), at(0, 5.3, 6.4), color, Enum.Material.Fabric))
-		static(
+		weld(wheel, face)
+		for k = 0, 3 do
+			local spoke = newPart(
+				m,
+				"Spoke",
+				Vector3.new(0.64, WHEEL_R * 2 - 0.5, 0.36),
+				hubCf * CFrame.Angles(k * math.pi / 4, 0, 0),
+				BRONZE,
+				Enum.Material.Metal
+			)
+			weld(wheel, spoke)
+		end
+		weld(
+			wheel,
+			newPart(m, "WheelHub", Vector3.new(1.1, 1.3, 1.3), hubCf, GOLD, Enum.Material.Metal, Enum.PartType.Cylinder)
+		)
+		weld(
+			wheel,
 			newPart(
 				m,
-				"DriverHead",
-				Vector3.new(1.3, 1.3, 1.3),
-				at(0, 7.3, 6.4),
-				Color3.fromRGB(230, 190, 150),
-				Enum.Material.SmoothPlastic
+				"HubSpike",
+				Vector3.new(1.3, 0.4, 0.4),
+				hubCf * CFrame.new(sx * 1, 0, 0),
+				Color3.fromRGB(200, 200, 205),
+				Enum.Material.Metal,
+				Enum.PartType.Cylinder
 			)
 		)
-		static(newPart(m, "DriverHelmet", Vector3.new(1.5, 0.8, 1.5), at(0, 8.1, 6.4), GOLD, Enum.Material.Metal))
-		static(newPart(m, "HelmetCrest", Vector3.new(0.3, 0.9, 1.6), at(0, 8.8, 6.4), color, Enum.Material.Fabric))
 	end
 
-	-- two horses (in front, at -Z)
-	local horseColor = HORSE_COLORS[math.random(1, #HORSE_COLORS)]
+	-- pole and yoke
+	static(bar("Pole", Vector3.new(0, 3, 3.6), Vector3.new(0, 5.9, -6), 0.45, DARK, Enum.Material.Wood))
+	piece("Yoke", Vector3.new(6.6, 0.45, 0.6), at(0, 6.55, -5.9), DARK, Enum.Material.Wood)
+	for _, sx in ipairs({ -1, 1 }) do
+		piece(
+			"YokeCap",
+			Vector3.new(0.7, 0.7, 0.7),
+			at(sx * 3.4, 6.55, -5.9),
+			GOLD,
+			Enum.Material.Metal,
+			Enum.PartType.Ball
+		)
+	end
+
+	-- ===== two horses (in front, at -Z), a matched pair =====
+	local coat = HORSE_COATS[math.random(1, #HORSE_COATS)]
 	for hi, sx in ipairs({ -1, 1 }) do
-		local x = sx * 2.2
+		local x = sx * 2.3
 		local side = if sx > 0 then 0.4 else 0
-		local body =
-			newPart(m, "HorseBody", Vector3.new(2.2, 2.6, 6), at(x, 5, -4), horseColor, Enum.Material.SmoothPlastic)
+		local function hp(
+			name: string,
+			size: Vector3,
+			cf: CFrame,
+			col: Color3,
+			mat: Enum.Material?,
+			shape: Enum.PartType?
+		): Part
+			return newPart(m, name, size, cf, col, mat or Enum.Material.SmoothPlastic, shape)
+		end
+		local body = hp("HorseBody", Vector3.new(2, 2.4, 4.4), at(x, 5.1, -4), coat.body)
 		motor(root, body, body.CFrame, "body", side)
+		weld(body, hp("HorseChest", Vector3.new(2.25, 2.8, 1.7), at(x, 5.25, -6.3), coat.body))
+		weld(body, hp("HorseHaunch", Vector3.new(2.3, 2.9, 1.9), at(x, 5.2, -1.8), coat.body))
+		weld(body, hp("HorseBelly", Vector3.new(1.7, 0.6, 3.4), at(x, 3.75, -4), coat.body))
+		-- neck and head nod on their own joint
+		local neckCf = at(x, 7.2, -7.25) * CFrame.Angles(math.rad(-34), 0, 0)
+		local neck = hp("HorseNeck", Vector3.new(1.3, 3.5, 1.6), neckCf, coat.body)
+		motor(body, neck, at(x, 6, -6.5), "neck", side)
+		local headCf = at(x, 8.75, -8.95) * CFrame.Angles(math.rad(-24), 0, 0)
+		weld(neck, hp("HorseHead", Vector3.new(1.15, 1.35, 2.3), headCf, coat.body))
+		weld(neck, hp("HorseMuzzle", Vector3.new(0.95, 0.95, 1), headCf * CFrame.new(0, -0.1, -1.5), coat.dark))
+		for _, ex in ipairs({ -0.35, 0.35 }) do
+			weld(neck, hp("HorseEar", Vector3.new(0.25, 0.65, 0.3), headCf * CFrame.new(ex, 0.9, 0.75), coat.body))
+			weld(
+				neck,
+				hp(
+					"HorseEye",
+					Vector3.new(0.12, 0.25, 0.3),
+					headCf * CFrame.new(ex * 1.7, 0.2, -0.2),
+					Color3.fromRGB(20, 16, 14)
+				)
+			)
+		end
+		weld(neck, hp("HorseMane", Vector3.new(0.4, 3.6, 0.7), neckCf * CFrame.new(0, 0.1, 1), coat.mane))
+		weld(neck, hp("HorseForelock", Vector3.new(0.4, 0.5, 0.9), headCf * CFrame.new(0, 0.85, 0.2), coat.mane))
+		weld(
+			neck,
+			hp("Bridle", Vector3.new(1.25, 0.25, 0.3), headCf * CFrame.new(0, 0.1, -0.7), GOLD, Enum.Material.Metal)
+		)
+		weld(
+			neck,
+			hp("BridleBrow", Vector3.new(1.25, 0.25, 0.3), headCf * CFrame.new(0, 0.55, 0.6), GOLD, Enum.Material.Metal)
+		)
+		weld(
+			neck,
+			hp("HorsePlume", Vector3.new(0.4, 1.5, 1), headCf * CFrame.new(0, 1.6, 0.5), color, Enum.Material.Fabric)
+		)
+		-- tail streams out behind at speed
+		local tail = hp(
+			"HorseTail",
+			Vector3.new(0.55, 3.2, 0.6),
+			at(x, 4.6, -0.35) * CFrame.Angles(math.rad(-18), 0, 0),
+			coat.mane
+		)
+		motor(body, tail, at(x, 6.1, -0.85), "tail", side)
+		-- tack in the faction's colour
+		weld(body, hp("BreastCollar", Vector3.new(2.35, 0.7, 0.45), at(x, 5.6, -7.2), color, Enum.Material.Fabric))
+		weld(body, hp("CollarBoss", Vector3.new(0.7, 0.7, 0.3), at(x, 5.6, -7.45), GOLD, Enum.Material.Metal))
+		weld(body, hp("Girth", Vector3.new(2.12, 2.52, 0.45), at(x, 5.1, -5), GOLD, Enum.Material.Metal))
+		weld(body, hp("SaddleCloth", Vector3.new(2.14, 0.25, 2.2), at(x, 6.33, -3.7), color, Enum.Material.Fabric))
+		weld(body, hp("SaddleTrim", Vector3.new(2.2, 0.27, 0.3), at(x, 6.33, -2.5), GOLD, Enum.Material.Metal))
 		weld(
 			body,
-			newPart(
-				m,
-				"HorseNeck",
-				Vector3.new(1.4, 3, 1.6),
-				at(x, 7, -7.2) * CFrame.Angles(math.rad(-30), 0, 0),
-				horseColor,
-				Enum.Material.SmoothPlastic
+			hp("SaddleDrape", Vector3.new(0.15, 1.2, 2.2), at(x + sx * 1.02, 5.7, -3.7), color, Enum.Material.Fabric)
+		)
+		-- reins back to the driver
+		weld(
+			body,
+			bar(
+				"Rein",
+				Vector3.new(x + sx * 0.3, 7.9, -8.4),
+				Vector3.new(sx * 0.8, 6.9, 4.3),
+				0.12,
+				DARK,
+				Enum.Material.Fabric
 			)
 		)
-		weld(
-			body,
-			newPart(m, "HorseHead", Vector3.new(1.3, 1.4, 3), at(x, 8.4, -8.8), horseColor, Enum.Material.SmoothPlastic)
-		)
-		weld(body, newPart(m, "HorsePlume", Vector3.new(0.4, 1.2, 0.8), at(x, 9.6, -8.2), color, Enum.Material.Fabric))
-		weld(body, newPart(m, "Harness", Vector3.new(2.4, 0.5, 0.6), at(x, 5.6, -2.2), GOLD, Enum.Material.Metal))
-		for _, lz in ipairs({ -6.4, -1.6 }) do
+		for _, lz in ipairs({ -6.4, -1.7 }) do
 			for _, lx in ipairs({ -0.7, 0.7 }) do
-				local leg = newPart(
-					m,
-					"HorseLeg",
-					Vector3.new(0.6, 3.8, 0.6),
-					at(x + lx, 1.9, lz),
-					horseColor,
-					Enum.Material.SmoothPlastic
+				local leg = hp("HorseLeg", Vector3.new(0.62, 3.9, 0.66), at(x + lx, 1.95, lz), coat.body)
+				weld(leg, hp("HorseSock", Vector3.new(0.66, 0.9, 0.7), at(x + lx, 0.95, lz), coat.sock))
+				weld(
+					leg,
+					hp(
+						"HorseHoof",
+						Vector3.new(0.74, 0.5, 0.82),
+						at(x + lx, 0.25, lz - 0.05),
+						Color3.fromRGB(35, 28, 24)
+					)
 				)
 				-- rotary gallop: front and back pairs out of step, left and right slightly apart
 				local phase = (if lz < -4 then 0 else math.pi * 0.9)
-					+ (if math.abs(x + lx) > 2.2 then 0.35 else 0)
+					+ (if math.abs(x + lx) > 2.3 then 0.35 else 0)
 					+ (if hi == 2 then 0.2 else 0)
-				motor(root, leg, leg.CFrame * CFrame.new(0, 1.9, 0), "leg", phase)
+				motor(root, leg, leg.CFrame * CFrame.new(0, 1.95, 0), "leg", phase)
 			end
 		end
 	end
@@ -287,7 +469,7 @@ function Chariot.new(
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "NameTag"
 	gui.Size = UDim2.fromOffset(160, 28)
-	gui.StudsOffset = Vector3.new(0, 11, 4)
+	gui.StudsOffset = Vector3.new(0, 12.5, 4)
 	gui.MaxDistance = 250
 	gui.Adornee = root
 	local label = Instance.new("TextLabel")
@@ -356,7 +538,11 @@ function Chariot.new(
 	return {
 		model = m,
 		root = root,
-		seat = seat,
+		riderWeld = nil,
+		rider = nil,
+		steerNow = 0,
+		lean = 0,
+		pitch = 0,
 		alignPos = alignPos,
 		alignOri = alignOri,
 		dust = dust,
@@ -371,6 +557,9 @@ function Chariot.new(
 		speed = 0,
 		botThrottle = 0,
 		botGoal = nil,
+		inThrottle = 0,
+		inSteer = 0,
+		inputAt = 0,
 		throttle = 0,
 		steer = 0,
 		s = s,
@@ -419,8 +608,10 @@ end
 -- advance one chariot by dt. locked: no throttle (countdown); the chariot still coasts.
 function Chariot.step(c: Chariot, dt: number, now: number, locked: boolean)
 	local throttle, steer = 0, 0
-	if c.driver then
-		throttle, steer = c.seat.ThrottleFloat, c.seat.SteerFloat
+	if c.driver and not c.isBot then
+		if now - c.inputAt < 0.6 then
+			throttle, steer = c.inThrottle, c.inSteer
+		end
 	else
 		throttle = c.botThrottle
 		local goal = c.botGoal
@@ -441,6 +632,9 @@ function Chariot.step(c: Chariot, dt: number, now: number, locked: boolean)
 		throttle = math.min(throttle, 0.3)
 	end
 	c.throttle, c.steer = throttle, steer
+	c.steerNow += (steer - c.steerNow) * math.min(1, dt * STEER_EASE)
+	steer = c.steerNow
+	local speedBefore = c.speed
 
 	-- speed
 	local top = Chariot.MAX_SPEED * (if now < c.whipUntil then Chariot.WHIP_BOOST else 1)
@@ -492,6 +686,12 @@ function Chariot.step(c: Chariot, dt: number, now: number, locked: boolean)
 	end
 	c.speed = speed
 	c.pos = pos
+	-- the car leans into a turn and rocks back a little as the horses pull away; both eased
+	local k = math.min(1, dt * 5)
+	local pace = math.clamp(speed / Chariot.MAX_SPEED, 0, 1)
+	c.lean += (c.steerNow * pace * math.rad(7) - c.lean) * k
+	local accel = math.clamp((speed - speedBefore) / math.max(dt, 1e-3), -40, 40)
+	c.pitch += (accel / 40 * math.rad(3) - c.pitch) * k
 	c.dist += Track.delta(c.s, s)
 	c.s, c.d = s, d
 
@@ -509,7 +709,7 @@ function Chariot.pose(c: Chariot, now: number)
 		local tip = math.sin(math.clamp(t * 3, 0, 1) * math.pi / 2) * (1 - math.clamp((t - 0.8) * 5, 0, 1))
 		cf *= CFrame.new(0, tip * 1.5, 0) * CFrame.Angles(0, 0, tip * math.rad(55))
 	else
-		cf *= CFrame.Angles(0, 0, c.steer * math.clamp(c.speed / Chariot.MAX_SPEED, 0, 1) * math.rad(4))
+		cf *= CFrame.Angles(c.pitch, 0, c.lean)
 	end
 	c.alignPos.Position = cf.Position
 	c.alignOri.CFrame = cf.Rotation
@@ -520,7 +720,7 @@ function Chariot.pose(c: Chariot, now: number)
 		c.dust.Enabled = dusty
 		c.hooves.Volume = if dusty then 0.7 else 0
 	end
-	-- a seated player can hand physics to their client; keep the server in charge
+	-- a welded-on driver can hand physics to their client; keep the server in charge
 	pcall(function()
 		if c.root:GetNetworkOwner() ~= nil then
 			c.root:SetNetworkOwner(nil)
@@ -576,16 +776,56 @@ function Chariot.collide(a: Chariot, b: Chariot, now: number)
 	b.speed = math.max(0, vb2:Dot(fb))
 end
 
--- frees the driver (a seated character is welded to the seat)
+-- Stands a character in the car and welds it to the chariot: no seat, the driver stands like a Roman
+-- charioteer. PlatformStand keeps the Humanoid from walking or balancing against the weld. True if it is riding.
+function Chariot.mount(c: Chariot, character: Model): boolean
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not hrp or not hrp:IsA("BasePart") or humanoid.Health <= 0 then
+		return false
+	end
+	local weld = c.riderWeld
+	if weld and weld.Parent and weld.Part1 == hrp then
+		if not humanoid.PlatformStand then
+			humanoid.PlatformStand = true
+		end
+		return true
+	end
+	Chariot.unseat(c)
+	humanoid.Sit = false
+	humanoid.PlatformStand = true
+	local up = if humanoid.RigType == Enum.HumanoidRigType.R15 then humanoid.HipHeight + hrp.Size.Y / 2 else 3
+	character:PivotTo(c.root.CFrame * CFrame.new(0, CAR_FLOOR_TOP - ROOT_HEIGHT + up, STAND_Z))
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
+	local w = Instance.new("WeldConstraint")
+	w.Name = "RiderWeld"
+	w.Part0 = c.root
+	w.Part1 = hrp
+	w.Parent = c.root
+	c.riderWeld = w
+	c.rider = humanoid
+	return true
+end
+
+function Chariot.isRiding(c: Chariot, character: Model?): boolean
+	local weld = c.riderWeld
+	local hrp = character and character:FindFirstChild("HumanoidRootPart")
+	return weld ~= nil and weld.Parent ~= nil and hrp ~= nil and weld.Part1 == hrp
+end
+
+-- frees the driver
 function Chariot.unseat(c: Chariot)
-	local occupant = c.seat.Occupant
-	if occupant then
-		occupant.Sit = false
+	local weld = c.riderWeld
+	if weld then
+		weld:Destroy()
+		c.riderWeld = nil
 	end
-	local w = c.seat:FindFirstChild("SeatWeld")
-	if w then
-		w:Destroy()
+	local humanoid = c.rider
+	if humanoid and humanoid.Parent then
+		humanoid.PlatformStand = false
 	end
+	c.rider = nil
 end
 
 function Chariot.destroy(c: Chariot)

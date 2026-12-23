@@ -146,6 +146,7 @@ export type Built = {
 	island: Model, -- the fountain and statue; Track.pit raises and lowers it
 	setLap: (lap: number, laps: number, leader: string?) -> (), -- lap boards; lap > laps means the race is won
 	finish: (to: number, seconds: number) -> (), -- rolls the finish line and banner out (1) or back under the stands (0)
+	braziers: (to: number, seconds: number) -> (), -- raises the braziers round the pool and lights them (1), or sinks them (0)
 }
 
 -- builds the course into `parent` (workspace.Arenas).
@@ -157,7 +158,9 @@ function Track.build(parent: Instance, floorY: number): Built
 	local sandColor, sandMat = Color3.fromRGB(214, 190, 140), Enum.Material.Sand
 	local floorFolder = workspace:FindFirstChild("Lobby")
 		and (workspace:FindFirstChild("Lobby") :: Instance):FindFirstChild("Colosseum")
-		and ((workspace:FindFirstChild("Lobby") :: Instance):FindFirstChild("Colosseum") :: Instance):FindFirstChild("Floor")
+		and ((workspace:FindFirstChild("Lobby") :: Instance):FindFirstChild("Colosseum") :: Instance):FindFirstChild(
+			"Floor"
+		)
 	local realSand = floorFolder and floorFolder:FindFirstChild("ArenaSand")
 	local sandVariant = ""
 	local sandTop = floorY
@@ -184,7 +187,14 @@ function Track.build(parent: Instance, floorY: number): Built
 		local wide = 2 * math.pi * OUTER_R / SEGS + 1.5
 		local facing = CFrame.lookAt(out * midR, out * (midR + 10)) -- Z runs outward
 		-- flush with the real arena sand (a hair lower where the two overlap), so there is no step or line
-		local sand = part(under, "Sand", Vector3.new(wide, 1.4, depth), facing + Vector3.new(0, sandTop - 0.73, 0), sandColor, sandMat)
+		local sand = part(
+			under,
+			"Sand",
+			Vector3.new(wide, 1.4, depth),
+			facing + Vector3.new(0, sandTop - 0.73, 0),
+			sandColor,
+			sandMat
+		)
 		sand.MaterialVariant = sandVariant
 		sand.CanCollide = true
 		part(
@@ -224,8 +234,230 @@ function Track.build(parent: Instance, floorY: number): Built
 		end
 	end
 
-	-- no fences: a low marble rim at the water's edge; the back wall under the stands is the outer edge
-	edgeWall(model, "PoolRim", PIT_R + 1 - R, floorY, 1.2, 2, MARBLE, Enum.Material.Marble, 9)
+	-- the pool's edge: a marble balustrade all the way round (a base course with a bronze band, turned
+	-- balusters and a rail) with a pedestal every 15 degrees. A tall iron brazier is built into each pedestal:
+	-- it starts down inside it and is raised once the pool is open (Built.braziers), then burns for the race.
+	-- Everything stays inside r 111, the inner edge of the racing surface.
+	local RIM_D = PIT_R + 1 - R -- the base course's centre line, as a track offset
+	edgeWall(model, "PoolRim", RIM_D, floorY, 1.4, 2, MARBLE, Enum.Material.Marble, 9)
+	edgeWall(model, "PoolRimBand", RIM_D + 1.02, floorY + 0.5, 0.4, 0.14, BRONZE, Enum.Material.Metal, 9)
+	edgeWall(model, "PoolRail", RIM_D - 0.1, floorY + 3, 0.5, 1.5, MARBLE, Enum.Material.Marble, 9)
+	edgeWall(model, "PoolRailCap", RIM_D - 0.1, floorY + 3.5, 0.2, 1.9, STONE, Enum.Material.Marble, 9)
+	local BRAZIERS = 24
+	local BALUSTERS = 9 -- between two pedestals
+	local RIM_R = PIT_R + 0.9
+	for k = 0, BRAZIERS * (BALUSTERS + 1) - 1 do
+		if k % (BALUSTERS + 1) ~= 0 then
+			local a = (k / (BALUSTERS + 1) + 0.5) / BRAZIERS * 2 * math.pi
+			local at = Vector3.new(math.cos(a), 0, math.sin(a)) * RIM_R
+			part(
+				model,
+				"Baluster",
+				Vector3.new(1.6, 0.9, 0.9),
+				CFrame.new(at.X, floorY + 2.2, at.Z) * UP,
+				MARBLE,
+				Enum.Material.Marble,
+				Enum.PartType.Cylinder
+			)
+			part(
+				model,
+				"BalusterBelly",
+				Vector3.new(1.15, 1.15, 1.15),
+				CFrame.new(at.X, floorY + 2, at.Z),
+				MARBLE,
+				Enum.Material.Marble,
+				Enum.PartType.Ball
+			)
+		end
+	end
+
+	local IRON = Color3.fromRGB(46, 43, 42)
+	local BRAZIER_R = PIT_R + 0.1
+	local PEDESTAL_TOP = 5.2 -- above the sand
+	local BRAZIER_TOP = 22 -- the rim of the fire bowl above the sand
+	local BRAZIER_SINK = BRAZIER_TOP - PEDESTAL_TOP + 5.5
+	local braziers = Instance.new("Model")
+	braziers.Name = "RimBraziers"
+	braziers.Parent = model
+	local brazierFires: { Instance } = {}
+	for k = 0, BRAZIERS - 1 do
+		local a = (k + 0.5) / BRAZIERS * 2 * math.pi
+		local out = Vector3.new(math.cos(a), 0, math.sin(a))
+		local at = out * BRAZIER_R
+		-- the pedestal: part of the balustrade, with a moulded foot and cap, a bronze boss toward the track and
+		-- a dark socket in the top that the brazier comes up through
+		local face = CFrame.lookAt(at, at + out)
+		local function block(
+			name: string,
+			size: Vector3,
+			y: number,
+			color: Color3,
+			mat: Enum.Material,
+			off: Vector3?
+		): Part
+			return part(
+				model,
+				name,
+				size,
+				face * CFrame.new(off or Vector3.zero) + Vector3.new(0, floorY + y, 0),
+				color,
+				mat
+			)
+		end
+		block("PedestalFoot", Vector3.new(4, 0.7, 3), 0.35, STONE, Enum.Material.Marble)
+		block("Pedestal", Vector3.new(3.4, 3.9, 2.6), 2.65, MARBLE, Enum.Material.Marble)
+		block("PedestalCap", Vector3.new(4, 0.6, 3), 4.9, STONE, Enum.Material.Marble)
+		block("PedestalPanel", Vector3.new(2.2, 2.4, 0.2), 2.7, BRONZE, Enum.Material.Metal, Vector3.new(0, 0, -1.32))
+		local boss =
+			block("PedestalBoss", Vector3.new(1.1, 1.1, 1.1), 2.7, GOLD, Enum.Material.Metal, Vector3.new(0, 0, -1.5))
+		boss.Shape = Enum.PartType.Ball
+		part(
+			model,
+			"PedestalSocket",
+			Vector3.new(0.12, 2.2, 2.2),
+			CFrame.new(at.X, floorY + PEDESTAL_TOP + 0.02, at.Z) * UP,
+			Color3.fromRGB(20, 18, 17),
+			Enum.Material.Metal,
+			Enum.PartType.Cylinder
+		)
+
+		local function col(
+			name: string,
+			radius: number,
+			y0: number,
+			y1: number,
+			color: Color3,
+			mat: Enum.Material
+		): Part
+			return part(
+				braziers,
+				name,
+				Vector3.new(y1 - y0, radius * 2, radius * 2),
+				CFrame.new(at.X, floorY + (y0 + y1) / 2, at.Z) * UP,
+				color,
+				mat,
+				Enum.PartType.Cylinder
+			)
+		end
+		local P = PEDESTAL_TOP
+		col("BrazierPlinth", 1.05, P, P + 0.7, BRONZE, Enum.Material.Metal)
+		col("BrazierStem", 0.42, P + 0.7, BRAZIER_TOP - 3, IRON, Enum.Material.Metal)
+		col("BrazierKnop", 0.8, P + 5.2, P + 6.2, BRONZE, Enum.Material.Metal)
+		col("BrazierDish", 1.5, P + 8.6, P + 8.95, BRONZE, Enum.Material.Metal)
+		col("BrazierBand", 0.7, BRAZIER_TOP - 5.2, BRAZIER_TOP - 4.6, BRONZE, Enum.Material.Metal)
+		-- three iron legs sweep from the knop down to the plinth, three arms up from the dish to the bowl
+		for leg = 0, 2 do
+			local la = a + leg / 3 * 2 * math.pi
+			local dir = Vector3.new(math.cos(la), 0, math.sin(la))
+			local function rod(name: string, from: Vector3, to: Vector3)
+				part(
+					braziers,
+					name,
+					Vector3.new(0.3, 0.3, (to - from).Magnitude),
+					CFrame.lookAt((from + to) / 2, to),
+					IRON,
+					Enum.Material.Metal
+				)
+			end
+			rod(
+				"BrazierLeg",
+				at + dir * 1 + Vector3.new(0, floorY + P + 0.7, 0),
+				at + Vector3.new(0, floorY + P + 5.4, 0)
+			)
+			rod(
+				"BrazierArm",
+				at + dir * 1.4 + Vector3.new(0, floorY + P + 8.9, 0),
+				at + dir * 1.9 + Vector3.new(0, floorY + BRAZIER_TOP - 1.4, 0)
+			)
+		end
+		-- the fire bowl: an iron cup and bowl with a bronze rim, a crown of flared bars, glowing coals
+		col("BrazierCup", 1.1, BRAZIER_TOP - 3, BRAZIER_TOP - 1.8, IRON, Enum.Material.Metal)
+		col("BrazierBowl", 2.1, BRAZIER_TOP - 1.8, BRAZIER_TOP - 0.4, IRON, Enum.Material.Metal)
+		col("BrazierRim", 2.5, BRAZIER_TOP - 0.4, BRAZIER_TOP, BRONZE, Enum.Material.Metal)
+		for bar = 0, 7 do
+			local sa = bar / 8 * 2 * math.pi
+			local dir = Vector3.new(math.cos(sa), 0, math.sin(sa))
+			local from = at + dir * 2.2 + Vector3.new(0, floorY + BRAZIER_TOP, 0)
+			local to = at + dir * 3 + Vector3.new(0, floorY + BRAZIER_TOP + 2.2, 0)
+			part(
+				braziers,
+				"BrazierCrown",
+				Vector3.new(0.28, 0.28, (to - from).Magnitude),
+				CFrame.lookAt((from + to) / 2, to),
+				IRON,
+				Enum.Material.Metal
+			)
+			local tip =
+				part(braziers, "BrazierTip", Vector3.new(0.5, 0.5, 0.5), CFrame.new(to), BRONZE, Enum.Material.Metal)
+			tip.Shape = Enum.PartType.Ball
+		end
+		local coals = col(
+			"BrazierCoals",
+			1.9,
+			BRAZIER_TOP - 0.1,
+			BRAZIER_TOP + 0.35,
+			Color3.fromRGB(255, 120, 30),
+			Enum.Material.Neon
+		)
+		coals.CastShadow = false
+		local fire = Instance.new("Fire")
+		fire.Heat = 14
+		fire.Size = 12
+		fire.Color = Color3.fromRGB(255, 150, 50)
+		fire.SecondaryColor = Color3.fromRGB(255, 80, 20)
+		fire.Enabled = false
+		fire.Parent = coals
+		local glow = Instance.new("PointLight")
+		glow.Color = Color3.fromRGB(255, 190, 120)
+		glow.Range = 40
+		glow.Brightness = 1.1
+		glow.Enabled = false
+		glow.Parent = coals
+		local embers = Instance.new("ParticleEmitter")
+		embers.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		embers.Color = ColorSequence.new(Color3.fromRGB(255, 200, 90), Color3.fromRGB(255, 90, 20))
+		embers.LightEmission = 1
+		embers.Size = NumberSequence.new(0.5, 0)
+		embers.Lifetime = NumberRange.new(1.5, 3)
+		embers.Rate = 5
+		embers.Speed = NumberRange.new(6, 12)
+		embers.SpreadAngle = Vector2.new(25, 25)
+		embers.Acceleration = Vector3.new(0, 4, 0)
+		embers.EmissionDirection = Enum.NormalId.Right
+		embers.Enabled = false
+		embers.Parent = coals
+		table.insert(brazierFires, fire)
+		table.insert(brazierFires, glow)
+		table.insert(brazierFires, embers)
+	end
+	local braziersUp = braziers:GetPivot()
+	local braziersAt = 0
+	braziers:PivotTo(braziersUp - Vector3.new(0, BRAZIER_SINK, 0))
+	local function moveBraziers(to: number, seconds: number)
+		local from = braziersAt
+		if to < from then
+			for _, f in ipairs(brazierFires) do
+				(f :: any).Enabled = false
+			end
+		end
+		local steps = math.max(1, math.floor(seconds * 30))
+		for i = 1, steps do
+			if not braziers.Parent then
+				return
+			end
+			local t = i / steps
+			braziersAt = from + (to - from) * t * t * (3 - 2 * t)
+			braziers:PivotTo(braziersUp - Vector3.new(0, BRAZIER_SINK * (1 - braziersAt), 0))
+			if i < steps then
+				task.wait(1 / 30)
+			end
+		end
+		if to >= 1 then
+			for _, f in ipairs(brazierFires) do
+				(f :: any).Enabled = true
+			end
+		end
+	end
 
 	-- an island in the middle of the pool with the fountain, the lap board and the statue
 	local island = Instance.new("Model")
@@ -316,9 +548,13 @@ function Track.build(parent: Instance, floorY: number): Built
 		jet.SpreadAngle = Vector2.new(2.5, 2.5)
 		jet.Color = ColorSequence.new(Color3.fromRGB(232, 246, 255))
 		jet.LightEmission = 0.35
-		jet.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(1, size * 2.2) })
-		jet.Transparency =
-			NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(0.7, 0.45), NumberSequenceKeypoint.new(1, 1) })
+		jet.Size =
+			NumberSequence.new({ NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(1, size * 2.2) })
+		jet.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.2),
+			NumberSequenceKeypoint.new(0.7, 0.45),
+			NumberSequenceKeypoint.new(1, 1),
+		})
 		jet.Parent = on
 		return jet
 	end
@@ -365,7 +601,8 @@ function Track.build(parent: Instance, floorY: number): Built
 		end
 	end
 	-- soft mist over the bowl and a cool light on the water
-	local mistAt = part(island, "Mist", Vector3.new(18, 0.4, 18), CFrame.new(0, floorY + 11.5, 0), MARBLE, Enum.Material.Marble)
+	local mistAt =
+		part(island, "Mist", Vector3.new(18, 0.4, 18), CFrame.new(0, floorY + 11.5, 0), MARBLE, Enum.Material.Marble)
 	mistAt.Transparency = 1
 	local mist = Instance.new("ParticleEmitter")
 	mist.EmissionDirection = Enum.NormalId.Top
@@ -375,8 +612,11 @@ function Track.build(parent: Instance, floorY: number): Built
 	mist.SpreadAngle = Vector2.new(40, 40)
 	mist.Color = ColorSequence.new(Color3.fromRGB(235, 245, 255))
 	mist.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 4), NumberSequenceKeypoint.new(1, 11) })
-	mist.Transparency =
-		NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.86), NumberSequenceKeypoint.new(1, 1) })
+	mist.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.3, 0.86),
+		NumberSequenceKeypoint.new(1, 1),
+	})
 	mist.Parent = mistAt
 	local shimmer = Instance.new("PointLight")
 	shimmer.Color = Color3.fromRGB(170, 225, 255)
@@ -401,7 +641,13 @@ function Track.build(parent: Instance, floorY: number): Built
 		return p
 	end
 	local function ring(name: string, radius: number, y0: number, y1: number, color: Color3?)
-		piece(name, Vector3.new(y1 - y0, radius * 2, radius * 2), CFrame.new(at(0, (y0 + y1) / 2, 0)) * UP, color, Enum.PartType.Cylinder)
+		piece(
+			name,
+			Vector3.new(y1 - y0, radius * 2, radius * 2),
+			CFrame.new(at(0, (y0 + y1) / 2, 0)) * UP,
+			color,
+			Enum.PartType.Cylinder
+		)
 	end
 	local function ball(name: string, d: number, x: number, y: number, z: number, color: Color3?): Part
 		return piece(name, Vector3.new(d, d, d), CFrame.new(at(x, y, z)), color, Enum.PartType.Ball)
@@ -442,7 +688,8 @@ function Track.build(parent: Instance, floorY: number): Built
 	rod("ForearmR", elbowR, handR, 0.95)
 	ball("HandR", 2.0, 8.2, 40.5, 1.2)
 	rod("TorchShaft", at(8.2, 38.5, 1.2), at(8.2, 45.5, 1.2), 0.55, GOLD)
-	local cup = piece("TorchCup", Vector3.new(1.6, 3.4, 3.4), CFrame.new(at(8.2, 46.2, 1.2)) * UP, GOLD, Enum.PartType.Cylinder)
+	local cup =
+		piece("TorchCup", Vector3.new(1.6, 3.4, 3.4), CFrame.new(at(8.2, 46.2, 1.2)) * UP, GOLD, Enum.PartType.Cylinder)
 	local flame = ball("Flame", 2.6, 8.2, 47.8, 1.2, Color3.fromRGB(255, 170, 60))
 	flame.Material = Enum.Material.Neon
 	local fire = Instance.new("Fire")
@@ -462,7 +709,14 @@ function Track.build(parent: Instance, floorY: number): Built
 	ball("Urn", 4.4, -5.0, 22.2, 6.6)
 	rod("UrnNeck", at(-5.0, 22.0, 7.6), at(-5.0, 20.4, 9.6), 1.0)
 	rod("UrnLip", at(-5.0, 20.5, 9.5), at(-5.0, 20.0, 10.1), 1.5, GOLD)
-	local spout = part(island, "UrnSpout", Vector3.new(0.4, 0.4, 0.4), CFrame.new(at(-5.0, 20.0, 10.2)) * CFrame.Angles(math.rad(180), 0, 0), WHITE, Enum.Material.Marble)
+	local spout = part(
+		island,
+		"UrnSpout",
+		Vector3.new(0.4, 0.4, 0.4),
+		CFrame.new(at(-5.0, 20.0, 10.2)) * CFrame.Angles(math.rad(180), 0, 0),
+		WHITE,
+		Enum.Material.Marble
+	)
 	spout.Transparency = 1
 	local pour = Instance.new("ParticleEmitter")
 	pour.EmissionDirection = Enum.NormalId.Top
@@ -554,7 +808,7 @@ function Track.build(parent: Instance, floorY: number): Built
 	end
 
 	model.Parent = parent
-	return { model = model, island = island, setLap = setLap, finish = finish }
+	return { model = model, island = island, setLap = setLap, finish = finish, braziers = moveBraziers }
 end
 
 -- ===== the pit: doors and water =====
@@ -664,8 +918,14 @@ function Track.pit(parent: Instance, floorY: number): Pit
 		terrain.WaterWaveSize = 0.12
 		terrain.WaterWaveSpeed = 9
 		terrain.WaterReflectance = 0.55
-		terrain:FillCylinder(CFrame.new(0, HIGH + 0.2 - DEPTH / 2, 0), DEPTH, PIT_R - 0.4, Enum.Material.Water)
-		surface.Transparency = 1
+		-- out to under the marble rim (r 109 .. 111), so the water meets the ring all the way round. Terrain is
+		-- made of 4-stud cells and its edge is ragged, so the flat sheet stays just under the surface as well:
+		-- wherever the real water falls short of the rim, the sheet shows instead of the dark pit wall.
+		terrain:FillCylinder(CFrame.new(0, HIGH + 0.2 - DEPTH / 2, 0), DEPTH, PIT_R + 0.8, Enum.Material.Water)
+		surface.Color = terrain.WaterColor
+		surface.Transparency = 0.15
+		surface.Size = Vector3.new(0.6, (PIT_R + 1.6) * 2, (PIT_R + 1.6) * 2)
+		surface.CFrame = CFrame.new(0, HIGH - 0.45, 0) * UP
 		body.CFrame = CFrame.new(0, HIGH - DEPTH - 24.6, 0) * UP
 	end
 	local function drainWater()
@@ -673,7 +933,7 @@ function Track.pit(parent: Instance, floorY: number): Pit
 			return
 		end
 		realWater = false
-		terrain:FillCylinder(CFrame.new(0, HIGH + 2 - (DEPTH + 6) / 2, 0), DEPTH + 6, PIT_R + 1.5, Enum.Material.Air)
+		terrain:FillCylinder(CFrame.new(0, HIGH + 2 - (DEPTH + 6) / 2, 0), DEPTH + 6, PIT_R + 6, Enum.Material.Air)
 		if savedWater then
 			for key, value in pairs(savedWater) do
 				(terrain :: any)[key] = value
@@ -681,7 +941,9 @@ function Track.pit(parent: Instance, floorY: number): Pit
 			savedWater = nil
 		end
 		if water.Parent then
+			surface.Color = WATER
 			surface.Transparency = 0.35
+			surface.Size = Vector3.new(0.6, PIT_R * 2, PIT_R * 2)
 		end
 	end
 
@@ -768,7 +1030,10 @@ function Track.stands(): Stands
 	type Saved = { inst: BasePart, transparency: number, collide: boolean, size: Vector3, cf: CFrame }
 	local saved: { Saved } = {}
 	local function keep(d: BasePart)
-		table.insert(saved, { inst = d, transparency = d.Transparency, collide = d.CanCollide, size = d.Size, cf = d.CFrame })
+		table.insert(
+			saved,
+			{ inst = d, transparency = d.Transparency, collide = d.CanCollide, size = d.Size, cf = d.CFrame }
+		)
 	end
 	if props then
 		for _, d in ipairs(props:GetDescendants()) do
@@ -848,7 +1113,10 @@ function Track.stands(): Stands
 						) / 2
 						local bottom, top = p.Y - half, p.Y + half
 						local inner = if post then PIT_R else WALL_R - 14
-						local onSeats = if post and r > inner and r < OUTER_R + 2 and bottom < cutY - 0.5
+						local onSeats = if post
+								and r > inner
+								and r < OUTER_R + 2
+								and bottom < cutY - 0.5
 								and top > BASE_TOP + 2
 							then BASE_TOP
 							else nil
@@ -896,7 +1164,13 @@ function Track.stands(): Stands
 							local upright = d.CFrame.UpVector.Y > 0.99
 							local structure = name == "Walls" or name == "Seats"
 							local seen = r < WALL_R + 12 -- the wall itself and the front row
-							if structure and top > cutY + 3 and upright and d:IsA("Part") and d.Shape == Enum.PartType.Block then
+							if
+								structure
+								and top > cutY + 3
+								and upright
+								and d:IsA("Part")
+								and d.Shape == Enum.PartType.Block
+							then
 								keep(d)
 								local cf = d.CFrame
 								if seen and d.Transparency < 1 then
@@ -914,7 +1188,13 @@ function Track.stands(): Stands
 									plug.Size = Vector3.new(d.Size.X, cutY - bottom, d.Size.Z)
 									plug.CFrame = cf + Vector3.new(0, (bottom + cutY) / 2 - p.Y, 0)
 									plug.Parent = plugs
-									table.insert(movers, { inst = plug, cf = plug.CFrame, plug = true, transparency = plug.Transparency, drop = SINK })
+									table.insert(movers, {
+										inst = plug,
+										cf = plug.CFrame,
+										plug = true,
+										transparency = plug.Transparency,
+										drop = SINK,
+									})
 								end
 								d.Size = Vector3.new(d.Size.X, top - cutY, d.Size.Z)
 								d.CFrame = cf + Vector3.new(0, (cutY - bottom) / 2, 0)
@@ -922,7 +1202,13 @@ function Track.stands(): Stands
 								keep(d)
 								d.CanCollide = false
 								if seen and d.Transparency < 1 then
-									table.insert(movers, { inst = d, cf = d.CFrame, plug = false, transparency = d.Transparency, drop = math.max(SINK, top - floorY + 2) })
+									table.insert(movers, {
+										inst = d,
+										cf = d.CFrame,
+										plug = false,
+										transparency = d.Transparency,
+										drop = math.max(SINK, top - floorY + 2),
+									})
 								else
 									d.Transparency = 1
 								end
