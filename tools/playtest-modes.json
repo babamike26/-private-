@@ -24,6 +24,13 @@
 			"qa": "docs/qa/arena-crowd.md",
 			"attributes": {}
 		},
+		"statuehide": {
+			"worktree": "%USERPROFILE%\\Documents\\roblox-game-statuehide",
+			"testCopy": "test-statuehide.rbxl",
+			"forceGame": "StatueHide",
+			"qa": "docs/qa/statue-hide.md",
+			"attributes": {}
+		},
 		"shieldwall": {
 			"worktree": "%USERPROFILE%\\Documents\\roblox-game-shieldwall",
 			"testCopy": "test-shieldwall.rbxl",

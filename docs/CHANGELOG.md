@@ -12,6 +12,25 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 22, 2026 (20:59 PT) - J-Rose + Codex
+
+### Statue Hide round and statues (repo, #110)
+
+`src/minigames/StatueHide/{init,Rules,Looks}.luau` and `tests/StatueHide/Rules.spec.luau` added.
+No mode -> 1 seeker per started group of 6, minimum 1, bot fill to 4 hiders and a bot seeker for solo.
+10 s dark -> six 20 s lights separated by 5 s dark (155 s total). 3 pads per hider, clamped to 18-42
+at radii 30/80/130. Decoys start at 60% rounded to the nearest pad, capped to leave room for hiders.
+Up to 3 move each dark. Six 9-stud gods use parts until romangods_v01 is available.
+5 Lune rule tests and Rojo passed. Studio gameplay, bot movement and models unseen.
+
+### Statue Hide controls and playtest (repo)
+
+`src/client/StatueHideClient.client.luau`, `src/shared/Net/Remotes.luau`, `tools/playtest-modes.json`
+and `docs/qa/statue-hide.md` go from no StatueHide support -> statuehide test mode and Strike with 0 arguments,
+0.1 s flood gap, 10 studs reach, 1 s cooldown and 3 s decoy stun. Unchanged hiders glow for 2 s.
+Decoys have a 15% glow chance for cover. 13 Net tests, JSON parsing, StyLua and Rojo passed.
+Selene could not initialize its Roblox cache. Studio lighting, input, replication and respawn cleanup unseen.
+
 ## Dec 21, 2026 (23:00 PT) - ohBabamiki + Claude
 
 ### Chariot Race: new chariots, standing drivers in first person, test players instead of built-in bots, balustrade with braziers (repo change)

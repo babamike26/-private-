@@ -1,0 +1,137 @@
+--!strict
+local Storage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local Actions = game:GetService("ContextActionService")
+local Debris = game:GetService("Debris")
+local player = Players.LocalPlayer
+local action = "StatueHideStrike"
+
+local function watch(remote: Instance)
+	if remote.Name ~= "StatueHide" or not remote:IsA("RemoteEvent") then
+		return
+	end
+	local tint = Instance.new("ColorCorrectionEffect")
+	tint.TintColor = Color3.fromRGB(131, 155, 216)
+	local folder = Instance.new("Folder")
+	folder.Name = "StatueHideViews"
+	local views: { [number]: Model } = {}
+	local gui = Instance.new("ScreenGui")
+	gui.ResetOnSpawn = false
+	local hint = Instance.new("TextLabel")
+	hint.AnchorPoint = Vector2.new(0.5, 1)
+	hint.Position = UDim2.fromScale(0.5, 0.89)
+	hint.Size = UDim2.new(0.6, 0, 0, 32)
+	hint.BackgroundColor3 = Color3.fromRGB(30, 24, 41)
+	hint.BackgroundTransparency = 0.2
+	hint.TextColor3 = Color3.fromRGB(255, 222, 143)
+	hint.TextScaled = true
+	hint.Parent = gui
+	local subject: BasePart? = nil
+	local function reset()
+		tint.Parent = nil
+		gui.Parent = nil
+		Actions:UnbindAction(action)
+		local camera = workspace.CurrentCamera
+		if subject and camera and camera.CameraSubject == subject and player.Character then
+			camera.CameraSubject = player.Character:FindFirstChildOfClass("Humanoid")
+		end
+		subject = nil
+		folder:ClearAllChildren()
+		table.clear(views)
+	end
+	local function render(phase: string, seeker: boolean, slot: number?, gods: { number }, pads: { Vector3 })
+		reset()
+		local dark = phase == "Dark"
+		if dark then
+			tint.Brightness = if seeker then -1 else -0.28
+			tint.Parent = Lighting
+		end
+		if seeker and not dark then
+			Actions:BindAction(action, function(_, state)
+				if state == Enum.UserInputState.Begin then
+					remote:FireServer("Strike")
+				end
+				return Enum.ContextActionResult.Sink
+			end, true, Enum.KeyCode.E, Enum.KeyCode.ButtonR2, Enum.UserInputType.MouseButton1)
+			Actions:SetTitle(action, "Strike")
+			Actions:SetPosition(action, UDim2.fromScale(0.72, 0.48))
+		end
+		hint.Text = if seeker
+			then (if dark then "Seeker • Wait for daylight" else "Face a statue • Strike with E / click / RT")
+			elseif slot then "Hidden • Stay still until dark"
+			else "Hide • Step onto an empty pedestal"
+		gui.Parent = player:FindFirstChildOfClass("PlayerGui")
+		folder.Parent = workspace
+		for i, g in gods do
+			if g == 0 then
+				continue
+			end
+			local template = remote:FindFirstChild(tostring(math.abs(g)))
+			if not template or not template:IsA("Model") then
+				continue
+			end
+			local model = template:Clone()
+			model.WorldPivot = CFrame.identity
+			local pos = pads[i]
+			model:PivotTo(CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0)))
+			model.Parent = folder
+			views[i] = model
+			if i == slot or g < 0 then
+				local mark = Instance.new("Highlight")
+				mark.FillColor = Color3.fromRGB(255, 192, 39)
+				mark.FillTransparency = if g < 0 then 0.35 else 1
+				mark.OutlineColor = if i == slot then Color3.fromRGB(110, 255, 255) else mark.FillColor
+				mark.Name = if i == slot then "Own" else "Glow"
+				mark.Parent = model
+			end
+			if i == slot and workspace.CurrentCamera then
+				subject = model:FindFirstChildWhichIsA("BasePart")
+				workspace.CurrentCamera.CameraSubject = subject
+			end
+		end
+	end
+	local removed = player.CharacterRemoving:Connect(reset)
+	remote.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: any, e: any)
+		if kind == "State" then
+			render(a, b, c, d, e)
+		elseif kind == "Clear" then
+			reset()
+		elseif kind == "Fade" then
+			for _, model in views do
+				local glow = model:FindFirstChild("Glow")
+				if glow then
+					glow:Destroy()
+				end
+				local own = model:FindFirstChild("Own")
+				if own and own:IsA("Highlight") then
+					own.FillTransparency = 1
+				end
+			end
+		elseif kind == "Crumble" and views[a] then
+			local model = views[a]
+			model.Parent = workspace
+			for _, part in model:GetChildren() do
+				if part:IsA("BasePart") then
+					part.Anchored = false
+					part.AssemblyLinearVelocity = Vector3.new(math.random(-7, 7), 4, math.random(-7, 7))
+				end
+			end
+			Debris:AddItem(model, 0.65)
+		end
+	end)
+	remote.AncestryChanged:Connect(function()
+		if not remote.Parent then
+			removed:Disconnect()
+			reset()
+			tint:Destroy()
+			folder:Destroy()
+			gui:Destroy()
+		end
+	end)
+end
+Storage.ChildAdded:Connect(watch)
+local existing = Storage:FindFirstChild("StatueHide")
+if existing then
+	watch(existing)
+end

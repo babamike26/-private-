@@ -1,0 +1,420 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local BotKit = require(ReplicatedStorage:WaitForChild("BotKit"))
+local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
+local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
+local Rules = require(script.Rules)
+local Looks = require(script.Looks)
+
+local StatueHide = {}
+StatueHide.Name = "Statue Hide"
+StatueHide.Description = "Hide among the gods in darkness. Seekers, strike the impostors in daylight!"
+
+local rng = Random.new()
+local function shuffle(list: { any })
+	for i = #list, 2, -1 do
+		local j = rng:NextInteger(1, i)
+		list[i], list[j] = list[j], list[i]
+	end
+end
+
+local function live(ctx: any, m: any)
+	return m.root.Parent
+		and m.model.Parent
+		and m.hum.Health > 0
+		and (not m.player or (ctx.IsAlive(m.player) and m.player.Character == m.model))
+end
+
+local function release(m: any, pos: Vector3?)
+	if not m.root.Parent then
+		return
+	end
+	if pos and m.model.Parent then
+		m.model:PivotTo(CFrame.new(pos + Vector3.yAxis * 3))
+	end
+	m.root.Anchored = m.anchored
+	for item, value in m.saved do
+		if item.Parent then
+			item.Transparency = value
+		end
+	end
+	table.clear(m.saved)
+	m.hum.DisplayDistanceType = m.display
+end
+
+local function park(m: any)
+	m.root.Anchored = true
+	m.hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	for _, p in m.model:GetDescendants() do
+		if p:IsA("BasePart") or p:IsA("Decal") then
+			m.saved[p] = p.Transparency
+			p.Transparency = 1
+		end
+	end
+	-- A transparent character left inside a statue would replicate its location.
+	m.model:PivotTo(CFrame.new(0, -40, 0))
+end
+
+function StatueHide.Run(ctx: any): { Player }
+	local folder = Instance.new("Folder")
+	folder.Name = "StatueHide"
+	folder.Parent = workspace:FindFirstChild("Arenas") or workspace
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = "StatueHide"
+	local round = BotKit.Round.new({ mode = "StatueHide", folder = folder })
+	local members: { any } = {}
+	local byPlayer: { [any]: any } = {}
+	local pads: { Vector3 } = {}
+	local gods: { number } = {}
+	local owners: { [number]: any } = {}
+	local phase = "Setup"
+	local deadline = 0
+	local winners = {}
+	local function send(m: any)
+		if not m.ai and (phase == "Light" or phase == "Dark") then
+			TestBots.fireClient(
+				remote,
+				m.player,
+				"State",
+				phase,
+				m.seeker,
+				m.slot,
+				if phase == "Dark" and m.seeker then {} else gods,
+				pads
+			)
+		end
+	end
+	local function broadcast()
+		for _, m in members do
+			send(m)
+		end
+	end
+	local function nearest(m: any, occupied: boolean, skip: number?)
+		local best, dist = nil, math.huge
+		for i, pos in pads do
+			if i ~= skip and (gods[i] ~= 0) == occupied then
+				local d = (pos - m.root.Position).Magnitude
+				if d < dist then
+					best, dist = i, d
+				end
+			end
+		end
+		return best
+	end
+	local function claim(m: any, i: number)
+		m.slot = i
+		owners[i] = m
+		gods[i] = rng:NextInteger(1, 6)
+		park(m)
+	end
+	local function strike(m: any)
+		local now = os.clock()
+		if
+			phase ~= "Light"
+			or now >= deadline
+			or not m
+			or not m.seeker
+			or not live(ctx, m)
+			or now < m.ready
+			or now < m.stun
+		then
+			return
+		end
+		m.ready = now + Rules.cooldown
+		local targets = {}
+		for i, god in gods do
+			if god ~= 0 then
+				targets[i] = pads[i] + Vector3.yAxis * 3
+			end
+		end
+		local i = Rules.target(m.root.Position, m.root.CFrame.LookVector, targets)
+		if not i then
+			return
+		end
+		local h = owners[i]
+		if h and not live(ctx, h) then
+			return
+		end
+		owners[i] = nil
+		gods[i] = 0
+		if h then
+			h.slot = nil
+			h.seeker = true
+			h.goal = nil
+			release(h, pads[i])
+			h.ready = now + Rules.cooldown
+		else
+			m.stun = now + Rules.stun
+			m.root.Anchored = true
+			remote:FireAllClients("Crumble", i)
+		end
+		broadcast()
+	end
+	local function add(player: any, model: any, seeker: boolean)
+		local root = model and model:FindFirstChild("HumanoidRootPart")
+		local hum = model and model:FindFirstChildOfClass("Humanoid")
+		if not root or not hum or hum.Health <= 0 then
+			return
+		end
+		local m = {
+			player = player,
+			model = model,
+			root = root,
+			hum = hum,
+			ai = not player or TestBots.isBot(player),
+			first = seeker,
+			seeker = seeker,
+			ready = 0,
+			stun = 0,
+			think = 0,
+			saved = {},
+			anchored = root.Anchored,
+			display = hum.DisplayDistanceType,
+		}
+		table.insert(members, m)
+		if player then
+			byPlayer[player] = m
+		end
+	end
+	local function setup()
+		Looks.prepare()
+		Looks.publish(remote)
+		remote.Parent = ReplicatedStorage
+		local players = table.clone(ctx.GetAlive())
+		shuffle(players)
+		local seekers, botSeekers, bots, count, decoys = Rules.counts(#players, BotKit.Skill.enabled("StatueHide"))
+		for n = 1, botSeekers + bots do
+			local model = BotKit.Body.newCharacter("Gladiator " .. n, CFrame.new(0, ctx.FloorY + 4, 0), folder)
+			round.add({ body = BotKit.Body.humanoid(model, { walkSpeed = 16 * round.skill.speed }), actions = {} })
+			add(nil, model, n <= botSeekers)
+		end
+		for n, p in players do
+			if ctx.IsAlive(p) then
+				add(p, p.Character, n <= seekers)
+			end
+		end
+		local index = 0
+		for ring = 1, 3 do
+			local size = math.floor(count * ring / 3) - index
+			for k = 1, size do
+				local a = 2 * math.pi * k / size + ring * 0.45
+				local pos = Vector3.new(math.cos(a), 0, math.sin(a)) * (ring * 50 - 20)
+					+ Vector3.yAxis * (ctx.FloorY + 0.8)
+				index += 1
+				pads[index] = pos
+				Looks.pad(folder, pos).Name = tostring(index)
+				gods[index] = if index <= decoys then rng:NextInteger(1, 6) else 0
+			end
+		end
+		shuffle(gods)
+		for n, m in members do
+			local a = 2 * math.pi * n / #members
+			m.model:PivotTo(
+				CFrame.new(
+					Vector3.new(math.cos(a), 0, math.sin(a)) * (if m.seeker then 10 else 50)
+						+ Vector3.yAxis * (ctx.FloorY + 4)
+				)
+			)
+		end
+		TestBots.setGoal(function(bot: any, pos: Vector3)
+			local m = byPlayer[bot]
+			return if m and m.goal then pads[m.goal] else pos
+		end)
+		local gate = Remotes.gate("StatueHide")
+		remote.OnServerEvent:Connect(function(player: Player, ...: any)
+			local valid, action = gate:check(player, ...)
+			if valid and action == "Strike" then
+				strike(byPlayer[player])
+			end
+		end)
+	end
+
+	local function dark()
+		for _, m in members do
+			m.goal = nil
+			m.previous = m.slot
+			if m.seeker then
+				m.root.Anchored = true
+			elseif m.slot then
+				local i = m.slot
+				owners[i] = nil
+				gods[i] = 0
+				m.slot = nil
+				release(m, pads[i] + pads[i].Unit * 6)
+			end
+		end
+		local full, empty = {}, {}
+		for i, g in gods do
+			gods[i] = math.abs(g)
+			table.insert(if g == 0 then empty else full, i)
+		end
+		shuffle(full)
+		shuffle(empty)
+		for n = 1, math.min(Rules.moves, #full, #empty) do
+			gods[empty[n]] = gods[full[n]]
+			gods[full[n]] = 0
+		end
+	end
+	local function light()
+		for _, m in members do
+			m.goal = nil
+			if m.seeker then
+				m.root.Anchored = os.clock() < m.stun
+			elseif not m.slot then
+				local i = nearest(m, false)
+				if i then
+					claim(m, i)
+				end
+			end
+		end
+		for i, g in gods do
+			local m = owners[i]
+			if g ~= 0 and (if m then m.previous == i else rng:NextNumber() < 0.15) then
+				gods[i] = -g
+			end
+		end
+		task.delay(Rules.glow, function()
+			if phase == "Light" then
+				for i, g in gods do
+					gods[i] = math.abs(g)
+				end
+				remote:FireAllClients("Fade")
+			end
+		end)
+	end
+
+	local function step(m: any, now: number)
+		if m.seeker then
+			if phase ~= "Light" or now < m.stun then
+				return
+			end
+			m.root.Anchored = false
+		elseif m.slot or phase ~= "Dark" then
+			return
+		else
+			local i = nearest(m, false)
+			if i then
+				local d = m.root.Position - pads[i]
+				if math.abs(d.X) <= 3.5 and math.abs(d.Z) <= 3.5 and math.abs(d.Y) <= 5 then
+					claim(m, i)
+					m.goal = nil
+					broadcast()
+					return
+				end
+			end
+		end
+		if not m.ai or now < m.think then
+			return
+		end
+		m.think = now + round.skill.think
+		local i = nearest(m, m.seeker, if m.seeker then nil else m.previous)
+		m.goal = i
+		if not i then
+			return
+		end
+		local delta = pads[i] - m.root.Position
+		if m.seeker and delta.Magnitude < 9 then
+			m.hum:MoveTo(m.root.Position)
+			local aim = Vector3.new(delta.X, 0, delta.Z)
+			if aim.Magnitude > 0.01 then
+				m.root.CFrame = CFrame.lookAt(m.root.Position, m.root.Position + aim)
+			end
+			strike(m)
+		else
+			m.hum:MoveTo(pads[i])
+		end
+	end
+
+	local function prune()
+		local hiding, seeking, participants = 0, 0, 0
+		for n = #members, 1, -1 do
+			local m = members[n]
+			if not live(ctx, m) then
+				if m.slot then
+					owners[m.slot] = nil
+					gods[m.slot] = 0
+				end
+				if m.player then
+					byPlayer[m.player] = nil
+					if m.player.Parent then
+						TestBots.fireClient(remote, m.player, "Clear")
+					end
+				end
+				release(m, if m.slot then pads[m.slot] else nil)
+				table.remove(members, n)
+				broadcast()
+			else
+				if m.player then
+					participants += 1
+				end
+				if m.seeker then
+					seeking += 1
+				else
+					hiding += 1
+				end
+			end
+		end
+		return hiding, seeking, participants
+	end
+	local ok, err = pcall(function()
+		setup()
+		local stepIndex = 1
+		local last = -1
+		while true do
+			local hiding, seeking, participants = prune()
+			if participants == 0 or hiding == 0 or seeking == 0 then
+				break
+			end
+			local now = os.clock()
+			if now >= deadline then
+				local duration
+				phase, duration = Rules.phase(stepIndex)
+				if phase == "End" then
+					break
+				end
+				stepIndex += 1
+				deadline = now + duration
+				if phase == "Dark" then
+					dark()
+				else
+					light()
+				end
+				broadcast()
+			end
+			local seconds = math.ceil(deadline - now)
+			if seconds ~= last then
+				last = seconds
+				ctx.SetStatus(
+					string.format(
+						"Statue Hide | %s %d/6 | %ds | %d hiding",
+						phase,
+						math.floor(stepIndex / 2),
+						seconds,
+						hiding
+					)
+				)
+			end
+			for _, m in members do
+				step(m, now)
+			end
+			task.wait(0.05)
+		end
+		winners = Rules.winners(members)
+	end)
+	phase = "End"
+	TestBots.setGoal(nil)
+	if remote.Parent then
+		remote:FireAllClients("Clear")
+	end
+	remote:Destroy()
+	for _, m in members do
+		release(m, if m.slot then pads[m.slot] else nil)
+	end
+	round.stop()
+	folder:Destroy()
+	if not ok then
+		warn("[StatueHide] " .. tostring(err))
+	end
+	return winners
+end
+return StatueHide
