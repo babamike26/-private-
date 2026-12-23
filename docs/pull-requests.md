@@ -48,7 +48,7 @@ J-Rose's PRs (since Dec 21, 2026, issue #102):
 
 - Every PR gets one goal check: a different model than the one that built the PR checks that it does what the job
   asked. There is no grading loop.
-- A risky PR gets a strict grade as its one review. Size alone does not make a PR risky.
+- A risky PR gets a strict grade as its one review, and merges only on a Pass. Size alone does not make a PR risky.
 - Merge when CI is green and the review passed.
 
 Mike's PRs (agreed Dec 17, 2026, mailbox J-017):

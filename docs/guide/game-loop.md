@@ -30,7 +30,8 @@ folder counts as a mini game, so shared code goes in `src/shared`.
 | ctx.ShouldContinue() | False when the round should end |
 | ctx.Cleanup | Cleanup helper used by the loop |
 
-A change to ctx or the loop needs the GameLoop lock and full PR grading.
+A change to ctx or the loop needs the GameLoop lock and the review for a risky PR
+([Review by risk](../pull-requests.md#review-by-risk)).
 
 ## Rules for a module
 
