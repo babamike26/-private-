@@ -30,7 +30,8 @@ on the arena floor, losers go back to the box and winners get coins. It's owned 
   map Workspace, Lighting, Terrain, StarterGui or the whole of ServerStorage. That setting is what stops Rojo from
   deleting anything in Studio that isn't a file.
 - Only one Rojo connection to the live place at a time, and only when publishing, after merging to `main`.
-- Never commit directly to `main` or force-push. Work on a branch `jon/<topic>` and open a PR; the other person merges.
+- Never commit directly to `main` or force-push. Work on a branch `jon/<topic>` and open a PR; each person
+  merges their own ([pull-requests.md](pull-requests.md#merge)).
 - **Claim work before starting:** open or take an issue and assign your human (docs/coordination.md).
 - **Hands off without agreeing first:** the Colosseum's position, the arena floor (pit doors, lava pit, SandCollision,
   baseplate slabs), the GameLoop and its `ctx` contract, `MiniGameAssets.SiegeTower`.
