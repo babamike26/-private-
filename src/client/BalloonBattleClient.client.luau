@@ -27,7 +27,7 @@ local VIEW_ACTION = "BalloonView"
 local AIM_YAW = math.rad(45) -- the same limits as the server's
 local AIM_UP = math.rad(50)
 local AIM_DOWN = math.rad(45)
-local EYE = Vector3.new(0, 6.55, 0.4) -- the first-person eye, in the basket floor's space
+local EYE = Vector3.new(0, 1.2, 1.6) -- the first-person eye in the cannon's space: behind the breech, just over the barrel
 
 local H_SPEED = 26 -- studs per second sideways
 local V_SPEED = 16 -- up / down
@@ -312,6 +312,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local basket = (balloon :: Model):FindFirstChild("Basket")
 	if basket and basket:IsA("BasePart") then
 		-- the cannon swivels to the aim point; the server is told a few times a second so the others see it
+		local sight = basket.CFrame * CFrame.new(0, 5.5, -3.05)
 		local weld = basket:FindFirstChild("CannonAim")
 		local aimBase = weld and weld:GetAttribute("Base")
 		local target = aimPoint(balloon :: Model)
@@ -322,6 +323,7 @@ RunService.RenderStepped:Connect(function(dt)
 				local yaw = math.clamp(math.atan2(-want.X, -want.Z), -AIM_YAW, AIM_YAW)
 				local pitch = math.clamp(math.atan2(want.Y, math.sqrt(want.X ^ 2 + want.Z ^ 2)), -AIM_DOWN, AIM_UP)
 				weld.C0 = aimBase * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+				sight = basket.CFrame * weld.C0
 				local now = os.clock()
 				if now - sentAt > 0.12 and (math.abs(yaw - sentYaw) > 0.02 or math.abs(pitch - sentPitch) > 0.02) then
 					sentAt, sentYaw, sentPitch = now, yaw, pitch;
@@ -334,7 +336,8 @@ RunService.RenderStepped:Connect(function(dt)
 		local head = character and character:FindFirstChild("Head")
 		if hum and hrp and hrp:IsA("BasePart") and head and head:IsA("BasePart") then
 			if inFirstPerson() then
-				local eye = basket.CFrame:PointToWorldSpace(EYE)
+				-- the eye rides behind the cannon and turns with it, so the view is always along the barrel
+				local eye = sight:PointToWorldSpace(EYE)
 				-- the camera follows a point 1.5 above the root part, not the head itself
 				local offset = hrp.CFrame:PointToObjectSpace(eye) - Vector3.new(0, 1.5, 0)
 				hum.CameraOffset = hum.CameraOffset:Lerp(offset, math.min(1, dt * 12))

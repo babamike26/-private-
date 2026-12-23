@@ -679,10 +679,20 @@ function BalloonBattle.Run(ctx: any): { Player }
 		Debris:AddItem(p, BRICK_LIFE)
 	end
 
+	-- a short burst from a new emitter: the emitter runs for a moment, because the muzzle smoke did not show
+	-- with Emit() called in the frame the emitter was made
+	local function burst(emitter: ParticleEmitter, count: number, seconds: number)
+		emitter.Rate = count / seconds
+		emitter.Enabled = true
+		task.delay(seconds, function()
+			emitter.Enabled = false
+		end)
+	end
+
 	local function boom(at: Vector3, color: Color3, size: number)
-		local burst = part(folder, "Blast", Vector3.one, CFrame.new(at), color, Enum.Material.Neon)
-		burst.Transparency = 1
-		burst.CanQuery = false
+		local blast = part(folder, "Blast", Vector3.one, CFrame.new(at), color, Enum.Material.Neon)
+		blast.Transparency = 1
+		blast.CanQuery = false
 		local flash = Instance.new("ParticleEmitter")
 		flash.Color = ColorSequence.new(Color3.fromRGB(255, 220, 150), Color3.fromRGB(90, 80, 75))
 		flash.LightEmission = 0.6
@@ -691,17 +701,16 @@ function BalloonBattle.Run(ctx: any): { Player }
 		flash.Lifetime = NumberRange.new(0.35, 0.7)
 		flash.Speed = NumberRange.new(6, 18)
 		flash.SpreadAngle = Vector2.new(180, 180)
-		flash.Rate = 0
-		flash.Parent = burst
-		flash:Emit(14)
+		flash.Parent = blast
+		burst(flash, 14, 0.1)
 		local sound = Instance.new("Sound")
 		sound.SoundId = "rbxassetid://3149249837"
 		sound.Volume = 0.5
 		sound.RollOffMaxDistance = 400
 		sound.PlaybackSpeed = 1.1 + math.random() * 0.3
-		sound.Parent = burst
+		sound.Parent = blast
 		sound:Play()
-		Debris:AddItem(burst, 2.5)
+		Debris:AddItem(blast, 2.5)
 	end
 
 	-- the cannon's report: a flash and a bang at the muzzle and a cloud of smoke that hangs where it was fired
@@ -725,9 +734,8 @@ function BalloonBattle.Run(ctx: any): { Player }
 		flash.Lifetime = NumberRange.new(0.08, 0.16)
 		flash.Speed = NumberRange.new(20, 45)
 		flash.SpreadAngle = Vector2.new(16, 16)
-		flash.Rate = 0
 		flash.Parent = face
-		flash:Emit(16)
+		burst(flash, 16, 0.08)
 		local smoke = Instance.new("ParticleEmitter")
 		smoke.Color = ColorSequence.new(Color3.fromRGB(235, 232, 225), Color3.fromRGB(120, 118, 115))
 		smoke.Size = NumberSequence.new({
@@ -747,13 +755,12 @@ function BalloonBattle.Run(ctx: any): { Player }
 		smoke.SpreadAngle = Vector2.new(24, 24)
 		smoke.Rotation = NumberRange.new(0, 360)
 		smoke.RotSpeed = NumberRange.new(-40, 40)
-		smoke.Rate = 0
 		smoke.Parent = face
-		smoke:Emit(26)
+		burst(smoke, 30, 0.15)
 		local glow = Instance.new("PointLight")
 		glow.Color = Color3.fromRGB(255, 190, 90)
-		glow.Brightness = 6
-		glow.Range = 26
+		glow.Brightness = 2.5
+		glow.Range = 14
 		glow.Parent = at
 		task.delay(0.09, function()
 			glow:Destroy()
