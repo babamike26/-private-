@@ -6,6 +6,7 @@
 --   Move keys / joystick: drift around (camera-relative). Space / A: rise. Q / Shift / B: sink.
 --   The balloon turns to face where the camera looks; the cannon is on the front of the basket.
 --   Click / R2 / the Fire button: fire the cannon where you aim (phone: aims at the screen centre).
+-- A balloon that has lost bricks (model attribute Damage, 0 to 1) climbs worse and sinks slowly.
 -- The balloon is owned by this client, so this script sets its BalloonLift velocity and BalloonFacing
 -- direction. The server fires the cannonballs and decides hits, pops and who is out.
 
@@ -139,9 +140,9 @@ local function setHud(on: boolean)
 		gui = g
 		label = l
 	end
-	local hits = player:GetAttribute("BalloonHits")
+	local health = player:GetAttribute("BalloonHealth")
 	local l = label :: TextLabel
-	l.Text = string.format("Balloon: %s hits left  |  Space up, Q down  |  Click to fire", tostring(hits or "?"))
+	l.Text = string.format("Balloon: %s%% left  |  Space up, Q down  |  Click to fire", tostring(health or "?"))
 end
 
 local function setActive(on: boolean)
@@ -152,11 +153,33 @@ local function setActive(on: boolean)
 	local character = player.Character
 	local hum = character and character:FindFirstChildOfClass("Humanoid")
 	if on then
-		ContextActionService:BindActionAtPriority(RISE_ACTION, riseAction, true, Enum.ContextActionPriority.High.Value, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
+		ContextActionService:BindActionAtPriority(
+			RISE_ACTION,
+			riseAction,
+			true,
+			Enum.ContextActionPriority.High.Value,
+			Enum.KeyCode.Space,
+			Enum.KeyCode.ButtonA
+		)
 		ContextActionService:SetTitle(RISE_ACTION, "Up")
-		ContextActionService:BindActionAtPriority(SINK_ACTION, sinkAction, true, Enum.ContextActionPriority.High.Value, Enum.KeyCode.Q, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonB)
+		ContextActionService:BindActionAtPriority(
+			SINK_ACTION,
+			sinkAction,
+			true,
+			Enum.ContextActionPriority.High.Value,
+			Enum.KeyCode.Q,
+			Enum.KeyCode.LeftShift,
+			Enum.KeyCode.ButtonB
+		)
 		ContextActionService:SetTitle(SINK_ACTION, "Down")
-		ContextActionService:BindActionAtPriority(FIRE_ACTION, fireAction, true, Enum.ContextActionPriority.High.Value, Enum.UserInputType.MouseButton1, Enum.KeyCode.ButtonR2)
+		ContextActionService:BindActionAtPriority(
+			FIRE_ACTION,
+			fireAction,
+			true,
+			Enum.ContextActionPriority.High.Value,
+			Enum.UserInputType.MouseButton1,
+			Enum.KeyCode.ButtonR2
+		)
 		ContextActionService:SetTitle(FIRE_ACTION, "Fire")
 		if hum then
 			hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
@@ -222,7 +245,10 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 	local up = (if rising then 1 else 0) - (if sinking then 1 else 0)
-	local target = move * H_SPEED + Vector3.new(0, up * V_SPEED, 0)
+	-- a holed balloon climbs worse and slowly loses height on its own
+	local damage = math.clamp(((balloon :: Model):GetAttribute("Damage") :: any) or 0, 0, 1)
+	local climb = if up > 0 then V_SPEED * (1 - 0.55 * damage) else V_SPEED
+	local target = move * H_SPEED * (1 - 0.25 * damage) + Vector3.new(0, up * climb - 3.5 * damage, 0)
 	-- keep inside the arena and below the ceiling
 	local maxR: number = ((remote :: RemoteEvent):GetAttribute("MaxR") :: any) or 200
 	local maxY: number = ((remote :: RemoteEvent):GetAttribute("MaxHeight") :: any) or 140
@@ -246,7 +272,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 end)
 
-player:GetAttributeChangedSignal("BalloonHits"):Connect(function()
+player:GetAttributeChangedSignal("BalloonHealth"):Connect(function()
 	if gui then
 		setHud(true)
 	end

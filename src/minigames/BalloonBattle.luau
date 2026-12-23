@@ -2,15 +2,16 @@
 -- BalloonBattle (ModuleScript in ServerStorage > MiniGames)
 -- Every player rides their own hot-air balloon with a cannon on the basket rim. The arena floods (a water
 -- surface built by this script rises over the sand). Fly with the move keys, Space to rise, Q / Shift to sink.
--- Aim with the mouse and click to fire (phone: Fire button, aims at the screen centre). Three cannon hits pop
--- a balloon; it drops into the water. Anyone whose basket goes below the waterline is out (popped, or just
--- flown too low). Last balloon flying wins; at the time limit everyone still up wins.
+-- Aim with the mouse and click to fire (phone: Fire button, aims at the screen centre). Each balloon is built
+-- brick by brick; a shell blows off every brick near where it bursts, and the balloon goes down when most of
+-- its envelope (60%) is gone. A damaged balloon also climbs worse (model attribute Damage, used by the
+-- client). Anyone whose basket goes below the waterline is out (blown apart, or just flown too low). Last balloon flying wins; at the time limit everyone still up wins.
 -- Meant for 3+ players (MinPlayers); for now it stays in the rotation at any player count.
 -- Physics: each balloon is one welded assembly (basket floor = root) owned by its player's client, which sets
 -- the BalloonLift LinearVelocity and BalloonFacing AlignOrientation (BalloonBattleClient). The server places
 -- the balloons, seats the players, fires the cannonballs and decides hits, pops and who is out.
 -- Remote: ReplicatedStorage.BalloonBattle   ("Fire", aimPoint: Vector3)
--- Player attributes: BalloonHits (hits left). ObjectValue "BalloonBattle" under the player points at the balloon.
+-- Player attributes: BalloonHealth (percent of the envelope left before it goes down). ObjectValue "BalloonBattle" under the player points at the balloon.
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,7 +22,7 @@ local RunService = game:GetService("RunService")
 local BalloonBattle = {}
 BalloonBattle.Name = "Balloon Battle"
 BalloonBattle.Description =
-	"Hot-air balloons with cannons over a flooded arena! Pop the others and stay above the water!"
+	"Hot-air balloons with cannons over a flooded arena! Blow the others apart brick by brick and stay above the water!"
 BalloonBattle.MinPlayers = 3 -- not enforced yet (the game stays in the rotation at any player count)
 
 local REMOTE_NAME = "BalloonBattle"
@@ -33,12 +34,15 @@ local ROUND_TIME = 180
 local FIRE_COOLDOWN = 1.5
 
 -- balloons
-local HITS = 3
+local ENV_R = 9.5 -- the envelope's widest radius
+local ENV_H = 23 -- throat to crown
+local BLAST_R = 7 -- a shell blows off every brick this close to where it bursts
+local POP_AT = 0.4 -- the balloon goes down when this share of its envelope is left (60% blown away)
+local BRICK_LIFE = 4 -- seconds a loose brick lasts
 local START_HEIGHT = 45 -- basket floor above the sand at the start
 local START_R = 120 -- balloons start in a ring this far from the centre
 local MAX_HEIGHT = 140 -- the client keeps balloons below this (above the sand)
 local MAX_R = 200 -- and inside this radius
-local ENVELOPE = 18 -- balloon diameter
 local POP_FALL_LIMIT = 8 -- seconds after a pop before the player is out anyway
 
 -- cannonballs
@@ -96,41 +100,102 @@ local function part(
 	return p
 end
 
+type Brick = { part: BasePart, weld: WeldConstraint, envelope: boolean }
 type Balloon = {
 	owner: Player,
 	model: Model,
 	root: BasePart, -- basket floor
 	seat: Seat,
-	envelope: BasePart,
+	centre: BasePart, -- invisible, in the middle of the envelope
 	muzzle: BasePart,
 	lift: LinearVelocity,
-	hits: number,
+	color: Color3,
+	bricks: { Brick }, -- every piece a shell can blow off: envelope bricks, basket bricks, ropes
+	total: number, -- envelope bricks at the start
+	left: number, -- envelope bricks still on
 	popped: boolean,
 	poppedAt: number,
 }
 
--- Builds a balloon with its basket floor centred at `at`, facing `look`. Everything is welded to the floor.
+-- the envelope's outline from the throat (bottom) to the crown: height and radius as shares of ENV_H and ENV_R
+local PROFILE = {
+	{ 0.00, 0.20 },
+	{ 0.09, 0.36 },
+	{ 0.19, 0.54 },
+	{ 0.30, 0.72 },
+	{ 0.42, 0.88 },
+	{ 0.54, 0.98 },
+	{ 0.66, 1.00 },
+	{ 0.77, 0.93 },
+	{ 0.87, 0.76 },
+	{ 0.95, 0.50 },
+	{ 1.00, 0.18 },
+}
+
+local function shade(color: Color3, k: number): Color3
+	return Color3.new(math.clamp(color.R * k, 0, 1), math.clamp(color.G * k, 0, 1), math.clamp(color.B * k, 0, 1))
+end
+
+-- Builds a balloon with its basket floor centred at `at`, facing `look`. The envelope and the basket walls are
+-- laid brick by brick; every brick is welded to the basket floor by its own weld, so a shell can knock it off.
 local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: Vector3, color: Color3): Balloon
 	local model = Instance.new("Model")
 	model.Name = "Balloon_" .. owner.Name
 	model:SetAttribute("BalloonOwner", owner.UserId)
+	model:SetAttribute("Damage", 0)
 	local base = CFrame.lookAt(at, at + look)
 	local function at3(x: number, y: number, z: number): CFrame
 		return base * CFrame.new(x, y, z)
 	end
-	-- basket
+	local looseEnvelope: { [BasePart]: boolean } = {} -- the bricks, and whether each is part of the envelope
+	local function brick(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		col: Color3,
+		mat: Enum.Material,
+		envelope: boolean
+	): Part
+		local p = part(model, name, size, cf, col, mat)
+		looseEnvelope[p] = envelope
+		return p
+	end
+
+	-- basket: a plank floor and four walls of wicker bricks in a running bond, a wooden rim, sandbags
 	local root = part(model, "Basket", Vector3.new(6, 0.6, 6), at3(0, 0, 0), WICKER, Enum.Material.WoodPlanks)
 	root.CanCollide = true
-	for _, w in ipairs({
-		{ Vector3.new(6, 3.4, 0.5), Vector3.new(0, 2, -2.75) },
-		{ Vector3.new(6, 3.4, 0.5), Vector3.new(0, 2, 2.75) },
-		{ Vector3.new(0.5, 3.4, 6), Vector3.new(-2.75, 2, 0) },
-		{ Vector3.new(0.5, 3.4, 6), Vector3.new(2.75, 2, 0) },
-	}) do
-		local p = part(model, "BasketWall", w[1], at3(w[2].X, w[2].Y, w[2].Z), WICKER, Enum.Material.Fabric)
-		p.CanCollide = true
+	for side = 0, 3 do
+		local wall = base * CFrame.Angles(0, side * math.pi / 2, 0)
+		for row = 0, 2 do
+			local shift = if row % 2 == 0 then 0 else 0.75
+			for i = 0, 3 do
+				local x = -2.25 + i * 1.5 + shift
+				local w = 1.5
+				if x + w / 2 > 3 then
+					w -= (x + w / 2 - 3) * 2
+				end
+				if w > 0.3 then
+					brick(
+						"BasketBrick",
+						Vector3.new(w - 0.06, 1.08, 0.5),
+						wall * CFrame.new(x, 0.85 + row * 1.14, -2.75),
+						shade(WICKER, 0.9 + ((row + i + side) % 3) * 0.08),
+						Enum.Material.Fabric,
+						false
+					)
+				end
+			end
+		end
+		brick(
+			"Sandbag",
+			Vector3.new(1.3, 1.5, 0.9),
+			wall * CFrame.new(1.4, 1.5, -3.45),
+			Color3.fromRGB(200, 185, 150),
+			Enum.Material.Fabric,
+			false
+		)
 	end
-	part(model, "Rim", Vector3.new(6.4, 0.4, 6.4), at3(0, 3.8, 0), Color3.fromRGB(110, 75, 40), Enum.Material.Wood)
+	part(model, "Rim", Vector3.new(6.5, 0.4, 6.5), at3(0, 3.95, 0), Color3.fromRGB(110, 75, 40), Enum.Material.Wood)
 	local seat = Instance.new("Seat")
 	seat.Name = "BalloonSeat"
 	seat.Size = Vector3.new(2, 0.4, 2)
@@ -139,44 +204,90 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 	seat.Anchored = true
 	seat.CanCollide = false
 	seat.Parent = model
-	-- envelope, ropes, burner
-	local envY = 4 + 3 + ENVELOPE / 2
-	local envelope = part(
-		model,
-		"Envelope",
-		Vector3.new(ENVELOPE, ENVELOPE * 1.1, ENVELOPE),
-		at3(0, envY, 0),
-		color,
-		Enum.Material.Fabric,
-		Enum.PartType.Ball
+
+	-- the envelope: rings of bricks following PROFILE, each ring half a brick round from the one below.
+	-- Team colour with cream stripes and a gold band at the widest ring.
+	local envBase = 8.5 -- the throat above the basket floor
+	local cream = Color3.fromRGB(240, 228, 200)
+	local gold = Color3.fromRGB(215, 170, 60)
+	for i = 1, #PROFILE - 1 do
+		local y0, r0 = PROFILE[i][1] * ENV_H, PROFILE[i][2] * ENV_R
+		local y1, r1 = PROFILE[i + 1][1] * ENV_H, PROFILE[i + 1][2] * ENV_R
+		local r, y = (r0 + r1) / 2, (y0 + y1) / 2
+		local slant = math.sqrt((y1 - y0) ^ 2 + (r1 - r0) ^ 2)
+		local count = math.max(6, math.floor(2 * math.pi * r / 3.8 + 0.5))
+		local band = if i == 6 then gold elseif i % 2 == 0 then cream else color
+		for k = 0, count - 1 do
+			local a = (k + (i % 2) * 0.5) / count * 2 * math.pi
+			local out = Vector3.new(math.cos(a), 0, math.sin(a))
+			local pos = out * r + Vector3.new(0, envBase + y, 0)
+			local up = (out * (r1 - r0) + Vector3.new(0, y1 - y0, 0)).Unit -- along the surface, toward the crown
+			local normal = (out * (y1 - y0) - Vector3.new(0, r1 - r0, 0)).Unit
+			local cf = base * CFrame.lookAt(pos, pos + normal, up)
+			local width = 2 * math.pi * math.max(r0, r1) / count
+			brick(
+				"EnvelopeBrick",
+				Vector3.new(width + 0.1, slant + 0.1, 1.1),
+				cf,
+				shade(band, 0.93 + ((k * 7 + i * 3) % 5) * 0.035),
+				Enum.Material.SmoothPlastic,
+				true
+			)
+		end
+	end
+	brick(
+		"EnvelopeBrick",
+		Vector3.new(4, 0.9, 4),
+		at3(0, envBase + ENV_H + 0.1, 0),
+		gold,
+		Enum.Material.SmoothPlastic,
+		true
 	)
-	for _, c in ipairs({ { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } }) do
-		local from = at3(2.8 * c[1], 3.8, 2.8 * c[2]).Position
-		local to = at3(4.2 * c[1], envY - ENVELOPE * 0.42, 4.2 * c[2]).Position
-		local mid = (from + to) / 2
-		part(
-			model,
+	local centre = part(
+		model,
+		"EnvelopeCentre",
+		Vector3.one,
+		at3(0, envBase + ENV_H * 0.58, 0),
+		color,
+		Enum.Material.SmoothPlastic
+	)
+	centre.Transparency = 1
+	centre.CanQuery = false
+
+	-- ropes from the rim to the lowest rings, a burner and its flame
+	for k = 0, 7 do
+		local a = (k + 0.5) / 8 * 2 * math.pi
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		local from = (base * CFrame.new(dir * 3.1 + Vector3.new(0, 3.95, 0))).Position
+		local to = (base * CFrame.new(
+			dir * (PROFILE[3][2] * ENV_R) + Vector3.new(0, envBase + PROFILE[3][1] * ENV_H, 0)
+		)).Position
+		brick(
 			"Rope",
 			Vector3.new(0.2, 0.2, (to - from).Magnitude),
-			CFrame.lookAt(mid, to),
+			CFrame.lookAt((from + to) / 2, to),
 			ROPE,
-			Enum.Material.Fabric
+			Enum.Material.Fabric,
+			false
 		)
 	end
-	local burner = part(
-		model,
-		"Burner",
-		Vector3.new(1.2, 1, 1.2),
-		at3(0, envY - ENVELOPE * 0.55 - 1.4, 0),
-		IRON,
-		Enum.Material.Metal
-	)
+	for _, c in ipairs({ { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } }) do
+		part(
+			model,
+			"BurnerStrut",
+			Vector3.new(0.25, 3.4, 0.25),
+			at3(1.2 * c[1], 5.6, 1.2 * c[2]),
+			IRON,
+			Enum.Material.Metal
+		)
+	end
+	local burner = part(model, "Burner", Vector3.new(2.8, 0.7, 2.8), at3(0, 7.3, 0), IRON, Enum.Material.Metal)
 	-- a small steady flame (a Fire effect streams a huge trail across the camera when the balloon moves)
 	local flame = part(
 		model,
 		"Flame",
-		Vector3.new(0.7, 1.4, 0.7),
-		at3(0, envY - ENVELOPE * 0.55 - 0.4, 0),
+		Vector3.new(1.1, 2.4, 1.1),
+		at3(0, 8.8, 0),
 		Color3.fromRGB(255, 150, 40),
 		Enum.Material.Neon,
 		Enum.PartType.Ball
@@ -185,30 +296,55 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 	flame.CanQuery = false
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(255, 160, 60)
-	light.Range = 12
+	light.Range = 16
 	light.Brightness = 2
 	light.Parent = burner
-	-- cannon on the front rim (front = -Z, the way the balloon faces)
+
+	-- a bronze cannon on the front rim (front = -Z, the way the balloon faces)
+	local bronze = Color3.fromRGB(165, 115, 55)
 	part(
 		model,
 		"CannonMount",
-		Vector3.new(1.4, 0.8, 1.4),
-		at3(0, 4.2, -3),
+		Vector3.new(1.8, 0.9, 1.6),
+		at3(0, 4.4, -3),
 		Color3.fromRGB(90, 60, 35),
 		Enum.Material.Wood
 	)
+	local barrelCf = at3(0, 5.2, -4.3) * CFrame.Angles(0, math.rad(90), 0)
+	part(model, "CannonBarrel", Vector3.new(4, 1.1, 1.1), barrelCf, bronze, Enum.Material.Metal, Enum.PartType.Cylinder)
 	part(
 		model,
-		"CannonBarrel",
-		Vector3.new(3.6, 1, 1),
-		at3(0, 4.9, -4.2) * CFrame.Angles(0, math.rad(90), 0),
+		"CannonRing",
+		Vector3.new(0.5, 1.5, 1.5),
+		barrelCf * CFrame.new(-1.9, 0, 0),
+		bronze,
+		Enum.Material.Metal,
+		Enum.PartType.Cylinder
+	)
+	part(
+		model,
+		"CannonBand",
+		Vector3.new(0.4, 1.35, 1.35),
+		barrelCf * CFrame.new(0.3, 0, 0),
 		IRON,
 		Enum.Material.Metal,
 		Enum.PartType.Cylinder
 	)
-	local muzzle = part(model, "Muzzle", Vector3.new(0.4, 0.4, 0.4), at3(0, 4.9, -6.2), IRON, Enum.Material.Metal)
+	part(
+		model,
+		"CannonBreech",
+		Vector3.new(1.3, 1.3, 1.3),
+		at3(0, 5.2, -2.3),
+		bronze,
+		Enum.Material.Metal,
+		Enum.PartType.Ball
+	)
+	local muzzle = part(model, "Muzzle", Vector3.new(0.4, 0.4, 0.4), at3(0, 5.2, -6.6), IRON, Enum.Material.Metal)
 	muzzle.Transparency = 1
-	-- weld everything to the basket floor
+
+	-- weld everything to the basket floor; the bricks keep their weld so it can be cut
+	local bricks: { Brick } = {}
+	local total = 0
 	for _, d in ipairs(model:GetDescendants()) do
 		if d:IsA("BasePart") and d ~= root then
 			local w = Instance.new("WeldConstraint")
@@ -217,6 +353,12 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 			w.Parent = d
 			d.Anchored = false
 			d.Massless = true
+			if looseEnvelope[d] ~= nil then
+				table.insert(bricks, { part = d, weld = w, envelope = looseEnvelope[d] })
+				if looseEnvelope[d] then
+					total += 1
+				end
+			end
 		end
 	end
 	-- movers, driven by the owner's client
@@ -245,10 +387,13 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 		model = model,
 		root = root,
 		seat = seat,
-		envelope = envelope,
+		centre = centre,
 		muzzle = muzzle,
 		lift = lift,
-		hits = HITS,
+		color = color,
+		bricks = bricks,
+		total = total,
+		left = total,
 		popped = false,
 		poppedAt = 0,
 	}
@@ -266,6 +411,9 @@ function BalloonBattle.Run(ctx: any): { Player }
 	local ballFolder = Instance.new("Folder")
 	ballFolder.Name = "Cannonballs"
 	ballFolder.Parent = folder
+	local debrisFolder = Instance.new("Folder")
+	debrisFolder.Name = "LooseBricks"
+	debrisFolder.Parent = folder
 
 	local oldRemote = ReplicatedStorage:FindFirstChild(REMOTE_NAME)
 	if oldRemote then
@@ -315,7 +463,7 @@ function BalloonBattle.Run(ctx: any): { Player }
 		local look = -Vector3.new(at.X, 0, at.Z).Unit
 		local b = buildBalloon(folder, player, at, look, COLORS[(i - 1) % #COLORS + 1])
 		balloons[player] = b
-		player:SetAttribute("BalloonHits", HITS)
+		player:SetAttribute("BalloonHealth", 100)
 		local ref = Instance.new("ObjectValue")
 		ref.Name = "BalloonBattle"
 		ref.Value = b.model
@@ -365,6 +513,55 @@ function BalloonBattle.Run(ctx: any): { Player }
 		end)
 	end
 
+	-- cuts a brick loose and throws it: away from `from`, with a share of the shell's own direction
+	local function blowOff(b: Balloon, br: Brick, from: Vector3, push: Vector3, power: number)
+		local p = br.part
+		br.weld:Destroy()
+		if br.envelope then
+			b.left -= 1
+		end
+		if not p.Parent then
+			return
+		end
+		p.Parent = debrisFolder
+		p.CanQuery = false
+		p.CanCollide = false
+		p.Massless = false
+		local away = p.Position - from
+		away = if away.Magnitude > 0.1 then away.Unit else Vector3.yAxis
+		pcall(function()
+			p:SetNetworkOwner(nil)
+		end)
+		p.AssemblyLinearVelocity = away * power * (0.6 + math.random() * 0.8) + push + Vector3.new(0, 12, 0)
+		p.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 24
+		Debris:AddItem(p, BRICK_LIFE)
+	end
+
+	local function boom(at: Vector3, color: Color3, size: number)
+		local burst = part(folder, "Blast", Vector3.one, CFrame.new(at), color, Enum.Material.Neon)
+		burst.Transparency = 1
+		burst.CanQuery = false
+		local flash = Instance.new("ParticleEmitter")
+		flash.Color = ColorSequence.new(Color3.fromRGB(255, 220, 150), Color3.fromRGB(90, 80, 75))
+		flash.LightEmission = 0.6
+		flash.Size = NumberSequence.new(size * 0.5, size * 1.4)
+		flash.Transparency = NumberSequence.new(0.1, 1)
+		flash.Lifetime = NumberRange.new(0.35, 0.7)
+		flash.Speed = NumberRange.new(6, 18)
+		flash.SpreadAngle = Vector2.new(180, 180)
+		flash.Rate = 0
+		flash.Parent = burst
+		flash:Emit(14)
+		local sound = Instance.new("Sound")
+		sound.SoundId = "rbxassetid://3149249837"
+		sound.Volume = 0.5
+		sound.RollOffMaxDistance = 400
+		sound.PlaybackSpeed = 1.1 + math.random() * 0.3
+		sound.Parent = burst
+		sound:Play()
+		Debris:AddItem(burst, 2.5)
+	end
+
 	local function pop(b: Balloon)
 		if b.popped then
 			return
@@ -372,41 +569,38 @@ function BalloonBattle.Run(ctx: any): { Player }
 		b.popped = true
 		b.poppedAt = os.clock()
 		b.lift.Enabled = false
-		local burst =
-			part(folder, "Pop", Vector3.new(1, 1, 1), b.envelope.CFrame, b.envelope.Color, Enum.Material.Fabric)
-		burst.Transparency = 1
-		burst.CanQuery = false
-		local e = Instance.new("ParticleEmitter")
-		e.Color = ColorSequence.new(b.envelope.Color)
-		e.Size = NumberSequence.new(2, 0.5)
-		e.Lifetime = NumberRange.new(0.8, 1.4)
-		e.Speed = NumberRange.new(25, 45)
-		e.SpreadAngle = Vector2.new(180, 180)
-		e.Rate = 0
-		e.Parent = burst
-		e:Emit(60)
-		Debris:AddItem(burst, 2)
-		for _, d in ipairs(b.model:GetChildren()) do
-			if d.Name == "Envelope" or d.Name == "Rope" then
-				d:Destroy()
+		b.model:SetAttribute("Damage", 1)
+		local mid = b.centre.Position
+		boom(mid, b.color, 9)
+		for _, br in ipairs(b.bricks) do
+			if br.weld.Parent and (br.envelope or br.part.Name == "Rope") then
+				blowOff(b, br, mid, Vector3.zero, 38)
 			end
 		end
-		ctx.SetStatus(b.owner.Name .. "'s balloon popped!")
+		b.owner:SetAttribute("BalloonHealth", 0)
+		ctx.SetStatus(b.owner.Name .. "'s balloon was blown apart!")
 	end
 
-	local function hit(b: Balloon)
+	-- a shell burst at `at`: every brick of this balloon within BLAST_R is blown off. The balloon stays up until
+	-- POP_AT of its envelope is left.
+	local function hit(b: Balloon, at: Vector3, shellVel: Vector3)
 		if b.popped or out[b.owner] then
 			return
 		end
-		b.hits -= 1
-		b.owner:SetAttribute("BalloonHits", math.max(0, b.hits))
-		if b.hits <= 0 then
+		boom(at, b.color, 5)
+		local push = if shellVel.Magnitude > 1 then shellVel.Unit * 22 else Vector3.zero
+		for _, br in ipairs(b.bricks) do
+			if br.weld.Parent and (br.part.Position - at).Magnitude <= BLAST_R then
+				blowOff(b, br, at, push, 46)
+			end
+		end
+		local health = math.clamp(b.left / math.max(1, b.total), 0, 1)
+		-- shown as what is left before it goes down
+		local shown = math.clamp((health - POP_AT) / (1 - POP_AT), 0, 1)
+		b.owner:SetAttribute("BalloonHealth", math.ceil(shown * 100))
+		b.model:SetAttribute("Damage", 1 - shown)
+		if health <= POP_AT then
 			pop(b)
-		else
-			-- the balloon sags and darkens as it loses air
-			local k = b.hits / HITS
-			b.envelope.Size = Vector3.new(ENVELOPE, ENVELOPE * 1.1, ENVELOPE) * (0.75 + 0.25 * k)
-			b.envelope.Color = b.envelope.Color:Lerp(Color3.fromRGB(60, 50, 45), 0.25)
 		end
 	end
 
@@ -486,7 +680,7 @@ function BalloonBattle.Run(ctx: any): { Player }
 			local step = (f.vel + newVel) * 0.5 * dt
 			local params = RaycastParams.new()
 			params.FilterType = Enum.RaycastFilterType.Exclude
-			local skip: { Instance } = { ballFolder, water }
+			local skip: { Instance } = { ballFolder, debrisFolder, water }
 			local own = balloons[f.by]
 			if own then
 				table.insert(skip, own.model)
@@ -501,7 +695,7 @@ function BalloonBattle.Run(ctx: any): { Player }
 				if result then
 					local b = balloonOf(result.Instance)
 					if b and b.owner ~= f.by then
-						hit(b)
+						hit(b, result.Position, f.vel)
 					end
 				end
 				f.part:Destroy()
@@ -562,7 +756,7 @@ function BalloonBattle.Run(ctx: any): { Player }
 			end
 			local msg = if t < WATER_RISE
 				then "The water is rising! Fly up!"
-				else "Pop the other balloons! Click to fire"
+				else "Blow the other balloons apart! Click to fire"
 			ctx.SetStatus(string.format("%s | %d left | %ds", msg, left, math.max(0, math.ceil(ROUND_TIME - t))))
 			task.wait(0.1)
 		end
@@ -592,7 +786,7 @@ function BalloonBattle.Run(ctx: any): { Player }
 		end
 		for _, player in ipairs(players) do
 			if player.Parent then
-				player:SetAttribute("BalloonHits", nil)
+				player:SetAttribute("BalloonHealth", nil)
 				local ref = player:FindFirstChild("BalloonBattle")
 				if ref then
 					ref:Destroy()
