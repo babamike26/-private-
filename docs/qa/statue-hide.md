@@ -12,3 +12,7 @@ Run `tools\playtest.ps1 -Mode statuehide` on test-statuehide.rbxl with ForceGame
 8. Leave, die and respawn during both phases. Check freed slots, restored character visibility, movement, camera, Lighting, input and arena cleanup through a second round.
 9. Check hider names stay hidden from setup through dark releases and return on capture, death or round end.
 10. Block a bot with a goal and check it jumps after moving under 1 stud between thinks. Simulate spawn failures and check a warning and skip after three attempts.
+11. Inspect starting seekers, BotKit seekers and converts on the server. Check RightHand, Right Arm and root fallback grips, two massless parts with collision, touch and query off, and removal on death, leave and round end. Watch a stationary bot strike repeatedly without jumping.
+12. Check accepted hits and misses swing down and back in 0.35 s with one whoosh. Spam during cooldown and verify no extra swings. Listen from different distances for one low smash per hit and three quiet scrapes per dark regardless of claims or hider count.
+13. On both clients check dust and falling stone for decoys and captures. Only the fooled seeker should see a small shake and "Wrong statue! Stunned" for 3 s. Only the captured player should see "Caught! Now you hunt" for 2 s, including the final catch.
+14. Stand still after dark releases you 8 studs outward from a diagonal pad. Verify no immediate reclaim. Walk back to reclaim and check the next glow. Check romangods_v02 meshes when available.

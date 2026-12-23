@@ -15,6 +15,10 @@ function Rules.counts(players: number, fill: boolean)
 		math.min(math.round(pads * 0.6), math.max(0, pads - total - math.ceil(total / 2)))
 end
 
+function Rules.releasePoint(pad: Vector3)
+	return pad + Vector3.new(pad.X, 0, pad.Z).Unit * 8
+end
+
 function Rules.inRange(d: Vector3)
 	return math.abs(d.X) <= 4.5 and math.abs(d.Z) <= 4.5 and math.abs(d.Y) <= 5
 end

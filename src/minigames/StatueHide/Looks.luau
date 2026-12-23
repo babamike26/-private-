@@ -3,6 +3,7 @@ local AssetService = game:GetService("AssetService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Looks = {}
+local SET = "romangods_v02"
 local gods = { "Jupiter", "Neptune", "Mars", "Minerva", "Mercury", "Pluto" }
 local marble = Color3.fromRGB(242, 236, 219)
 local gold = Color3.fromRGB(255, 189, 50)
@@ -54,7 +55,7 @@ function Looks.prepare()
 		return
 	end
 	local assets: any = require(ReplicatedStorage:WaitForChild("ModelAssets"))
-	local set = assets.romangods_v01
+	local set = assets[SET]
 	pedestal = loadMesh(set, "Pedestal")
 	for i, name in gods do
 		local model = Instance.new("Model")

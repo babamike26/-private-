@@ -83,7 +83,7 @@ Remotes.list = {
 		toServer = {
 			Strike = { args = {}, gap = 0.1 },
 		},
-		toClient = { "State", "Crumble", "Fade", "Clear" },
+		toClient = { "State", "Swing", "Scrapes", "Crumble", "Stunned", "Caught", "Fade", "Clear" },
 	},
 	ShieldWall = {
 		owner = "src/minigames/ShieldWall/init.luau",

@@ -4,6 +4,19 @@ local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local Actions = game:GetService("ContextActionService")
 local Debris = game:GetService("Debris")
+local SoundService = game:GetService("SoundService")
+local RunService = game:GetService("RunService")
+
+local function sound(file: string, speed: number, volume: number)
+	local clip = Instance.new("Sound")
+	clip.SoundId = "rbxasset://sounds/" .. file
+	clip.PlaybackSpeed = speed
+	clip.Volume = volume
+	clip.Parent = SoundService
+	clip:Play()
+	Debris:AddItem(clip, 5)
+end
+
 local player = Players.LocalPlayer
 local action = "StatueHideStrike"
 
@@ -34,6 +47,43 @@ local function watch(remote: Instance)
 	hint.TextScaled = true
 	hint.ZIndex = 2
 	hint.Parent = gui
+	local notice: ScreenGui? = nil
+	local shaking: RBXScriptConnection? = nil
+	local function shake()
+		local start = os.clock()
+		shaking = RunService.RenderStepped:Connect(function()
+			local strength = 1 - (os.clock() - start) / 0.28
+			local camera = workspace.CurrentCamera
+			if strength <= 0 and shaking then
+				shaking:Disconnect()
+				shaking = nil
+			elseif camera then
+				camera.CFrame *= CFrame.Angles(0, 0, math.rad(math.random(-10, 10) * 0.1 * strength))
+			end
+		end)
+	end
+	local function flash(text: string, seconds: number)
+		if notice then
+			notice:Destroy()
+		end
+		local overlay = Instance.new("ScreenGui")
+		overlay.IgnoreGuiInset = true
+		overlay.DisplayOrder = gui.DisplayOrder + 1
+		local label = hint:Clone()
+		label.Text = text
+		label.Visible = true
+		label.Parent = overlay
+		overlay.Parent = gui.Parent
+		notice = overlay
+		hint.Visible = false
+		task.delay(seconds, function()
+			overlay:Destroy()
+			if notice == overlay then
+				notice = nil
+				hint.Visible = true
+			end
+		end)
+	end
 	local subject: BasePart? = nil
 	local function restoreCamera()
 		local camera = workspace.CurrentCamera
@@ -43,6 +93,12 @@ local function watch(remote: Instance)
 		subject = nil
 	end
 	local function reset()
+		notice = nil
+		hint.Visible = true
+		if shaking then
+			shaking:Disconnect()
+			shaking = nil
+		end
 		tint.Parent = nil
 		gui.Parent = nil
 		Actions:UnbindAction(action)
@@ -137,10 +193,42 @@ local function watch(remote: Instance)
 					own.FillTransparency = 1
 				end
 			end
-		elseif kind == "Crumble" and views[a] then
+		elseif kind == "Swing" then
+			sound("swordlunge.wav", 1, 0.4)
+		elseif kind == "Scrapes" then
+			for n = 1, 3 do
+				task.delay(n * 1.2, function()
+					if remote.Parent then
+						sound("collide.wav", 0.45, 0.2)
+					end
+				end)
+			end
+		elseif kind == "Stunned" then
+			flash("Wrong statue! Stunned", a)
+			shake()
+		elseif kind == "Caught" then
+			flash("Caught! Now you hunt", 2)
+		elseif kind == "Crumble" then
+			sound("collide.wav", 0.7, 0.65)
+			if not views[a] then
+				return
+			end
 			local model = views[a]
 			views[a] = nil
 			model.Parent = workspace
+			local stone = model:FindFirstChildWhichIsA("BasePart")
+			if stone then
+				local dust = Instance.new("ParticleEmitter")
+				dust.Enabled = false
+				dust.Texture = "rbxasset://textures/particles/smoke_main.dds"
+				dust.Color = ColorSequence.new(Color3.fromRGB(199, 188, 165))
+				dust.Lifetime = NumberRange.new(0.35, 0.6)
+				dust.Speed = NumberRange.new(3, 7)
+				dust.SpreadAngle = Vector2.new(90, 90)
+				dust.Transparency = NumberSequence.new(0.5, 1)
+				dust.Parent = stone
+				dust:Emit(22)
+			end
 			for _, part in model:GetChildren() do
 				if part:IsA("BasePart") then
 					part.Anchored = false

@@ -10,6 +10,51 @@ local StatueHide = {}
 StatueHide.Name = "Statue Hide"
 StatueHide.Description = "Hide among the gods in darkness. Seekers, strike the impostors in daylight!"
 
+local TweenService = game:GetService("TweenService")
+local swingInfo = TweenInfo.new(0.175, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, true)
+
+local function equip(m: any)
+	local hand = m.model:FindFirstChild("RightHand") or m.model:FindFirstChild("Right Arm") or m.root
+	local hammer = Instance.new("Model")
+	hammer.Name = "StatueHammer"
+	local function piece(name: string, size: Vector3, material: Enum.Material, color: Color3)
+		local part = Instance.new("Part")
+		part.Name = name
+		part.Size = size
+		part.Material = material
+		part.Color = color
+		part.Massless = true
+		part.CanCollide = false
+		part.CanTouch = false
+		part.CanQuery = false
+		part.Parent = hammer
+		return part
+	end
+	local handle = piece("Handle", Vector3.new(0.25, 3, 0.25), Enum.Material.Wood, Color3.fromRGB(120, 74, 38))
+	local head = piece("Head", Vector3.new(0.95, 1, 1.8), Enum.Material.Slate, Color3.fromRGB(125, 122, 117))
+	local grip = Instance.new("Weld")
+	grip.Part0 = hand
+	grip.Part1 = handle
+	grip.C0 = if hand == m.root then CFrame.new(1.5, 0.5, -1) else CFrame.new(0, -hand.Size.Y / 2 + 0.9, -0.55)
+	grip.Parent = handle
+	local joint = Instance.new("Weld")
+	joint.Part0 = handle
+	joint.Part1 = head
+	joint.C0 = CFrame.new(0, 1.4, 0)
+	joint.Parent = head
+	hammer.Parent = m.model
+	m.hammer = hammer
+	m.grip = grip
+end
+
+local function unequip(m: any)
+	if m.hammer then
+		m.hammer:Destroy()
+		m.hammer = nil
+		m.grip = nil
+	end
+end
+
 local rng = Random.new()
 local function shuffle(list: { any })
 	for i = #list, 2, -1 do
@@ -123,6 +168,11 @@ function StatueHide.Run(ctx: any): { Player }
 			return
 		end
 		m.ready = now + Rules.cooldown
+		local grip = m.grip
+		local pivot = grip.C0 * CFrame.new(0, -0.9, 0)
+		local down = pivot * CFrame.Angles(math.rad(-105), 0, 0) * CFrame.new(0, 0.9, 0)
+		TweenService:Create(grip, swingInfo, { C0 = down }):Play()
+		remote:FireAllClients("Swing")
 		local targets = {}
 		for i, god in gods do
 			if god ~= 0 then
@@ -139,16 +189,23 @@ function StatueHide.Run(ctx: any): { Player }
 		end
 		owners[i] = nil
 		gods[i] = 0
+		remote:FireAllClients("Crumble", i)
 		if h then
 			h.slot = nil
 			h.seeker = true
 			h.goal = nil
 			release(h, pads[i])
+			equip(h)
+			if not h.ai then
+				TestBots.fireClient(remote, h.player, "Caught")
+			end
 			h.ready = now + Rules.cooldown
 		else
 			m.stun = now + Rules.stun
 			m.root.Anchored = true
-			remote:FireAllClients("Crumble", i)
+			if not m.ai then
+				TestBots.fireClient(remote, m.player, "Stunned", Rules.stun)
+			end
 		end
 		broadcast()
 	end
@@ -174,7 +231,9 @@ function StatueHide.Run(ctx: any): { Player }
 			display = hum.DisplayDistanceType,
 		}
 		table.insert(members, m)
-		if not seeker then
+		if seeker then
+			equip(m)
+		else
 			hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 		end
 		if player then
@@ -253,6 +312,7 @@ function StatueHide.Run(ctx: any): { Player }
 	end
 
 	local function dark()
+		remote:FireAllClients("Scrapes")
 		for _, m in members do
 			m.goal = nil
 			m.previous = m.slot
@@ -263,7 +323,7 @@ function StatueHide.Run(ctx: any): { Player }
 				owners[i] = nil
 				gods[i] = 0
 				m.slot = nil
-				release(m, pads[i] + pads[i].Unit * 6, true)
+				release(m, Rules.releasePoint(pads[i]), true)
 			end
 		end
 		local full, empty = {}, {}
@@ -344,6 +404,7 @@ function StatueHide.Run(ctx: any): { Player }
 		end
 		local delta = pads[i] - m.root.Position
 		if m.seeker and delta.Magnitude < 9 then
+			m.goal = nil
 			m.hum:MoveTo(m.root.Position)
 			local aim = Vector3.new(delta.X, 0, delta.Z)
 			if aim.Magnitude > 0.01 then
@@ -360,6 +421,7 @@ function StatueHide.Run(ctx: any): { Player }
 		for n = #members, 1, -1 do
 			local m = members[n]
 			if not live(ctx, m) then
+				unequip(m)
 				if m.slot then
 					owners[m.slot] = nil
 					gods[m.slot] = 0
@@ -438,6 +500,7 @@ function StatueHide.Run(ctx: any): { Player }
 	end
 	remote:Destroy()
 	for _, m in members do
+		unequip(m)
 		release(m, if m.slot then pads[m.slot] else nil)
 	end
 	round.stop()

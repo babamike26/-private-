@@ -12,6 +12,34 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 22, 2026 (21:37 PT) - J-Rose + Codex
+
+Repo changes in src/minigames/StatueHide unless otherwise indicated. Updated docs/qa/statue-hide.md steps 11-14. StatueHide Lune 8/8, targeted StyLua and Rojo build passed. No Studio or human playtest for any item.
+
+### Seeker hammer
+
+init.luau gives initial, BotKit and converted seekers 0 -> 1 hammer with 2 massless wood and stone parts. Collision, touch and query off. Grip order is RightHand, Right Arm, root. Death, leave and round cleanup remove it.
+
+### Strike animation
+
+init.luau changes no swing -> 0.175 s down and 0.175 s back on hits and misses after setting the unchanged 1 s cooldown.
+
+### Client sounds
+
+init.luau, src/shared/Net/Remotes.luau and src/client/StatueHideClient.client.luau add Swing and Scrapes. Silence -> swordlunge.wav at speed 1 per swing, collide.wav at 0.7 per smash and 3 non-positional scrapes per dark at speed 0.45 spaced 1.2 s apart.
+
+### Capture and stun feedback
+
+Same three files add Caught and Stunned. No timed feedback -> 2 s capture hint and 3 s stun hint with 0.28 s shake. Crumble expands from decoys to both outcomes with 0 -> 22 dust particles each.
+
+### Dark release
+
+init.luau and Rules.luau change 6 studs along the 3D radius -> 8 horizontal studs outward. tests/StatueHide/Rules.spec.luau confirms the old diagonal offset falls inside the 4.5 stud claim bounds and the new offset clears them.
+
+### Bot goals and statue set
+
+init.luau changes a stationary attacking bot's goal from pad index -> nil. Looks.luau changes romangods_v01 -> romangods_v02 via SET. Mesh entries remain unavailable locally.
+
 ## Dec 22, 2026 (21:17 PT) - J-Rose + Codex
 
 ### Statue Hide decoys and claims (repo, #110)

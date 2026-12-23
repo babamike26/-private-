@@ -41,6 +41,15 @@ return function(t)
 			expect(p - d >= math.min(p, total + math.ceil(total / 2))).toBe(true)
 		end
 	end)
+	t.test("dark release clears a diagonal pad without changing height", function()
+		local pad = V.new(21, 40, -21)
+		local offset = Rules.releasePoint(pad) - pad
+		expect(offset.Magnitude).toBeNear(8, 0.0001)
+		expect(offset.Y).toBe(0)
+		expect(offset.X > 0 and offset.Z < 0).toBe(true)
+		expect(Rules.inRange(offset)).toBe(false)
+		expect(Rules.inRange(offset * 0.75)).toBe(true)
+	end)
 	t.test("refill consumes only free pads up to the starting count", function()
 		local gods = { 2, 0, 4, 0, 0 }
 		local free = { 2, 4, 5 }
