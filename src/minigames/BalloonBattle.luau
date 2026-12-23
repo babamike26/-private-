@@ -270,6 +270,10 @@ local function buildBalloon(parent: Instance, owner: Player, at: Vector3, look: 
 	)
 	core.Transparency = 1
 	core.CanQuery = false
+	-- each must be the root of its own assembly: with the seated character's HumanoidRootPart as the root, the
+	-- basket does not move at all
+	core.RootPriority = 127
+	root.RootPriority = 127
 
 	-- the basket hangs from the envelope by eight real ropes, one to each sector's low rings, so it swings under
 	-- the envelope and tilts when ropes on one side are gone. A burner and its flame ride on the basket.
