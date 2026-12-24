@@ -134,6 +134,27 @@ and `docs/qa/statue-hide.md` go from no StatueHide support -> statuehide test mo
 Decoys have a 15% glow chance for cover. 13 Net tests, JSON parsing, StyLua and Rojo passed.
 Selene could not initialize its Roblox cache. Studio lighting, input, replication and respawn cleanup unseen.
 
+## Dec 22, 2026 (22:40 PT) - ohBabamiki + Claude
+
+### Balloon Battle: brick-built balloons that are shot apart, baskets on ropes, swivel cannon in first person (repo change)
+
+Files: `src/minigames/BalloonBattle.luau`, `src/client/BalloonBattleClient.client.luau`, `src/shared/Net/Remotes.luau` (new `BalloonBattle` action `Aim`: yaw and pitch, `Guard.number(-1.6, 1.6)` each, gap 0.08).
+
+- Envelope: 10 rings of bricks on the old outline (`ENV_R` 9.5, `ENV_H` 23), team colour with cream stripes and a gold band. Every brick has its own weld. A shell burst blows off every brick within `BLAST_R` 7 (thrown, gone after 4 s) with a flash and a bang.
+- A balloon goes down when 60% of its envelope is gone (`POP_AT` 0.4 left), when two neighbouring eighths of it are empty ("lost a whole side and collapsed"), or when fewer than `MIN_ROPES` 4 ropes are left ("basket tore loose"). Player attribute `BalloonHealth` is the percent left before the 60% rule; model attribute `Damage` (0 to 1) makes the client climb worse (x(1 - 0.55 d)), drift slower (x(1 - 0.25 d)) and sink (3.5 d).
+- Two assemblies per balloon, both owned by the player's client: the envelope (bricks welded to the invisible `EnvelopeCore`, the model's PrimaryPart, which carries `BalloonLift` and `BalloonFacing`) and the basket (floor `Basket`). Eight RopeConstraints `BasketRope` join them, one per eighth of the envelope. A rope snaps when a burst is within `ROPE_CUT_R` 3 of it or when the bricks it is tied to (rings 2 to 4 of its eighth) are gone. `BasketFacing` (AlignOrientation, primary axis only) turns the basket with the envelope; `BasketCalm` damps the swing. A hit shoves the basket (model attributes `Jolt`, `JoltId`, applied by the owner's client).
+- Both `EnvelopeCore` and `Basket` have `RootPriority` 127. Without it the seated character's HumanoidRootPart became the root of the basket assembly and the basket did not move at all, which held the whole balloon still on its taut ropes.
+- Basket: open rim of four rails, a gunner's bench (seat at 2.1 above the floor), a smaller burner up in the envelope's throat on four thin legs from the back corners and the side rails.
+- Cannon: on a swivel on the front rail (`CannonSwivel`, weld `CannonAim` from the basket, attribute `Base`). It turns to the aim point, up to 45 degrees to each side, 50 up and 45 down. The owner's client turns it every frame and sends `Aim` about 8 times a second so the others see it; the server clamps the angles. On `Fire` the server works the angles out from the aim point itself and the shell leaves along the barrel, so a point outside the arc fires at the edge of the arc. The fire cooldown is unchanged.
+- View: locked to first person (LockFirstPerson) while the balloon flies. The eye rides 1.2 above and 1.6 behind the swivel and turns with the cannon (Humanoid.CameraOffset). The burner, its legs and the flame are hidden from their own gunner. A dot marks the centre. The player's own camera mode comes back when the balloon is lost or the round ends.
+- Cannon report: flash, a fast jet of smoke, a slow cloud, embers, a puff from the touch hole and a wisp from the barrel, all on an attachment at the muzzle; a short light; a bang (the burst sound, asset 3149249837, pitched down to 0.62-0.74). The shell leaves a thin smoke trail. New emitters run for a moment (`burst`) instead of `Emit()`: the muzzle smoke did not show with `Emit()`.
+- Flood: flame effects in the workspace (any Fire, and Smoke, ParticleEmitter or Light under a name with torch, brazier, fire, flame, ember, lantern or candle) that the water will cover are switched off while the water is over them and back on when it drains.
+- Round end: every player still in a basket is unseated and moved to the Emperor's Box at once (0.15 s after, checked again 0.35 s later), like Chariot Race.
+
+Tested in Studio (Play, solo and with 15 test players): flight on the ropes, bricks blown off, the rebuilt basket, first person and its lock, the cannon turning and firing along the barrel, the flash and smoke in first person. Not seen: a rope snapping, a side collapse, a basket tearing loose, a torch going out under water (the wall torches stay above the flood), steep up or down aim, the move to the box at the end of a round, any two-client test.
+
+For J-Rose's side: `Remotes.luau` has a new line under `BalloonBattle`. A two-client test is needed before a live install (new `Aim` action; other players should see the cannon turn and the smoke).
+
 ## Dec 21, 2026 (23:00 PT) - ohBabamiki + Claude
 
 ### Chariot Race: new chariots, standing drivers in first person, test players instead of built-in bots, balustrade with braziers (repo change)

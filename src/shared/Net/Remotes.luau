@@ -26,6 +26,7 @@ Remotes.list = {
 		madeIn = "code",
 		toServer = {
 			Fire = { args = { Guard.point() }, gap = 0.1 },
+			Aim = { args = { Guard.number(-1.6, 1.6), Guard.number(-1.6, 1.6) }, gap = 0.08 },
 		},
 	},
 	BuildBattle = {
