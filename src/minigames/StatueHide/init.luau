@@ -221,7 +221,7 @@ function StatueHide.Run(ctx: any): { Player }
 		if m.swing and m.swing.PlaybackState ~= Enum.PlaybackState.Playing then
 			m.swing:Play()
 		end
-		remote:FireAllClients("Swing")
+		remote:FireAllClients("Swing", m.model)
 		local targets = {}
 		for i, god in gods do
 			if god ~= 0 then

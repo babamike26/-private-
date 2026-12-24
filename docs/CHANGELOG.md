@@ -12,6 +12,16 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 23, 2026 (18:38 PT) - J-Rose + Codex
+
+### Statue Hide shoulder swing (repo)
+
+`src/minigames/StatueHide/init.luau` sends Swing alone -> Swing with the striker model. `src/client/StatueHideClient.client.luau` changes AnimationConstraint shoulders from sound only -> sound plus a 0 -> 80 -> 0 degree swing over 0.35 s. Motor6D keeps its server tween. Updated `docs/qa/statue-hide.md`. Mocked Lune timing, overlap, streaming and pose cleanup passed. StatueHide 11/11, StyLua and Rojo passed. Studio bot test: 114 swings measured, 80 degrees at the top, every bot arm back to normal, 0 log errors. Not tested with two real players.
+
+### Statue Hide notice cleanup (repo)
+
+`src/client/StatueHideClient.client.luau` changes reset from dropping the reference (about 3 s of leftover notice reported) -> destroying the notice immediately (0 s delay). Added round-end checks to `docs/qa/statue-hide.md`. Studio: "Wrong statue! Stunned" went away at once at two round ends. "Caught!" uses the same code and was not seen at a round end.
+
 ## Dec 23, 2026 (17:51 PT) - J-Rose + Codex
 
 ### Registered the uploaded StatueHide meshes

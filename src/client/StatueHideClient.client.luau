@@ -92,8 +92,47 @@ local function watch(remote: Instance)
 		end
 		subject = nil
 	end
+	local swings: { [AnimationConstraint]: () -> () } = {}
+	local function swing(model: Model?)
+		local joint = model and model:FindFirstChild("RightShoulder", true)
+		if not joint or not joint:IsA("AnimationConstraint") or swings[joint] then
+			return
+		end
+		local base = joint.Transform
+		local last: CFrame? = nil
+		local elapsed = 0
+		local connection: RBXScriptConnection
+		local function stop()
+			connection:Disconnect()
+			swings[joint] = nil
+			if joint.Transform == last then
+				joint.Transform = base
+			end
+		end
+		swings[joint] = stop
+		connection = RunService.PreSimulation:Connect(function(dt)
+			elapsed += dt
+			local t = elapsed / 0.35
+			if t >= 1 or not joint.Parent then
+				stop()
+				return
+			end
+			if joint.Transform ~= last then
+				base = joint.Transform
+			end
+			local angle = math.sin(math.pi * t) * math.rad(80)
+			joint.Transform = CFrame.Angles(angle, 0, 0) * base
+			last = joint.Transform
+		end)
+	end
 	local function reset()
-		notice = nil
+		for _, stop in swings do
+			stop()
+		end
+		if notice then
+			notice:Destroy()
+			notice = nil
+		end
 		hint.Visible = true
 		if shaking then
 			shaking:Disconnect()
@@ -195,6 +234,7 @@ local function watch(remote: Instance)
 			end
 		elseif kind == "Swing" then
 			sound("swordlunge.wav", 1, 0.4)
+			swing(a)
 		elseif kind == "Scrapes" then
 			for n = 1, 3 do
 				task.delay(n * 1.2, function()
