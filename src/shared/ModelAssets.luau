@@ -1833,6 +1833,44 @@ local ModelAssets: { [string]: { [string]: MeshAsset } } = {
 			size = Vector3.new(0.651, 12.007, 3.900),
 		},
 	},
+	-- romangods_v02. Uploaded Dec 23, 2026 from J-Rose's account.
+	romangods_v02 = {
+		Jupiter = {
+			mesh = "rbxassetid://111154342752792",
+			texture = "rbxassetid://106087993620794",
+			size = Vector3.new(5.988, 10.420, 3.752),
+		},
+		Neptune = {
+			mesh = "rbxassetid://109258999934044",
+			texture = "rbxassetid://122880217961271",
+			size = Vector3.new(5.980, 10.581, 3.843),
+		},
+		Mars = {
+			mesh = "rbxassetid://110981778723445",
+			texture = "rbxassetid://74692009926516",
+			size = Vector3.new(5.454, 10.205, 3.508),
+		},
+		Minerva = {
+			mesh = "rbxassetid://78171952770449",
+			texture = "rbxassetid://86727522640269",
+			size = Vector3.new(4.754, 8.998, 3.400),
+		},
+		Mercury = {
+			mesh = "rbxassetid://81895432068600",
+			texture = "rbxassetid://126089759557121",
+			size = Vector3.new(5.755, 9.720, 3.197),
+		},
+		Pluto = {
+			mesh = "rbxassetid://139998113803494",
+			texture = "rbxassetid://118707289765408",
+			size = Vector3.new(5.980, 10.291, 4.916),
+		},
+		Pedestal = {
+			mesh = "rbxassetid://134412549282514",
+			texture = "rbxassetid://109000047577491",
+			size = Vector3.new(6.500, 2.000, 6.500),
+		},
+	},
 }
 
 return ModelAssets

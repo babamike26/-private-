@@ -3,6 +3,17 @@ local V = require("@lune/roblox").Vector3
 return function(t)
 	local expect = t.expect
 	local Rules = t.sandbox().require("src/minigames/StatueHide/Rules.luau")
+	t.test("romangods_v02 has exactly six gods and the pedestal", function()
+		local set = t.sandbox().require("src/shared/ModelAssets.luau").romangods_v02
+		for _, name in { "Jupiter", "Neptune", "Mars", "Minerva", "Mercury", "Pluto", "Pedestal" } do
+			assert(set[name], "Missing " .. name)
+		end
+		local count = 0
+		for _ in set do
+			count += 1
+		end
+		expect(count).toBe(7)
+	end)
 	t.test("six lights and five intervening dark phases total 155 seconds with setup", function()
 		local total = 0
 		for i = 1, 12 do

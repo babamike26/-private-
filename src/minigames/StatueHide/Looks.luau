@@ -22,7 +22,14 @@ local function part(parent: Instance, cf: CFrame, size: Vector3, color: Color3)
 	return p
 end
 
-local OFFSET: { [string]: Vector3 } = {}
+local OFFSET: { [string]: Vector3 } = {
+	Jupiter = Vector3.new(0.3107, 0, -0.1474),
+	Neptune = Vector3.new(-0.1814, 0, -0.1456),
+	Mars = Vector3.new(-0.0694, 0, -0.0721),
+	Minerva = Vector3.new(-0.0495, 0, 0.0059),
+	Mercury = Vector3.new(-0.281, 0, -0.0636),
+	Pluto = Vector3.new(0.1628, 0, -0.6116),
+}
 local pedestal: MeshPart? = nil
 
 local function loadMesh(set: any, name: string): MeshPart?
@@ -63,7 +70,7 @@ function Looks.prepare()
 		model.WorldPivot = CFrame.identity
 		local mesh = loadMesh(set, name)
 		if mesh then
-			mesh.CFrame = CFrame.new(Vector3.yAxis * (mesh.Size.Y / 2) + (OFFSET[name] or Vector3.zero))
+			mesh.CFrame = CFrame.new(Vector3.yAxis * (mesh.Size.Y / 2) + OFFSET[name]) * CFrame.Angles(0, math.pi, 0)
 			mesh.Parent = model
 			templates[i] = model
 			continue
@@ -99,7 +106,7 @@ function Looks.pad(parent: Instance, pos: Vector3)
 	pad.CanCollide = true
 	if pedestal then
 		local mesh = pedestal:Clone()
-		mesh.CFrame = CFrame.new(pos - Vector3.yAxis * (mesh.Size.Y / 2) + (OFFSET.Pedestal or Vector3.zero))
+		mesh.CFrame = CFrame.new(pos - Vector3.yAxis * (mesh.Size.Y / 2)) * CFrame.Angles(0, math.pi, 0)
 		mesh.Parent = pad
 		pad.Transparency = 1
 	end

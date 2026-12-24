@@ -12,6 +12,26 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 23, 2026 (17:51 PT) - J-Rose + Codex
+
+### Registered the uploaded StatueHide meshes
+
+Repo change in src/shared/ModelAssets.luau. romangods_v02 absent -> 7 textured meshes (mesh ID, texture ID, size in studs).
+
+- Jupiter 111154342752792, 106087993620794, 5.988 x 10.420 x 3.752
+- Neptune 109258999934044, 122880217961271, 5.980 x 10.581 x 3.843
+- Mars 110981778723445, 74692009926516, 5.454 x 10.205 x 3.508
+- Minerva 78171952770449, 86727522640269, 4.754 x 8.998 x 3.400
+- Mercury 81895432068600, 126089759557121, 5.755 x 9.720 x 3.197
+- Pluto 139998113803494, 118707289765408, 5.980 x 10.291 x 4.916
+- Pedestal 134412549282514, 109000047577491, 6.500 x 2.000 x 6.500
+
+### Corrected mesh placement and facing
+
+src/minigames/StatueHide/Looks.luau changed local Y rotation from 0 -> 180 degrees after placement for all seven meshes. Pedestal stays at zero offset. God offsets in studs changed from (0, 0, 0) -> Jupiter (0.3107, 0, -0.1474), Neptune (-0.1814, 0, -0.1456), Mars (-0.0694, 0, -0.0721), Minerva (-0.0495, 0, 0.0059), Mercury (-0.281, 0, -0.0636), Pluto (0.1628, 0, -0.6116).
+
+Updated docs/qa/statue-hide.md and added an exact seven-name check in tests/StatueHide/Rules.spec.luau. StatueHide Lune 11/11, targeted StyLua and Rojo build passed. Asset loading, textures, alignment, facing and gameplay remain unverified in Studio.
+
 ## Dec 23, 2026 (17:49 PT) - J-Rose + Codex
 
 Repo changes in src/minigames/StatueHide. Updated docs/qa/statue-hide.md. StatueHide Lune 10/10, targeted StyLua and Rojo build passed. Selene could not load its Roblox library offline. No Studio visuals, timing or gameplay verified.
