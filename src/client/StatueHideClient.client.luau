@@ -207,7 +207,7 @@ local function watch(remote: Instance)
 			flash("Wrong statue! Stunned", a)
 			shake()
 		elseif kind == "Caught" then
-			flash("Caught! Now you hunt", 2)
+			flash("Caught! Your hammer is ready in 5 s", 5)
 		elseif kind == "Crumble" then
 			sound("collide.wav", 0.7, 0.65)
 			if not views[a] then

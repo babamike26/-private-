@@ -11,7 +11,7 @@ StatueHide.Name = "Statue Hide"
 StatueHide.Description = "Hide among the gods in darkness. Seekers, strike the impostors in daylight!"
 
 local TweenService = game:GetService("TweenService")
-local swingInfo = TweenInfo.new(0.175, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, true)
+local swingInfo = TweenInfo.new(0.175, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true)
 
 local function equip(m: any)
 	local hand = m.model:FindFirstChild("RightHand") or m.model:FindFirstChild("Right Arm") or m.root
@@ -35,7 +35,13 @@ local function equip(m: any)
 	local grip = Instance.new("Weld")
 	grip.Part0 = hand
 	grip.Part1 = handle
-	grip.C0 = if hand == m.root then CFrame.new(1.5, 0.5, -1) else CFrame.new(0, -hand.Size.Y / 2 + 0.9, -0.55)
+	grip.C0 = if hand == m.root
+		then CFrame.new(1.5, 0.5, -1)
+		else CFrame.new(0, if hand.Name == "Right Arm" then -hand.Size.Y * 0.4 else 0, -0.9) * CFrame.Angles(
+			-math.pi / 2,
+			0,
+			0
+		)
 	grip.Parent = handle
 	local joint = Instance.new("Weld")
 	joint.Part0 = handle
@@ -44,18 +50,57 @@ local function equip(m: any)
 	joint.Parent = head
 	hammer.Parent = m.model
 	m.hammer = hammer
-	m.grip = grip
+	local shoulder = m.model:FindFirstChild("RightShoulder", true) or m.model:FindFirstChild("Right Shoulder", true)
+	if shoulder and shoulder:IsA("Motor6D") then
+		m.shoulder = shoulder
+		m.rest = shoulder.C0
+		local pivot = CFrame.new(m.rest.Position)
+		local raised = pivot * CFrame.Angles(math.rad(80), 0, 0) * m.rest.Rotation
+		m.swing = TweenService:Create(shoulder, swingInfo, { C0 = raised })
+	end
 end
 
 local function unequip(m: any)
 	if m.hammer then
 		m.hammer:Destroy()
 		m.hammer = nil
-		m.grip = nil
+		if m.swing then
+			m.swing:Cancel()
+			if m.shoulder.Parent then
+				m.shoulder.C0 = m.rest
+			end
+			m.swing:Destroy()
+			m.swing = nil
+		end
 	end
 end
 
 local rng = Random.new()
+local SKIN = {
+	Color3.fromRGB(255, 204, 153),
+	Color3.fromRGB(204, 142, 105),
+	Color3.fromRGB(160, 106, 72),
+	Color3.fromRGB(86, 58, 40),
+}
+local SHIRTS = {
+	Color3.fromRGB(196, 40, 28),
+	Color3.fromRGB(13, 105, 172),
+	Color3.fromRGB(75, 151, 75),
+	Color3.fromRGB(245, 205, 48),
+}
+local function colorBot(model: Model)
+	local colors = model:FindFirstChildOfClass("BodyColors") or Instance.new("BodyColors")
+	local skin = SKIN[rng:NextInteger(1, #SKIN)]
+	local pants = SHIRTS[rng:NextInteger(1, #SHIRTS)]
+	colors.HeadColor3 = skin
+	colors.LeftArmColor3 = skin
+	colors.RightArmColor3 = skin
+	colors.TorsoColor3 = SHIRTS[rng:NextInteger(1, #SHIRTS)]
+	colors.LeftLegColor3 = pants
+	colors.RightLegColor3 = pants
+	colors.Parent = model
+end
+
 local function shuffle(list: { any })
 	for i = #list, 2, -1 do
 		local j = rng:NextInteger(1, i)
@@ -136,10 +181,10 @@ function StatueHide.Run(ctx: any): { Player }
 			send(m)
 		end
 	end
-	local function nearest(m: any, occupied: boolean, skip: number?)
+	local function nearestFree(m: any, skip: number?)
 		local best, dist = nil, math.huge
 		for i, pos in pads do
-			if i ~= skip and (gods[i] ~= 0) == occupied then
+			if i ~= skip and gods[i] == 0 then
 				local d = (pos - m.root.Position).Magnitude
 				if d < dist then
 					best, dist = i, d
@@ -168,10 +213,14 @@ function StatueHide.Run(ctx: any): { Player }
 			return
 		end
 		m.ready = now + Rules.cooldown
-		local grip = m.grip
-		local pivot = grip.C0 * CFrame.new(0, -0.9, 0)
-		local down = pivot * CFrame.Angles(math.rad(-105), 0, 0) * CFrame.new(0, 0.9, 0)
-		TweenService:Create(grip, swingInfo, { C0 = down }):Play()
+		if m.ai then
+			m.goal = nil
+			m.lookUntil = nil
+			m.think = now + rng:NextNumber(2, 4)
+		end
+		if m.swing and m.swing.PlaybackState ~= Enum.PlaybackState.Playing then
+			m.swing:Play()
+		end
 		remote:FireAllClients("Swing")
 		local targets = {}
 		for i, god in gods do
@@ -197,9 +246,14 @@ function StatueHide.Run(ctx: any): { Player }
 			release(h, pads[i])
 			equip(h)
 			if not h.ai then
-				TestBots.fireClient(remote, h.player, "Caught")
+				for _, other in members do
+					if not other.seeker and live(ctx, other) then
+						TestBots.fireClient(remote, h.player, "Caught")
+						break
+					end
+				end
 			end
-			h.ready = now + Rules.cooldown
+			h.ready = now + 5
 		else
 			m.stun = now + Rules.stun
 			m.root.Anchored = true
@@ -254,6 +308,7 @@ function StatueHide.Run(ctx: any): { Player }
 			for attempt = 1, 3 do
 				local ok, model = pcall(BotKit.Body.newCharacter, name, CFrame.new(0, ctx.FloorY + 4, 0), folder)
 				if ok and model then
+					colorBot(model)
 					round.add({
 						body = BotKit.Body.humanoid(model, { walkSpeed = 16 * round.skill.speed }),
 						actions = {},
@@ -275,18 +330,10 @@ function StatueHide.Run(ctx: any): { Player }
 				add(p, p.Character, n <= seekers)
 			end
 		end
-		local index = 0
-		for ring = 1, 3 do
-			local size = math.floor(count * ring / 3) - index
-			for k = 1, size do
-				local a = 2 * math.pi * k / size + ring * 0.45
-				local pos = Vector3.new(math.cos(a), 0, math.sin(a)) * (ring * 50 - 20)
-					+ Vector3.yAxis * (ctx.FloorY + 1.6)
-				index += 1
-				pads[index] = pos
-				Looks.pad(folder, pos).Name = tostring(index)
-				gods[index] = if index <= decoys then rng:NextInteger(1, 6) else 0
-			end
+		pads = Rules.layout(count, ctx.FloorY + 1.6)
+		for index, pos in pads do
+			Looks.pad(folder, pos).Name = tostring(index)
+			gods[index] = if index <= decoys then rng:NextInteger(1, 6) else 0
 		end
 		shuffle(gods)
 		for n, m in members do
@@ -300,7 +347,7 @@ function StatueHide.Run(ctx: any): { Player }
 		end
 		TestBots.setGoal(function(bot: any, pos: Vector3)
 			local m = byPlayer[bot]
-			return if m and m.goal then pads[m.goal] else pos
+			return if m and m.goal and not m.lookUntil then pads[m.goal] else pos
 		end)
 		local gate = Remotes.gate("StatueHide")
 		remote.OnServerEvent:Connect(function(player: Player, ...: any)
@@ -315,6 +362,7 @@ function StatueHide.Run(ctx: any): { Player }
 		remote:FireAllClients("Scrapes")
 		for _, m in members do
 			m.goal = nil
+			m.lookUntil = nil
 			m.previous = m.slot
 			if m.seeker then
 				m.root.Anchored = true
@@ -347,7 +395,7 @@ function StatueHide.Run(ctx: any): { Player }
 			if m.seeker then
 				m.root.Anchored = os.clock() < m.stun
 			elseif not m.slot then
-				local i = nearest(m, false)
+				local i = nearestFree(m)
 				if i then
 					claim(m, i)
 				end
@@ -374,11 +422,19 @@ function StatueHide.Run(ctx: any): { Player }
 			if phase ~= "Light" or now < m.stun then
 				return
 			end
+			if m.lookUntil and gods[m.goal] ~= 0 then
+				if now >= m.lookUntil and now >= m.ready then
+					m.root.Anchored = false
+					strike(m)
+				end
+				return
+			end
+			m.lookUntil = nil
 			m.root.Anchored = false
 		elseif m.slot or phase ~= "Dark" then
 			return
 		else
-			local i = nearest(m, false)
+			local i = nearestFree(m)
 			if i then
 				local d = m.root.Position - pads[i]
 				if Rules.inRange(d) then
@@ -389,29 +445,37 @@ function StatueHide.Run(ctx: any): { Player }
 				end
 			end
 		end
-		if not m.ai or now < m.think then
+		if not m.ai or now < m.think or now < m.ready then
 			return
 		end
 		m.think = now + round.skill.think
-		if m.goal and m.lastPosition and (m.root.Position - m.lastPosition).Magnitude < 1 then
-			m.hum.Jump = true
+		local i = m.goal
+		if not m.seeker then
+			i = nearestFree(m, m.previous)
+		elseif not i or gods[i] == 0 then
+			i = Rules.chooseGoal(m.root.Position, pads, gods, function(limit)
+				return rng:NextInteger(1, limit)
+			end)
 		end
-		m.lastPosition = m.root.Position
-		local i = nearest(m, m.seeker, if m.seeker then nil else m.previous)
 		m.goal = i
 		if not i then
 			return
 		end
-		local delta = pads[i] - m.root.Position
-		if m.seeker and delta.Magnitude < 9 then
-			m.goal = nil
+		local delta = pads[i] + Vector3.yAxis * 3 - m.root.Position
+		if m.seeker and delta.Magnitude <= Rules.reach then
+			m.lookUntil = now + rng:NextNumber(1.5, 3)
+			m.root.Anchored = true
 			m.hum:MoveTo(m.root.Position)
 			local aim = Vector3.new(delta.X, 0, delta.Z)
 			if aim.Magnitude > 0.01 then
 				m.root.CFrame = CFrame.lookAt(m.root.Position, m.root.Position + aim)
 			end
-			strike(m)
+			m.lastPosition = nil
 		else
+			if m.lastPosition and (m.root.Position - m.lastPosition).Magnitude < 1 then
+				m.hum.Jump = true
+			end
+			m.lastPosition = m.root.Position
 			m.hum:MoveTo(pads[i])
 		end
 	end

@@ -12,6 +12,34 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 23, 2026 (17:49 PT) - J-Rose + Codex
+
+Repo changes in src/minigames/StatueHide. Updated docs/qa/statue-hide.md. StatueHide Lune 10/10, targeted StyLua and Rojo build passed. Selene could not load its Roblox library offline. No Studio visuals, timing or gameplay verified.
+
+### More hiding places
+
+Rules.luau, init.luau and tests/StatueHide/Rules.spec.luau change pads per hider 3 -> 6, bounds 18-42 -> 30-60 and rounded decoys 60% -> 65% with the same vacancy cap. Solo pads/decoys 18/11 -> 30/20, eight players 18/9 -> 36/23. Equal thirds -> floor(1/5), floor(1/3), remainder at radii 30/80/130. Lune measured at least 15.529 studs across counts 30-60.
+
+### AI seeker pace
+
+Rules.luau and init.luau change nearest each think -> persistent random choice among nearest 5, inspection 0 -> 1.5-3 s and next choice after a strike from next think -> 2-4 s subject to stun. Rules.spec.luau checks selection including empty pads and glow.
+
+### Capture delay
+
+init.luau changes readiness 1 -> 5 s. src/client/StatueHideClient.client.luau changes "Caught! Now you hunt" for 2 s -> "Caught! Your hammer is ready in 5 s" for 5 s.
+
+### Final capture
+
+init.luau changes final human Caught events 1 -> 0.
+
+### Hammer grip and swing
+
+init.luau changes upright offset grip -> forward palm grip and -105 degree weld tween -> 80 degree shoulder C0 tween for R15 and R6, still 0.175 s each way. Unequip restores C0.
+
+### Filler colors
+
+init.luau changes black defaults -> 4 skin choices and 4 independent choices each for shirts and trousers.
+
 ## Dec 22, 2026 (21:37 PT) - J-Rose + Codex
 
 Repo changes in src/minigames/StatueHide unless otherwise indicated. Updated docs/qa/statue-hide.md steps 11-14. StatueHide Lune 8/8, targeted StyLua and Rojo build passed. No Studio or human playtest for any item.

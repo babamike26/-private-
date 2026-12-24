@@ -19,27 +19,75 @@ return function(t)
 		expect(s).toBe(0)
 		expect(b).toBe(1)
 		expect(h).toBe(3)
-		expect(p).toBe(18)
-		expect(d).toBe(11)
+		expect(p).toBe(30)
+		expect(d).toBe(20)
 	end)
 	t.test("seeker groups, fill and pedestal bounds leave room for every hider", function()
 		expect(Rules.counts(6, true)).toBe(1)
 		expect(Rules.counts(7, true)).toBe(2)
-		local _, _, fill, count, decoys = Rules.counts(10, true)
+		local _, _, fill, count, decoys = Rules.counts(8, true)
 		expect(fill).toBe(0)
-		expect(count).toBe(24)
-		expect(decoys).toBe(12)
+		expect(count).toBe(36)
+		expect(decoys).toBe(23)
 		local _, _, _, pads20, decoys20 = Rules.counts(20, true)
-		expect(pads20).toBe(42)
-		expect(decoys20).toBe(18)
+		expect(pads20).toBe(60)
+		expect(decoys20).toBe(36)
 		for n = 2, 50 do
 			local s, b, h, p, d = Rules.counts(n, true)
 			expect(b).toBe(0)
 			expect(n - s + h).toBe(math.max(4, n - s))
-			expect(p).toBe(math.clamp(3 * (n - s + h), 18, 42))
+			expect(p).toBe(math.clamp(6 * (n - s + h), 30, 60))
 			local total = n - s + h
 			expect(p - d >= math.min(p, total + math.ceil(total / 2))).toBe(true)
 		end
+	end)
+	t.test("rings grow outward and keep every pair at least 12 studs apart", function()
+		for count = 30, 60 do
+			local pads = Rules.layout(count, 0)
+			expect(#pads).toBe(count)
+			local rings = { [30] = 0, [80] = 0, [130] = 0 }
+			local minimum = math.huge
+			for i, pos in pads do
+				local radius = math.round(pos.Magnitude)
+				rings[radius] += 1
+				for j = 1, i - 1 do
+					minimum = math.min(minimum, (pos - pads[j]).Magnitude)
+				end
+			end
+			expect(rings[30] < rings[80] and rings[80] < rings[130]).toBe(true)
+			expect(minimum >= 12).toBe(true)
+			if count % 6 == 0 then
+				print(
+					string.format(
+						"%d pads: %d/%d/%d, minimum %.4f studs",
+						count,
+						rings[30],
+						rings[80],
+						rings[130],
+						minimum
+					)
+				)
+			end
+		end
+	end)
+	t.test("AI selects any of five nearest statues and ignores empty pads and glow", function()
+		local pads = {}
+		for i = 1, 7 do
+			pads[i] = V.xAxis * (8 - i)
+		end
+		local gods = { 1, 1, 2, -3, 4, 6, 0 }
+		for rank = 1, 5 do
+			expect(Rules.chooseGoal(V.zero, pads, gods, function(limit)
+				expect(limit).toBe(5)
+				return rank
+			end)).toBe(7 - rank)
+		end
+		expect(Rules.chooseGoal(V.zero, pads, { 0, 3 }, function(limit)
+			return limit
+		end)).toBe(2)
+		expect(Rules.chooseGoal(V.zero, pads, { 0 }, function()
+			return 1
+		end)).toBeNil()
 	end)
 	t.test("dark release clears a diagonal pad without changing height", function()
 		local pad = V.new(21, 40, -21)

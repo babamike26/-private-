@@ -7,12 +7,38 @@ function Rules.counts(players: number, fill: boolean)
 	local hiding = players - seekers + botSeekers
 	local bots = if fill then math.max(0, 4 - hiding) else 0
 	local total = hiding + bots
-	local pads = math.clamp(total * 3, 18, 42)
+	local pads = math.clamp(total * 6, 30, 60)
 	return seekers - botSeekers,
 		botSeekers,
 		bots,
 		pads,
-		math.min(math.round(pads * 0.6), math.max(0, pads - total - math.ceil(total / 2)))
+		math.min(math.round(pads * 0.65), math.max(0, pads - total - math.ceil(total / 2)))
+end
+
+function Rules.layout(count: number, height: number): { Vector3 }
+	local pads = {}
+	local inner, middle = math.floor(count / 5), math.floor(count / 3)
+	for ring, size in { inner, middle, count - inner - middle } do
+		local radius = ring * 50 - 20
+		for k = 1, size do
+			local a = 2 * math.pi * k / size + ring * 0.45
+			table.insert(pads, Vector3.new(math.cos(a) * radius, height, math.sin(a) * radius))
+		end
+	end
+	return pads
+end
+
+function Rules.chooseGoal(origin: Vector3, pads: { Vector3 }, gods: { number }, pick: (number) -> number): number?
+	local candidates = {}
+	for i, god in gods do
+		if god ~= 0 then
+			table.insert(candidates, i)
+		end
+	end
+	table.sort(candidates, function(a, b)
+		return (pads[a] - origin).Magnitude < (pads[b] - origin).Magnitude
+	end)
+	return if #candidates > 0 then candidates[pick(math.min(5, #candidates))] else nil
 end
 
 function Rules.releasePoint(pad: Vector3)
