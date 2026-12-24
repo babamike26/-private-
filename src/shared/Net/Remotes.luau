@@ -78,6 +78,14 @@ Remotes.list = {
 		},
 		toClient = { "Boom", "Splash", "Crack", "Hit", "Crunch", "Roar", "Thunder", "HitConfirm" },
 	},
+	StatueHide = {
+		owner = "src/minigames/StatueHide/init.luau",
+		madeIn = "code",
+		toServer = {
+			Strike = { args = {}, gap = 0.1 },
+		},
+		toClient = { "State", "Swing", "Scrapes", "Crumble", "Stunned", "Caught", "Fade", "Clear" },
+	},
 	ShieldWall = {
 		owner = "src/minigames/ShieldWall/init.luau",
 		madeIn = "code",

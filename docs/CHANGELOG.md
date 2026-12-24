@@ -12,6 +12,138 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 23, 2026 (18:38 PT) - J-Rose + Codex
+
+### Statue Hide shoulder swing (repo)
+
+`src/minigames/StatueHide/init.luau` sends Swing alone -> Swing with the striker model. `src/client/StatueHideClient.client.luau` changes AnimationConstraint shoulders from sound only -> sound plus a 0 -> 80 -> 0 degree swing over 0.35 s. Motor6D keeps its server tween. Updated `docs/qa/statue-hide.md`. Mocked Lune timing, overlap, streaming and pose cleanup passed. StatueHide 11/11, StyLua and Rojo passed. Studio bot test: 114 swings measured, 80 degrees at the top, every bot arm back to normal, 0 log errors. Not tested with two real players.
+
+### Statue Hide notice cleanup (repo)
+
+`src/client/StatueHideClient.client.luau` changes reset from dropping the reference (about 3 s of leftover notice reported) -> destroying the notice immediately (0 s delay). Added round-end checks to `docs/qa/statue-hide.md`. Studio: "Wrong statue! Stunned" went away at once at two round ends. "Caught!" uses the same code and was not seen at a round end.
+
+## Dec 23, 2026 (17:51 PT) - J-Rose + Codex
+
+### Registered the uploaded StatueHide meshes
+
+Repo change in src/shared/ModelAssets.luau. romangods_v02 absent -> 7 textured meshes (mesh ID, texture ID, size in studs).
+
+- Jupiter 111154342752792, 106087993620794, 5.988 x 10.420 x 3.752
+- Neptune 109258999934044, 122880217961271, 5.980 x 10.581 x 3.843
+- Mars 110981778723445, 74692009926516, 5.454 x 10.205 x 3.508
+- Minerva 78171952770449, 86727522640269, 4.754 x 8.998 x 3.400
+- Mercury 81895432068600, 126089759557121, 5.755 x 9.720 x 3.197
+- Pluto 139998113803494, 118707289765408, 5.980 x 10.291 x 4.916
+- Pedestal 134412549282514, 109000047577491, 6.500 x 2.000 x 6.500
+
+### Corrected mesh placement and facing
+
+src/minigames/StatueHide/Looks.luau changed local Y rotation from 0 -> 180 degrees after placement for all seven meshes. Pedestal stays at zero offset. God offsets in studs changed from (0, 0, 0) -> Jupiter (0.3107, 0, -0.1474), Neptune (-0.1814, 0, -0.1456), Mars (-0.0694, 0, -0.0721), Minerva (-0.0495, 0, 0.0059), Mercury (-0.281, 0, -0.0636), Pluto (0.1628, 0, -0.6116).
+
+Updated docs/qa/statue-hide.md and added an exact seven-name check in tests/StatueHide/Rules.spec.luau. StatueHide Lune 11/11, targeted StyLua and Rojo build passed. Asset loading, textures, alignment, facing and gameplay remain unverified in Studio.
+
+## Dec 23, 2026 (17:49 PT) - J-Rose + Codex
+
+Repo changes in src/minigames/StatueHide. Updated docs/qa/statue-hide.md. StatueHide Lune 10/10, targeted StyLua and Rojo build passed. Selene could not load its Roblox library offline. No Studio visuals, timing or gameplay verified.
+
+### More hiding places
+
+Rules.luau, init.luau and tests/StatueHide/Rules.spec.luau change pads per hider 3 -> 6, bounds 18-42 -> 30-60 and rounded decoys 60% -> 65% with the same vacancy cap. Solo pads/decoys 18/11 -> 30/20, eight players 18/9 -> 36/23. Equal thirds -> floor(1/5), floor(1/3), remainder at radii 30/80/130. Lune measured at least 15.529 studs across counts 30-60.
+
+### AI seeker pace
+
+Rules.luau and init.luau change nearest each think -> persistent random choice among nearest 5, inspection 0 -> 1.5-3 s and next choice after a strike from next think -> 2-4 s subject to stun. Rules.spec.luau checks selection including empty pads and glow.
+
+### Capture delay
+
+init.luau changes readiness 1 -> 5 s. src/client/StatueHideClient.client.luau changes "Caught! Now you hunt" for 2 s -> "Caught! Your hammer is ready in 5 s" for 5 s.
+
+### Final capture
+
+init.luau changes final human Caught events 1 -> 0.
+
+### Hammer grip and swing
+
+init.luau changes upright offset grip -> forward palm grip and -105 degree weld tween -> 80 degree shoulder C0 tween for R15 and R6, still 0.175 s each way. Unequip restores C0.
+
+### Filler colors
+
+init.luau changes black defaults -> 4 skin choices and 4 independent choices each for shirts and trousers.
+
+## Dec 22, 2026 (21:37 PT) - J-Rose + Codex
+
+Repo changes in src/minigames/StatueHide unless otherwise indicated. Updated docs/qa/statue-hide.md steps 11-14. StatueHide Lune 8/8, targeted StyLua and Rojo build passed. No Studio or human playtest for any item.
+
+### Seeker hammer
+
+init.luau gives initial, BotKit and converted seekers 0 -> 1 hammer with 2 massless wood and stone parts. Collision, touch and query off. Grip order is RightHand, Right Arm, root. Death, leave and round cleanup remove it.
+
+### Strike animation
+
+init.luau changes no swing -> 0.175 s down and 0.175 s back on hits and misses after setting the unchanged 1 s cooldown.
+
+### Client sounds
+
+init.luau, src/shared/Net/Remotes.luau and src/client/StatueHideClient.client.luau add Swing and Scrapes. Silence -> swordlunge.wav at speed 1 per swing, collide.wav at 0.7 per smash and 3 non-positional scrapes per dark at speed 0.45 spaced 1.2 s apart.
+
+### Capture and stun feedback
+
+Same three files add Caught and Stunned. No timed feedback -> 2 s capture hint and 3 s stun hint with 0.28 s shake. Crumble expands from decoys to both outcomes with 0 -> 22 dust particles each.
+
+### Dark release
+
+init.luau and Rules.luau change 6 studs along the 3D radius -> 8 horizontal studs outward. tests/StatueHide/Rules.spec.luau confirms the old diagonal offset falls inside the 4.5 stud claim bounds and the new offset clears them.
+
+### Bot goals and statue set
+
+init.luau changes a stationary attacking bot's goal from pad index -> nil. Looks.luau changes romangods_v01 -> romangods_v02 via SET. Mesh entries remain unavailable locally.
+
+## Dec 22, 2026 (21:17 PT) - J-Rose + Codex
+
+### Statue Hide decoys and claims (repo, #110)
+
+`src/minigames/StatueHide/{Rules,init}.luau`, `tests/StatueHide/Rules.spec.luau` and `docs/qa/statue-hide.md`.
+Random decoy glow 15% -> 0%. Only repeat hiders glow for 2 s. Lost decoys -> random replacements each dark.
+Cap pads - total -> pads - total - ceil(total / 2) for total hiders, minimum 0.
+Solo 11 -> 11, 10 players 14 -> 12, 20 players 25 -> 18. Claim X/Z 3.5 -> 4.5 studs.
+Seven StatueHide Lune tests passed. Studio glow and live claims unseen.
+
+### Pedestals and meshes (repo)
+
+`src/minigames/StatueHide/{Looks,init}.luau`. Pads 7 x 0.8 x 7 -> 6.5 x 2 x 6.5, top FloorY + 0.8 -> + 1.6.
+Part only -> optional Pedestal over fixed collision. Gods 5 x 9 x 5 -> native size with base at 0 plus named Vector3 offsets (default zero).
+Silent load failure -> warning and parts. Rojo passed. Studio meshes and collision unseen.
+
+### Bots and name tags (repo)
+
+`src/minigames/StatueHide/init.luau`. Spawn attempts 1 -> 3 then warn and skip. No stuck response -> jump under 1 stud per think with a goal.
+Names hidden while parked -> throughout hiding until capture, death or cleanup. Rojo passed. Studio bots and names unseen.
+
+### Client visibility and camera (repo)
+
+`src/client/StatueHideClient.client.luau`. Dark seeker tint alone -> full black frame under hint ignoring inset.
+Rebuild every State -> retain unchanged gods and own camera subject. Direct CurrentCamera writes -> local camera.
+StyLua and Rojo passed. Selene unverified offline. Studio visuals and human gameplay unseen.
+
+## Dec 22, 2026 (20:59 PT) - J-Rose + Codex
+
+### Statue Hide round and statues (repo, #110)
+
+`src/minigames/StatueHide/{init,Rules,Looks}.luau` and `tests/StatueHide/Rules.spec.luau` added.
+No mode -> 1 seeker per started group of 6, minimum 1, bot fill to 4 hiders and a bot seeker for solo.
+10 s dark -> six 20 s lights separated by 5 s dark (155 s total). 3 pads per hider, clamped to 18-42
+at radii 30/80/130. Decoys start at 60% rounded to the nearest pad, capped to leave room for hiders.
+Up to 3 move each dark. Six 9-stud gods use parts until romangods_v01 is available.
+5 Lune rule tests and Rojo passed. Studio gameplay, bot movement and models unseen.
+
+### Statue Hide controls and playtest (repo)
+
+`src/client/StatueHideClient.client.luau`, `src/shared/Net/Remotes.luau`, `tools/playtest-modes.json`
+and `docs/qa/statue-hide.md` go from no StatueHide support -> statuehide test mode and Strike with 0 arguments,
+0.1 s flood gap, 10 studs reach, 1 s cooldown and 3 s decoy stun. Unchanged hiders glow for 2 s.
+Decoys have a 15% glow chance for cover. 13 Net tests, JSON parsing, StyLua and Rojo passed.
+Selene could not initialize its Roblox cache. Studio lighting, input, replication and respawn cleanup unseen.
+
 ## Dec 22, 2026 (22:40 PT) - ohBabamiki + Claude
 
 ### Balloon Battle: brick-built balloons that are shot apart, baskets on ropes, swivel cannon in first person (repo change)
