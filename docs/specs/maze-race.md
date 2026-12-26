@@ -21,19 +21,22 @@ one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`;
    - loops: 20 to 60 percent of dead ends are opened;
    - 0 to 4 open rooms (2x2, 3x2 or 2x3 cells);
    - exit column;
-   - 2 to 5 moving gates: a passage that shuts for 2 s, then opens for 4 s, only where another route exists;
+   - 2 to 5 moving gates: a passage that shuts for 2 s, then opens for 4 s, only where another route exists. A gate
+     waits to shut until no racer is inside it;
    - theme, one of 5: hedge garden, catacomb, white marble palace, sandstone ruins, bronze labyrinth. The theme sets wall and
      floor material, colour, trim and props (torches, vines, urns, columns). Props never narrow a passage below 10 studs.
 3. Fairness, checked before use. Reject and try the next seed (up to 60 tries, then a fixed known-good seed) unless:
    - every cell can reach the exit with every gate closed;
    - the shortest route from the start hall is 22 to 46 cells;
-   - a racer who walks that route at 16 studs/s, 25 percent late, is never caught by the flesh wall.
+   - a test racer who walks that route in 1.25 times the time it takes at 16 studs/s is never caught by the flesh wall.
 4. Merge collinear wall cells into long parts. Target: under 600 parts for the maze.
 
 ## 2. Wall of flesh
 
-1. Flat, across the full maze width, moving along +Z. It starts 20 studs behind the start hall and waits 10 s after GO.
-2. Constant speed for the round: it reaches the exit in 1.9 times the shortest walking time. Walls, props and pickups it
+1. Flat, across the full maze width, moving along +Z. Its front face starts 10 studs behind the start hall and
+   waits 10 s after GO. The body is at most 8 studs deep, so it stays inside the arena wall.
+2. Constant speed for the round: (exit Z - start Z) / (1.9 x shortest walking time at 16 studs/s), counted after the 10 s
+   wait. Walls, props and pickups it
    passes are hidden, so it looks as if it eats the maze.
 3. A racer behind its front face is out at once and goes to the Emperor's Box (J-Rose). No second chance.
 4. Look (J-Rose): cartoon monster. Pink pulsing flesh, big rolling eyes that follow racers, chomping mouths, reaching arms.
@@ -46,7 +49,9 @@ one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`;
 1. Glowing urns, about one per 7 cells, never in the start hall or the last 2 rows. 70 percent are off the shortest route.
    Walk over one to take it. One held at a time. An urn does not come back.
 2. Use: click, E, RT or a touch button. The server picks the target; the client sends no target.
-3. "Ahead" means fewer route cells to the exit. The nearest racer ahead within 8 route cells is the target. No target: the item stays.
+3. "Ahead" means fewer route cells to the exit. The nearest racer ahead within 8 route cells is the target.
+   Racers who are immune or already debuffed are skipped. No target: the item stays. Tar and mask need no target; the mask
+   stays if no racer is in range.
 4. Four items (J-Rose):
    - Lasso: pulls the racer ahead to a spot 6 studs behind the user, on the path the user just walked. A rope shows for 0.6 s.
      Never place anyone in a wall or within 8 studs of the flesh wall; if there is no such spot, use the user's own position.
@@ -54,13 +59,19 @@ one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`;
    - Tar pot: leaves a puddle, 10 studs wide, for 12 s behind the user. Other racers in it move at half speed.
    - Medusa mask: other racers within 40 studs get a stone-grey blurred screen for 3 s. Never fully black.
 5. After any debuff ends, that racer is immune to a new one for 4 s, shown by a soft glow. This also stops lasso chains.
-6. Weights: racers in the front third get more tar and masks; racers in the back third get more lassos and nets.
+6. The item is rolled when the urn is taken, by race place at that moment (percent):
+
+   | Place | Lasso | Net | Tar pot | Medusa mask |
+   | --- | --- | --- | --- | --- |
+   | Front third | 10 | 15 | 45 | 30 |
+   | Middle third | 25 | 25 | 25 | 25 |
+   | Back third | 40 | 30 | 10 | 20 |
 
 ## 4. Round
 
 1. Teleport everyone to the start hall in rows, held for 5 s ("The wall is hungry..."), then GO.
-2. Winners (J-Rose): the first 3 out. If the round started with 5 racers or fewer (players, not BotKit bots), only the first.
-3. A racer who gets out is safe and goes to the Emperor's Box. The round ends when all winner places are taken, when no player is
+2. Winners (J-Rose): the first 3 to reach the exit. If the round started with 5 racers or fewer (players, not BotKit bots), only the first.
+3. A racer who reaches the exit is safe and goes to the Emperor's Box. The round ends when all winner places are taken, when no player is
    left in the maze, or when the flesh wall reaches the exit. Do not end only because one racer is left: do not use
    `ctx.ShouldContinue`.
 4. If all are caught, nobody wins.
