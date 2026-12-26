@@ -12,6 +12,14 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 25, 2026 (18:56 PT) - J-Rose + Codex
+
+### Hide the local racer when the wall pushes the camera close
+Repo `src/client/MazeRaceClient.client.luau` and `docs/qa/maze-race.md`. Default visibility -> LocalTransparencyModifier 1 each frame the guard pushes the camera within 4 studs of the head, then 0 once on release, removal, out or clear. Includes accessory parts and decals. StyLua, Rojo build and MazeRace Lune (9/9) passed. Camera clipping and restoration unseen in Studio.
+
+### Keep eyes opaque during partial blinks
+Repo `src/client/MazeRaceClient.client.luau` and `docs/qa/maze-race.md`. Pupil and white Transparency followed blink -> 0 through 0.9, 1 above 0.9. StyLua, Rojo build and MazeRace Lune (9/9) passed. Blink appearance unseen in Studio.
+
 ## Dec 25, 2026 (18:45 PT) - J-Rose + Codex
 
 ### Keep the camera ahead of the wall

@@ -168,8 +168,9 @@ local function monster(folder: Folder, width: number, floorY: number)
 				local lidHeight = face.diameter * (0.36 + 0.64 * blink)
 				eye.lid.Size = V(face.diameter, lidHeight, 1)
 				eye.lid.Position = center + V(0, (face.diameter - lidHeight) / 2, 2)
-				eye.pupil.Transparency = blink
-				eye.white.Transparency = blink
+				local transparency = if blink > 0.9 then 1 else 0
+				eye.pupil.Transparency = transparency
+				eye.white.Transparency = transparency
 				eye.white.Position = center
 				local gaze = (target - center).Unit
 				eye.pupil.Position = center + V(gaze.X + 0.3 * math.sin(phase), gaze.Y + 0.3 * math.cos(phase), 1.5)
@@ -200,7 +201,25 @@ local function watch(remote: Instance)
 	end
 	local roundConnections: { RBXScriptConnection } = {}
 	local wall: Folder? = nil
+	local hiddenParts: { [BasePart | Decal]: boolean } = {}
+	local function hideRacer(character: Model?)
+		for part in hiddenParts do
+			if not character or not part:IsDescendantOf(character) then
+				part.LocalTransparencyModifier = 0
+				hiddenParts[part] = nil
+			end
+		end
+		if character then
+			for _, part in character:GetDescendants() do
+				if part:IsA("BasePart") or part:IsA("Decal") then
+					part.LocalTransparencyModifier = 1
+					hiddenParts[part] = true
+				end
+			end
+		end
+	end
 	local function out()
+		hideRacer(nil)
 		if active then
 			active = false
 			Actions:UnbindAction(action)
@@ -343,13 +362,16 @@ local function watch(remote: Instance)
 			local z = wallZ(t)
 			local camera = workspace.CurrentCamera
 			local head = character and character:FindFirstChild("Head")
+			local hide = false
 			if camera and head and head:IsA("BasePart") then
 				local cf = camera.CFrame
 				local newZ = guardedCameraZ(cf.Position.Z, z, head.Position.Z)
 				if newZ > cf.Position.Z then
 					camera.CFrame = cf + V(0, 0, newZ - cf.Position.Z)
+					hide = (camera.CFrame.Position - head.Position).Magnitude <= 4
 				end
 			end
+			hideRacer(if hide then character else nil)
 			draw(t, z, if camera then camera.CFrame.Position else nil)
 			local root = hum.RootPart
 			local distance = if root then root.Position.Z - z else 80
