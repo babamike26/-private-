@@ -123,8 +123,8 @@ eyes. Also in the set: broken columns, rubble, pedestal, two petrified players. 
 
 ![Jupiter, Neptune, Mars, Minerva, Mercury and Pluto as marble statues](art-bible/roman-gods.jpg)
 
-Approved by J-Rose. White weathered marble with cut-stone shading; only trim and weapons are gold. 9 studs tall on a
-2-stud pedestal. Each god reads by outline alone: bolt, trident, spear and shield, owl, winged staff, hood and dog.
+Approved by J-Rose. White weathered marble with cut-stone shading; only trim and weapons are gold. 9 to
+10.6 studs tall on a 2-stud pedestal. Each god reads by outline alone: bolt, trident, spear and shield, owl, winged staff, hood and dog.
 **Reuse for:** temples, prizes, lobby. Do not use `romangods_v01`; it was a placeholder.
 
 ### Duel weapons (`duel_weapons_v01`)
@@ -145,7 +145,8 @@ This is the best example of the team colour rule.
 ![Hull with shot holes, stern castle, masts, cannon, debris and kraken](art-bible/naval.jpg)
 
 Ships break fully: each hull panel has a whole and a broken version, plus splinters and floating debris. Dark wood,
-iron bands, stained sails. Emblems: Roman laurel, Greek owl, pirate skull, royal crown. Kraken: dark brown body, pale
+iron bands, stained sails. Four fleet looks are designed: Roman laurel, Greek owl, pirate skull, royal crown. Only the
+Roman hull and sail textures are uploaded; the other three are not in the game yet. Kraken: dark brown body, pale
 underside, yellow eyes under a heavy brow, no horns.
 
 ### Not approved yet
@@ -190,7 +191,8 @@ New mode: choose two main materials, one accent, one signature piece, and one gl
 - Hits feel heavy: camera shake, knockback, dust, chips. No blood. [Decided]
 - Stone breaks into dust and chips, wood into splinters, ships into floating debris. [In use]
 - Fire: stylised painted flames with clear shapes. [Proposed, waits for Mike in #119, M-006]
-- No sand drifts on the floor. Mike had them removed from all modes. [Decided]
+- No sand drifts on the floor. Mike does not want them in any mode. They were removed in his test copy;
+  the live place may still have them. [Decided]
 
 ## Interface
 
