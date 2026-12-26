@@ -11,7 +11,7 @@ sludge, "kind of fluid too" (J-Rose). It does not close in as a ring: J-Rose rej
 
 `src/minigames/MazeRace/` with `init.luau` (round), `Maze.luau` (generator, pure), `Rules.luau` (wall, pickups, winners, pure),
 `Looks.luau` (parts and themes); `src/client/MazeRaceClient.client.luau`; `tests/MazeRace/*.spec.luau`; `docs/qa/maze-race.md`;
-`src/shared/MazeRace/Flow.luau` (how the flesh flows, pure);
+`src/shared/MazeFlow.luau` (how the flesh flows, pure);
 one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`; a CHANGELOG entry.
 `Name = "Maze Race"`. Pure modules use no Roblox services. Do not touch GameLoop, ctx, BotKit, TestBots or the arena floor.
 
@@ -56,12 +56,12 @@ one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`;
 ## 2. Wall of flesh
 
 1. It starts behind the racers, in the space between the start room and the arena wall. The outer wall of the start room is solid
-   but fully transparent, so racers see the flesh from the start: a waiting mass between radius 208 and 218 behind the start room, as wide as that room.
+   but fully transparent, so racers see the flesh from the start: a waiting mass between radius 208 and 232 behind the start room, as wide as that room.
    It stays there for the round. The flesh waits 10 s after GO. Then it pours into the start room and from
    there through the corridors: along every path, around corners, into every dead end, through the centre room, up to the exit.
    Behind its front all the space between the walls is flesh, up to just under the wall tops. The walls stay.
-2. Flow, a pure module that server and client share (`src/shared/MazeRace/Flow.luau`), no Roblox services:
-   - Each cell has an entry side and a start and an end distance. The start room cells fill from their outer side, all at once,
+2. Flow, a pure module that server and client share (`src/shared/MazeFlow.luau`), no Roblox services:
+   - Each cell has an entry side, start distance, end distance and source cell ID (0 for starts). The start room cells fill from their outer side, all at once,
      from distance 0. Any other cell starts to fill when the first of its open neighbours is full, from the side of that
      neighbour. Its length is the ring width when the flesh comes from another ring, the arc at the middle of the ring when
      it comes from the side, and the diameter for the centre room, which a flat front crosses.
@@ -71,24 +71,22 @@ one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`;
    - A cell's start is the smallest end among its open neighbours.
 3. Speed: constant for the round: the start distance of the first exit cell, divided by 1.9 times the walking time of the shortest
    route at 16 studs/s. It counts after the 10 s wait. The round ends when that exit cell starts to fill. The distance at a time t is
-   a plain formula. `Wall` sends each client the start time, the speed, the ring count and, for each cell, its entry side, start and
-   end, in one compact table, once. The client draws all flesh from that.
+   a plain formula. `Wall` sends each client the start time, the speed, the ring count and, for each cell, its entry side, start,
+   end and source ID, in one compact table, once. The client draws all flesh from that.
    A racer inside the flesh is out at once and goes to the Emperor's Box (J-Rose). No second chance. A wrong turn can trap a racer: that is meant.
 4. Look (J-Rose): cartoon monster. Pink pulsing flesh, big rolling eyes that follow racers, chomping mouths, reaching arms.
    Creepy and funny. No blood, gore or realistic organs. Plain parts first; `Looks` can swap in meshes later.
 5. Sludge look (J-Rose), drawn by the client:
-   - The front is not a flat wall. It is a thick slope: a low rounded lip about 4 studs high on the floor, then rising over about
-     16 studs to full height, about 20 studs. The front edge of the lip is the line where racers are caught, so what you see is what
-     catches you. The slope continues back into the cell before it, around the corner.
-   - The slope is made of round blobs in 3 or 4 pinks that swell, sink and roll forward out of step. The lip pushes ahead and
-     pulls back by up to 1 stud, never beyond the catch line.
-   - The top of the filled part has a slow wave that travels with the flow, about 1 stud up and down. Bubbles rise and pop near the
-     front. The surface is smooth and a little shiny, wet and slimy but still a cartoon.
-   - Faces (eyes, mouth, arms) float in the slope: they bob, tilt and drift a little from side to side. The 10 fronts nearest to the
-     camera carry one face each, scaled to the corridor, looking the way the flesh moves.
+   - At b studs behind the catch line, s = min(1, b/18) and H = 2.6 sqrt(min(b, 2.5)/2.5) + 16.4 s? (3 - 2s).
+     Pitch ellipsoids along this slope at their own path points, following source cells around turns. During the wait
+     each start cell has a front at radius 208. Nothing extends ahead of the catch line.
+   - Four cores at b = 7, 10.8, 14.6 and 18.4, a lip at 4.6, three tongues, six descending folds, eight side lobes and
+     six popping bubbles use #f26a8a, #e35a7f and #fb8199. The nearest ten fronts have all pieces, reaching arms,
+     a biting mouth at (b, y) = (4.2, 7) and tracking eyes at (7.6, 14). Others keep four cores, the lip and three folds.
+   - Body boxes begin at b = 13 with tops at H - 1.2. A travelling wave of amplitude 1 starts past b = 18.
    - The filled part of a cell is made of box parts of at most 8 degrees each; the centre room is parallel strips. They may enter a wall by
      half its thickness, never the next corridor. No part has collision or query.
-   - Budget: at most 700 body parts when the maze is full, and at most 1,000 client parts in all. Blobs, bubbles and faces come from
+   - Budget: at most 700 body parts when the maze is full, and at most 1,300 client parts in all. Blobs, bubbles and faces come from
      pools. Parts within 120 studs of the camera move every frame, the others 10 times per second. Move them with
      `workspace:BulkMoveTo`. From above, the pink spreads through the maze.
 6. The server owns the start time, the speed and who is caught. Low rumble and a small camera shake grow as the front gets near.

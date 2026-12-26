@@ -10,7 +10,7 @@ local guiParent = player:WaitForChild("PlayerGui")
 local V = Vector3.new
 local rgb = Color3.fromRGB
 local gold = rgb(255, 218, 138)
-local pink = rgb(255, 116, 145)
+local pink = rgb(242, 106, 138)
 local dark = rgb(59, 18, 48)
 local action = "MazeRaceUse"
 
@@ -18,7 +18,7 @@ local function flat(v: Vector3)
 	return V(v.X, 0, v.Z)
 end
 
-local Flow = require(Storage:WaitForChild("MazeRace"):WaitForChild("Flow"))
+local Flow = require(Storage:WaitForChild("MazeFlow"))
 local Sludge = require(script.Parent.MazeSludge)
 
 local function monster(folder: Folder, m: Flow.Layout, cells: { Flow.Cell }, floorY: number)
@@ -50,10 +50,10 @@ local function monster(folder: Folder, m: Flow.Layout, cells: { Flow.Cell }, flo
 	for i in bodies do
 		skins[i] = part(Vector3.one, pink, false)
 	end
-	local palette = { pink, rgb(231, 79, 128), rgb(255, 149, 168), rgb(208, 62, 112) }
+	local palette = { pink, rgb(227, 90, 127), rgb(251, 129, 153), dark, rgb(255, 245, 205) }
 	local blobs = {}
-	for i = 1, Sludge.blobs do
-		blobs[i] = part(Vector3.one, palette[1 + i % 4], true)
+	for i = 1, Sludge.cap - #bodies - Sludge.faces * Sludge.features do
+		blobs[i] = part(Vector3.one, palette[1 + i % 3], true)
 	end
 	local faces = {}
 	for i = 1, Sludge.faces do
@@ -128,153 +128,64 @@ local function monster(folder: Folder, m: Flow.Layout, cells: { Flow.Cell }, flo
 			end
 		end
 		local fronts: { any } = {}
-		local tails: { any } = {}
 		for id, c in cells do
-			if distance < c[2] or distance >= c[3] + 17 then
-				continue
+			if distance >= c[2] and distance < c[3] then
+				local cf = Sludge.front(m, id, c, distance - c[2])
+				local base = cf.Position + origin
+				table.insert(
+					fronts,
+					{ id = id, base = base, near = update(base), range = (base - (camera or origin)).Magnitude }
+				)
 			end
-			local cf, w = Sludge.front(m, id, c, math.min(distance, c[3]) - c[2])
-			local base = cf.Position + origin
-			local list = if distance < c[3] then fronts else tails
-			table.insert(list, {
-				id = id,
-				cf = cf + origin,
-				width = w,
-				near = update(base),
-				range = (base - (camera or origin)).Magnitude,
-			})
 		end
 		table.sort(fronts, function(a, b)
 			return a.range < b.range
 		end)
 		local used = 0
-		local function allocate(key: number, near: boolean)
-			if used >= #blobs then
-				return nil
+		for i, f in fronts do
+			local face = faces[i]
+			local count = if face then Sludge.full else Sludge.simple
+			if used + count > #blobs then
+				break
 			end
-			used += 1
-			local p = blobs[used]
-			if not near and owners[p] == key then
-				return nil
+			local first = blobs[used + 1]
+			if not f.near and owners[first] == f.id and (not face or owners[face[1]] == f.id) then
+				used += count
+				continue
 			end
-			owners[p] = key
-			return p
-		end
-		for tier = 0, 4 do
-			for _, list in { fronts, tails } do
-				for _, f in list do
-					local id = f.id
-					local c = cells[id]
-					if distance - c[2] <= tier * 4 - 1 or distance - c[3] > tier * 4 + 4 then
-						continue
-					end
-					local p = allocate(id * 10 + tier, f.near)
-					if p then
-						local cf, size = Sludge.blob(m, id, c, distance, t, tier)
-						if cf and size then
-							move(p, cf + origin, size, palette[1 + (id + tier) % 4])
-						else
-							p.Transparency = 1
-						end
+			local target: Vector3? = nil
+			if face then
+				owners[face[1]] = f.id
+				local nearest = math.huge
+				for _, root in racers do
+					local range = (root.Position - f.base).Magnitude
+					if range < nearest then
+						nearest = range
+						target = root.Position - origin
 					end
 				end
 			end
-		end
-		for i, face in faces do
-			local f = fronts[i]
-			if not f then
-				for _, p in face do
+			Sludge.draw(m, cells, f.id, distance, t, face ~= nil, target, function(n, cf, size, color, alpha)
+				local p
+				if n == 0 then
+					used += 1
+					p = blobs[used]
+					owners[p] = f.id
+				else
+					p = face[n]
+				end
+				if math.min(size.X, size.Y, size.Z) < 0.01 then
 					p.Transparency = 1
+				else
+					move(p, cf + origin, size, palette[color], alpha)
 				end
-				owners[face[1]] = nil
-				continue
+			end)
+		end
+		for i = #fronts + 1, #faces do
+			for _, p in faces[i] do
+				p.Transparency = 1
 			end
-			local id = f.id
-			local phase = t * 3.4 + id * 2.4
-			local scale = math.clamp(f.width / 22, 0.32, 1.25)
-			for j = 1, 2 do
-				local p = allocate(id * 10 + 5 + j, f.near)
-				if p then
-					local age = (t * 0.85 + j * 0.5 + id * 0.27) % 1
-					local diameter = scale * (0.5 + age * 1.6)
-					move(
-						p,
-						f.cf * CFrame.new((j * 2 - 3) * scale * (6 + math.sin(phase)), scale * (7 + age * 11), 5),
-						V(diameter, diameter, diameter),
-						rgb(255, 196, 209),
-						0.25 + 0.75 * age ^ 5
-					)
-				end
-			end
-			if not f.near and owners[face[1]] == id then
-				continue
-			end
-			owners[face[1]] = id
-			local frame = f.cf
-				* CFrame.new(math.sin(phase * 0.46) * scale, 0.55 * math.sin(phase), 0)
-				* CFrame.Angles(0, 0, 0.09 * math.cos(phase * 0.65))
-			local function pose(x: number, y: number, z: number)
-				return frame * CFrame.new(x * scale, y * scale, z * scale)
-			end
-			local function feature(n: number, cf: CFrame, size: Vector3, color: Color3, hide: boolean?)
-				move(face[n], cf, size * scale, color, if hide then 1 else 0)
-			end
-			local opening = 3 + 1.8 * math.sin(phase * 1.5)
-			local mouth = pose(0, 7, 3.5)
-			local hide = camera ~= nil and (camera - mouth.Position).Magnitude < 5 * scale + 4
-			feature(5, mouth, V(10, opening, 2), dark, hide)
-			feature(6, pose(0, 7 - opening * 0.28, 2.5), V(6, 1, 1), palette[2], hide)
-			for j = 1, 4 do
-				feature(
-					j,
-					pose((j - 2.5) * 1.55, 6.5 + opening * 0.42, 2.3),
-					V(1.25, 1.3, 0.6),
-					rgb(255, 245, 205),
-					hide
-				)
-			end
-			local target = pose(0, 5, -15)
-			local nearest = math.huge
-			for _, root in racers do
-				local range = (root.Position - frame.Position).Magnitude
-				if range < nearest then
-					nearest = range
-					target = CFrame.new(root.Position)
-				end
-			end
-			local blink = math.max(0, 1 - math.abs((t + id * 0.3) % 3.7 - 0.14) / 0.14)
-			for j, s in { -1, 1 } do
-				local n = 7 + (j - 1) * 5
-				local eye = pose(s * 3, 12 + 0.45 * math.sin(phase + s), 6)
-				local gaze = eye:PointToObjectSpace(target.Position)
-				gaze = gaze / math.max(0.01, gaze.Magnitude)
-				feature(n, eye, V(5, 5, 3.6), rgb(255, 247, 211), blink > 0.9)
-				feature(
-					n + 1,
-					eye * CFrame.new(V(gaze.X + 0.28 * math.sin(phase), gaze.Y + 0.28 * math.cos(phase), -1.7) * scale),
-					V(2.3, 2.3, 1),
-					dark,
-					blink > 0.9
-				)
-				feature(
-					n + 2,
-					eye * CFrame.new(0, (1 - blink) * 1.9 * scale, -2 * scale),
-					V(5, 1.3 + 3.8 * blink, 1),
-					palette[4]
-				)
-				local shoulder = pose(s * 7, 10, 7).Position
-				local hand = pose(s * 8, 7 + 2 * math.sin(phase + s), 1.4 + 2 * math.cos(phase + s))
-				local mid = (shoulder + hand.Position) / 2
-				local close = camera ~= nil and (camera - mid).Magnitude < 4 + 4 * scale
-				feature(
-					n + 3,
-					CFrame.lookAt(mid, hand.Position),
-					V(2, 2, (hand.Position - shoulder).Magnitude / scale + 1),
-					palette[2],
-					close
-				)
-				feature(n + 4, hand, V(3, 3, 2), pink, close)
-			end
+			owners[faces[i][1]] = nil
 		end
 		for i = used + 1, #blobs do
 			if not owners[blobs[i]] then

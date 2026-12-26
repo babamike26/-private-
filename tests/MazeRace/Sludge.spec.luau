@@ -2,27 +2,41 @@
 return function(t: any)
 	local env = t.sandbox()
 	local Maze = env.require("src/minigames/MazeRace/Maze")
-	local Flow = env.require("src/shared/MazeRace/Flow")
+	local Flow = env.require("src/shared/MazeFlow")
 	local Pose = env.require("src/client/MazeSludge")
 	local V = require("@lune/roblox").Vector3.new
 	t.test("mock full sludge stays within walls and pool limits across 200 seeds", function()
 		local counts = {}
-		local total = 0
+		local total, peak = 0, 0
 		for seed = 1, 200 do
 			local m = Maze.generate(seed)
 			local layout = Flow.layout(#m.rings)
 			local boxes = Pose.boxes(layout, m.cells)
-			local all = #boxes + Pose.blobs + Pose.faces * Pose.features
-			assert(#boxes <= 700 and all <= 1000)
+			local events = {}
+			for _, cell in m.cells do
+				table.insert(events, cell[2])
+				table.insert(events, -cell[3])
+			end
+			table.sort(events, function(a, b)
+				return math.abs(a) < math.abs(b) or (math.abs(a) == math.abs(b) and a < b)
+			end)
+			local active, high = 0, 0
+			for _, event in events do
+				active += if event < 0 then -1 else 1
+				high = math.max(high, active)
+			end
+			peak = math.max(peak, high)
+			local all = #boxes + Pose.faces * (Pose.full + Pose.features) + math.max(0, high - Pose.faces) * Pose.simple
+			assert(#boxes <= 700 and all <= Pose.cap and Pose.cap == 1300)
 			if not counts[#m.rings] then
 				counts[#m.rings] = true
-				print("rings", #m.rings, "full boxes", #boxes, "all parts", all)
+				print("rings", #m.rings, "full boxes", #boxes, "allocated", Pose.cap)
 			end
 			for _, b in boxes do
 				local mock = {}
 				mock.CFrame, mock.Size = Pose.box(layout, m.cells[b.id], b, 1e5, 0)
 				local size = mock.Size
-				assert(size.Y >= 19 and size.Y <= 21)
+				assert(size.Y >= 16.799 and size.Y <= 18.801)
 				for _, x in { -1, 1 } do
 					for _, z in { -1, 1 } do
 						local p = mock.CFrame * V(size.X * x / 2, -size.Y / 2, size.Z * z / 2)
@@ -33,7 +47,7 @@ return function(t: any)
 							local mid = (b.id - r.first + 0.5) * r.step
 							local angle = math.abs((math.atan2(p.Z, p.X) - mid + math.pi) % (2 * math.pi) - math.pi)
 							assert(p.Magnitude >= (if b.waiting then 208 else r.inner) - 1.501)
-							assert(p.Magnitude <= (if b.waiting then 218 else r.inner + m.width) + 1.501)
+							assert(p.Magnitude <= (if b.waiting then 232 else r.inner + m.width) + 1.501)
 							assert(math.sin(angle - r.step / 2) * p.Magnitude <= 1.501)
 							assert(r.step / b.count <= math.rad(8))
 						end
@@ -43,37 +57,104 @@ return function(t: any)
 			end
 		end
 		assert(counts[8] and counts[9] and counts[10])
-		print("200 seeds, full body poses", total)
+		print("200 seeds, full body poses", total, "peak fronts", peak)
 	end)
-	t.test("rounded lips stay on filled side through turns, wrap and centre", function()
+	t.test("box corners trail the line by 13 and waves start past 18", function()
+		local m = Maze.generate(1)
+		local layout = Flow.layout(#m.rings)
 		local checks = 0
-		for seed = 1, 6 do
-			local m = Maze.generate(seed)
-			local layout = Flow.layout(#m.rings)
-			for id, c in m.cells do
-				for _, f in { 0.08, 0.5, 0.95 } do
-					local d = c[2] + (c[3] - c[2]) * f
-					local front = Pose.front(layout, id, c, d - c[2])
-					local p = front.Position
-					assert(math.abs(Flow.gap(layout, m.cells, p.X, p.Z, d)) < 0.001)
-					for _, time in { 0, 0.35, 1.2 } do
-						local cf, size = Pose.blob(layout, id, c, d, time, 0)
-						assert(cf and size)
-						for i = -8, 8 do
-							local a = i * math.pi / 16
-							local q = cf * V(size.X / 2 * math.sin(a), 0, -size.Z / 2 * math.cos(a))
-							local gap = Flow.gap(layout, m.cells, q.X, q.Z, d)
-							assert(gap <= 0.001, `seed {seed} cell {id} side {c[1]} gap {gap} sample {i}`)
-							if i == 0 then
-								assert(gap >= -1.001)
+		for _, b in Pose.boxes(layout, m.cells) do
+			local c = m.cells[b.id]
+			for _, x in { 0, 0.5, 4, 13, 15, 18, 22, 30, 45, 65 } do
+				local d = c[2] + x
+				local cf, size = Pose.box(layout, c, b, d, 0)
+				if not b.waiting and x <= 13 then
+					assert(not cf)
+				end
+				if cf then
+					for _, u in { -0.5, 0.5 } do
+						for _, v in { -0.5, 0.5 } do
+							local q = cf * V(size.X * u, -size.Y / 2, size.Z * v)
+							local back
+							if b.waiting then
+								back = d + q.Magnitude - 208
+							elseif b.id == 1 then
+								back = x - 28 + q:Dot(V(math.cos(c[1]), 0, math.sin(c[1])))
+							else
+								local r = layout.rings[layout.ringOf[b.id]]
+								if c[1] == Flow.outer then
+									back = x - r.inner - layout.width + q.Magnitude
+								elseif c[1] == Flow.inner then
+									back = x + r.inner - q.Magnitude
+								else
+									local a = (math.atan2(q.Z, q.X) - (b.id - r.first) * r.step + math.pi)
+											% (2 * math.pi)
+										- math.pi
+									back = x - r.mid * (if c[1] == Flow.low then a else r.step - a)
+								end
 							end
+							assert(back >= 12.999, `box {b.id} back {back}`)
 							checks += 1
 						end
+					end
+					if x <= 18 then
+						local _, later = Pose.box(layout, c, b, d, 1)
+						assert(size.Y == later.Y)
 					end
 				end
 			end
 		end
-		print("lip samples", checks)
+		print("box corners", checks)
+	end)
+	t.test("full and distant fronts follow the source path and stay behind the line", function()
+		local checks = 0
+		for seed = 1, 3 do
+			local m = Maze.generate(seed)
+			local layout = Flow.layout(#m.rings)
+			for id, c in m.cells do
+				for _, f in { 0, 0.08, 0.5, 0.95 } do
+					local d = c[2] + (c[3] - c[2]) * f
+					local line = Pose.front(layout, id, c, d - c[2])
+					if d == 0 then
+						assert(math.abs(line.Position.Magnitude - 208) < 0.001)
+					end
+					for _, time in { 0, 0.35, 1.2 } do
+						local blobs, features = 0, 0
+						local full = time ~= 0.35
+						Pose.draw(layout, m.cells, id, d, time, full, nil, function(n, cf, size)
+							if n == 0 then
+								blobs += 1
+							else
+								features += 1
+							end
+							if n == 5 then
+								assert(cf.Position.Y == 7)
+							end
+							if n == 7 or n == 12 then
+								assert(cf.Position.Y == 14)
+							end
+							if d == 0 or d - c[2] >= 7.6 then
+								if n == 5 or n == 7 then
+									local expected = Pose.front(layout, id, c, d - c[2] - (if n == 5 then 4.2 else 7.6))
+									assert(math.abs((cf.Position - expected.Position):Dot(expected.LookVector)) < 0.001)
+								end
+							end
+							do
+								local normal = cf:VectorToObjectSpace(line.LookVector)
+								local v = V(normal.X * size.X, normal.Y * size.Y, normal.Z * size.Z)
+								local reach = if n > 0 and n <= 4
+									then math.abs(v.X) + math.abs(v.Y) + math.abs(v.Z)
+									else v.Magnitude
+								assert((cf.Position - line.Position):Dot(line.LookVector) + reach / 2 < 0.001)
+								checks += 1
+							end
+						end)
+						assert(blobs == (if full then 28 else 8) and features == (if full then 16 else 0))
+					end
+				end
+			end
+		end
+		print("piece bounds", checks)
 	end)
 	t.test("guard stops one stud short even with a clear camera endpoint", function()
 		local m = Maze.generate(1)

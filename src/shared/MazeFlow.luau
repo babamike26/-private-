@@ -56,7 +56,7 @@ function Flow.build(m: Layout, graph: { { number } }, starts: { number }): { Cel
 	local cells: { Cell } = {}
 	local queue = table.clone(starts)
 	for _, id in starts do
-		cells[id] = { Flow.outer, 0, m.width }
+		cells[id] = { Flow.outer, 0, m.width, 0 }
 	end
 	-- Only completed cells can claim a neighbour. Equal arrivals keep the first entry.
 	while #queue > 0 do
@@ -68,7 +68,7 @@ function Flow.build(m: Layout, graph: { { number } }, starts: { number }): { Cel
 			end
 			local side, length = entry(m, b, a)
 			local finish = start + length
-			cells[b] = { side, start, finish }
+			cells[b] = { side, start, finish, a }
 			local j = #queue
 			while j > 0 and cells[queue[j]][3] < finish do
 				j -= 1

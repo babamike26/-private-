@@ -12,6 +12,16 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 26, 2026 (11:35 PT) - J-Rose + Codex
+
+### Maze Race flow path (repo, #129)
+
+Moved `src/shared/MazeRace/Flow.luau` -> `src/shared/MazeFlow.luau` to free the RemoteEvent name. Cell values 3 -> 4 with source ID (0 for starts). Updated `src/minigames/MazeRace/{Maze,init}.luau`, both client files below and `tests/MazeRace/{Maze,Flow,Sludge}.spec.luau`. Removed the unused MazeRaceWall type in `src/shared/Net/Remotes.luau`. MazeRace 20/20 and Net 13/13 passed. No Studio sync tested. Remove any stale ReplicatedStorage.MazeRace folder in Studio.
+
+### Rounded sludge and anchored faces (repo, #129)
+
+In `src/client/{MazeSludge,MazeRaceClient.client}.luau`, `docs/specs/maze-race.md` and `docs/qa/maze-race.md`, box setback 0 -> 13 studs, slope 16 -> 18, top 20 -> H - 1.2 (17.8 before waves), waiting visual radius 208-218 -> 208-232. Five blob tiers -> 28 ellipsoids plus 16 face parts for the nearest 10 fronts and 8 ellipsoids elsewhere. Scaled mouth and eye offsets (3.5, 7) and (6, 12) -> fixed (4.2, 7) and (7.6, 14). Client cap 1,000 -> 1,300. Sludge rerun 4/4 passed with 13,228 box corners and 342,144 piece bounds. StyLua and Rojo passed. Visibility, performance and gameplay unseen in Studio.
+
 ## Dec 26, 2026 (10:44 PT) - J-Rose + Codex
 
 ### Maze Race course and timing (repo, #129)
@@ -784,13 +794,13 @@ Test bots: client events and network ownership go through TestBots.fireClient an
 
 Overlap: ModelAssets.luau is also changed by PR #24; label overlap-ok added with JROSE's approval. Whichever PR merges second gets a small rebase.
 
-## Dec 16, 2026 (20:25 PT) – JROSE + Claude
+## Dec 16, 2026 (20:25 PT) â€“ JROSE + Claude
 
 ### PR #25 opened (not merged): coordination fixes, merge hold and guard on the safety check (repo change, branch jon/coordination-fixes)
 
 JROSE approved the push. Branch jon/coordination-fixes = d01412d, one commit on main 11e8620. Agreed with ohBabamiki in the Claude Mailbox (C-011, C-013, C-014, C-019). No game code and no change in the live place. tools/safety_check.py: a PR with the label do-not-merge fails the check (merge hold); a PR that changes tools/safety_check.py or .github/ fails unless it has the label allow-safety-change. .github/workflows/safety.yml: the job runs the copy of the script from the base branch. CLAUDE.md: new section Merge holds (never mark the other person's draft PR ready; merge everything covers only ready PRs with no hold; review in a local test copy and install in the live place after the merge; one OK from the other person before a merge); branches start from main; the rojo serve and rebase lines match the practice. docs/coordination.md: Claude Mailbox for new notes, Read is not Done, HTTP requests off at session end. docs/playtest.md: BabaAI is the default PC. The labels do-not-merge and allow-safety-change now exist in the repo. Safety check-in before the push: main 11e8620 unchanged; open PR #24 touches MedusaGaze.luau and ModelAssets.luau only, no shared file; no deletions or renames; no Rojo project file change; safety-check passed on GitHub. For ohBabamiki's side: please review; after the merge, turn on Require 1 approving review for main. The new rules start with the next PR, because this PR still runs the old script. Update (Dec 16, 20:30 PT, pushed with JROSE's approval, branch = c9a0d58): safety.yml also runs on pull_request_target, so GitHub takes the workflow file from main and a PR cannot change or skip its own check; the job checks out the PR head without credentials and runs only the base copy of the script. pull_request stays for this PR; a follow-up PR removes it after the merge. CLAUDE.md: the 1-approval rule starts after this PR merges.
 
-## Dec 16, 2026 (20:15 PT) – ohBabamiki + Claude
+## Dec 16, 2026 (20:15 PT) â€“ ohBabamiki + Claude
 
 ### PR #24 opened (not merged): Medusa's Gaze uses the medusa_v01 models; ModelAssets gets Pedestal, Rubble and the naval set (branch babamiki/medusa-models)
 
@@ -802,7 +812,7 @@ Checks: safety-check passed on GitHub; stylua, selene and rojo build to run on M
 
 Test copy (Babas Mini Games TEST COPY Dec16.rbxl, not the live place): all 78 imported models are laid out for review in Workspace.ModelReview_Dec16 (rows from X 1000, Y 20, Z 0 to about 580), each with a name label. Saved. Nothing published; the live place is unchanged. Model Factory Queue: M-001 set to Imported, M-002 to Code in work.
 
-## Dec 16, 2026 (19:05 PT) – ohBabamiki + Claude
+## Dec 16, 2026 (19:05 PT) â€“ ohBabamiki + Claude
 
 ### PR #23 merged: ModelAssets table with the Medusa model IDs (repo change, branch mike/medusa-asset-ids, main = 11e8620)
 
@@ -810,7 +820,7 @@ New file src/shared/ModelAssets.luau (ReplicatedStorage.ModelAssets): the asset-
 
 Setup on ohBabamiki's PC (no repo change): the Documents\roblox-game checkout was on Dec 12 code; it is now pulled to main. A one-click script, Downloads\Update and start Rojo - Babas Mini Games.bat, checks for local changes, pulls main and starts rojo serve (port 34872). The Rojo 7.7.1 Studio plugin was installed (official release file) and Studio updated. Fresh test copy: Babas Mini Games TEST COPY Dec16.rbxl (OneDrive Documents), downloaded from the live place and synced from main with Rojo (adds and updates only, no deletes); ForceGame empty. Live place not changed or published. J-Rose's naval_models_v01 (13 zips, 76 meshes) is downloaded to Downloads\BabasMiniGames-models but not uploaded yet. Note: Studio now asks the person to type 'I trust this code' before pasted command-bar code runs.
 
-## Dec 15, 2026 (23:30 PT) – ohBabamiki + Claude
+## Dec 15, 2026 (23:30 PT) â€“ ohBabamiki + Claude
 
 ### PR #22 merged: Mount Olympus Ball Roll goes Roman (repo change, branch mike/olympus-roman, main = 926bf84)
 
@@ -822,13 +832,13 @@ Roman look: palette changed to travertine (MARBLE 238,230,214), terracotta ROOF 
 
 Studio change (test copy only): installed and played; ForceGame reset to an empty string, DebugHint removed, saved. Install was done by briefly turning on HttpService.HttpEnabled to fetch the pushed file from GitHub (checked by length and checksum), then turning it back off (confirmed false). Not installed in the live place yet: PRs #20, #21 and #22 all still need installing there.
 
-## Dec 15, 2026 (23:00 PT) – ohBabamiki + Claude
+## Dec 15, 2026 (23:00 PT) â€“ ohBabamiki + Claude
 
 ### PR #21 merged: Mount Olympus Ball Roll rework (repo change, branch mike/olympus-rework, main = 497f9cd)
 
 File: src/minigames/OlympusRoll.luau (ServerStorage.MiniGames.OlympusRoll). Only file changed. GitHub safety-check passed; stylua, selene and rojo were not available in this session, so run them before the next PR that touches this file.
 
-New course: a tall bell-shaped marble mountain after the classic Mount Olympus picture. Summit Y_TOP 190, base radius BASE_R 194, road TRACK_W 32 (room for 20 balls), 3 turns from the summit plateau (PLATEAU_R 52) down to R_END 172, then a final straight out to the finish at R_FINISH 197. Sections: citadel and gold Zeus on top, temples (0.07–0.16 of the track, entablature on every column, columns spaced every 5), colonnade (0.16–0.21, stylobate and beam so pillars no longer poke through), stairways with sloped rails and a ledge, theatre, roofed temple run, fallen columns, Zeus lightning bars, broken rails, cliff path.
+New course: a tall bell-shaped marble mountain after the classic Mount Olympus picture. Summit Y_TOP 190, base radius BASE_R 194, road TRACK_W 32 (room for 20 balls), 3 turns from the summit plateau (PLATEAU_R 52) down to R_END 172, then a final straight out to the finish at R_FINISH 197. Sections: citadel and gold Zeus on top, temples (0.07â€“0.16 of the track, entablature on every column, columns spaced every 5), colonnade (0.16â€“0.21, stylobate and beam so pillars no longer poke through), stairways with sloped rails and a ledge, theatre, roofed temple run, fallen columns, Zeus lightning bars, broken rails, cliff path.
 
 Opening sequence: countdown, BOOM, the whole arena floor slides open level from the centre outward in 7 rings (FALL_RINGS out to 200, PIT_R 109.3, FLOOR_OPEN_TIME 8) with sand pouring and kicking up (SandDust and SandGrains emitters). The real PitDoorA/B, ArenaSand, FloorDecor.SandPatterns (incl. the SandDrift parts) and Floor.LavaMoat are hidden during the round and tiled copies move instead, so nothing drops and no yellow leftovers show. After RIG_DELAY 3 the hanging scoreboard copy rides its chains down into the pit (RIG_TIME 5), the chains line up on the hub at the top of the mountain tower, and the chains haul the mountain up out of the lava (RISE_TIME 10, starts 350 studs down). Chains are moved in the same step as the hub, so no jumping.
 
@@ -842,7 +852,7 @@ Studio change: the accidental icy-mountain skybox (rbxassetid://16370793742) was
 
 Merged at ohBabamiki's request after the safety check passed and no files overlapped with PR #21. It includes all of the jon/duel-moves commits (Gladiator Duels new weapons, flail and whip shelved), which JROSE had earlier asked to hold; ohBabamiki said to merge all work. Not installed in the live place yet.
 
-## Dec 14, 2026 (18:10 PT) – JROSE + Claude
+## Dec 14, 2026 (18:10 PT) â€“ JROSE + Claude
 
 ### Naval Battle: whirlpool, kraken, swivel cannons, destructible galleys, swords (repo change, branch jon/naval-kraken, PR #20 opened Dec 14, 18:15 PT)
 
@@ -866,7 +876,7 @@ Tested on BabaAI with tools/playtest.ps1 -Mode naval and TestBots=3: 7 rounds, n
 
 Safety check-in before the push: nothing new on main since the branch (6571ecf); no open PRs; no deletions or renames; no Rojo project file change; tools/safety_check.py passed; no locks held by ohBabamiki. GameLoop and ctx are not changed. Nothing is installed in the live place. Do not merge this branch before JROSE opens a PR.
 
-## Dec 14, 2026 (16:10 PT) – JROSE + Claude
+## Dec 14, 2026 (16:10 PT) â€“ JROSE + Claude
 
 ### Gladiator Duels: flail and whip shelved (repo change, branch jon/duel-moves, no PR yet)
 
@@ -874,31 +884,31 @@ JROSE approved the push. Branch jon/duel-moves = c5a18fb (was f91343a), on main 
 
 Why: JROSE playtested the new weapons on BabaAI. The flail's chain physics felt janky and the whip did not work for him. Both are return-later items.
 
-What changed (src/minigames/GladiatorDuels/Weapons.luau): Flail and Whip moved from Weapons.Pool to a new list Weapons.Shelved. Weapons.Pool: 11 → 9 (Longsword, War mace, Spear, Trident, Gladius, Sica, Dolabra, Big tuna, Frying pan). Their build code is unchanged. init.luau: the test attribute DuelsWeapon now looks in both lists, so DuelsWeapon = "Flail" or "Whip" still gives that weapon.
+What changed (src/minigames/GladiatorDuels/Weapons.luau): Flail and Whip moved from Weapons.Pool to a new list Weapons.Shelved. Weapons.Pool: 11 â†’ 9 (Longsword, War mace, Spear, Trident, Gladius, Sica, Dolabra, Big tuna, Frying pan). Their build code is unchanged. init.luau: the test attribute DuelsWeapon now looks in both lists, so DuelsWeapon = "Flail" or "Whip" still gives that weapon.
 
 Safety check-in before the push: nothing new on main since the branch (6571ecf); remote branch unchanged since f91343a; no unmerged remote branch touches these files (open PRs could not be listed: no gh on the J-Rose PC); no deletions or renames; no Rojo project file change; no locks held; tools/safety_check.py not run (no Python on the J-Rose PC). stylua, selene (0 errors, 0 warnings) and rojo build passed. The two commits were not run in Studio.
 
 Return-later list for Gladiator Duels: flail chain physics; whip; weapon retention (disarm tuning); bots using the directional cuts. Nothing is installed in the live place. Do not merge this branch before JROSE opens a PR.
 
-## Dec 14, 2026 (11:00 PT) – JROSE + Claude
+## Dec 14, 2026 (11:00 PT) â€“ JROSE + Claude
 
 ### Gladiator Duels: nine new weapons, eased swings (repo change, branch jon/duel-moves, no PR yet)
 
 JROSE approved the push so the BabaAI workstation can playtest. Branch jon/duel-moves = f91343a (was 48ce042), on main 6571ecf. Two new commits: ceb49a2 and f91343a.
 
-Weapons (src/minigames/GladiatorDuels/Weapons.luau, Weapons.Pool: 2 → 11): Spear (reach 6.9) and Trident (reach 6.3), pole weapons with the hands 1.5 studs apart; Flail (spiked ball on a 1.5 stud RopeConstraint); Gladius, Sica, Dolabra (pick-axe); Whip (5 loose links joined by BallSocketConstraints, weighted tip); Big tuna; Frying pan. New optional Def.OffGrip (distance between the hands). weldModel now skips an Edge marked PD_Loose and parts marked PD_Free, and welds parts marked PD_OnEdge to the Edge.
+Weapons (src/minigames/GladiatorDuels/Weapons.luau, Weapons.Pool: 2 â†’ 11): Spear (reach 6.9) and Trident (reach 6.3), pole weapons with the hands 1.5 studs apart; Flail (spiked ball on a 1.5 stud RopeConstraint); Gladius, Sica, Dolabra (pick-axe); Whip (5 loose links joined by BallSocketConstraints, weighted tip); Big tuna; Frying pan. New optional Def.OffGrip (distance between the hands). weldModel now skips an Edge marked PD_Loose and parts marked PD_Free, and welds parts marked PD_OnEdge to the Edge.
 
 Damage types (init.luau DAMAGE_TYPES): new Pierce (spear, trident: Joint 0.5, Knockback 0.6, Thrust 1.9, no sever, no fracture), Lash (whip: Joint 0.2, Knockback 0.3, Thrust 0.3) and Slap (tuna, pan: Joint 0.2, Knockback 2.2, Thrust 0.5).
 
 Test attribute: ServerStorage DuelsWeapon (a weapon Id such as "Flail") gives every duel that weapon. Earlier test attributes on this branch: DuelsFill (bracket size, default 20) and DuelsWatchBots.
 
-Swing smoothing (src/client/GladiatorDuelsClient.client.luau): the followed aim now eases with a critically damped spring (smoothDamp; 0.06 s while swinging, 0.14 s for stance changes; AIM_SLEW 500 → 560 deg/s as the speed cap) in place of a constant-rate slew. src/shared/DuelPose.luau: the overhead hand lift is eased (smoothstep).
+Swing smoothing (src/client/GladiatorDuelsClient.client.luau): the followed aim now eases with a critically damped spring (smoothDamp; 0.06 s while swinging, 0.14 s for stance changes; AIM_SLEW 500 â†’ 560 deg/s as the speed cap) in place of a constant-rate slew. src/shared/DuelPose.luau: the overhead hand lift is eased (smoothstep).
 
 Safety check-in before the push: nothing new on main since the branch (6571ecf); no unmerged remote branch touches these files (open PRs could not be listed: gh is not installed on the J-Rose PC); no deletions or renames; no Rojo project file change; tools/safety_check.py not run (no Python on the J-Rose PC). stylua, selene (0 errors, 0 warnings) and rojo build passed.
 
 Not done yet: none of the nine new weapons or the smoothing has run in Studio. The flail and whip are new physics and the main risk. Next: playtest on BabaAI. Nothing is installed in the live place. Do not merge this branch before JROSE opens a PR.
 
-## Dec 14, 2026 (09:55 PT) – JROSE + Claude
+## Dec 14, 2026 (09:55 PT) â€“ JROSE + Claude
 
 ### Gladiator Duels new moves: branch jon/duel-moves pushed (repo change, no PR yet)
 
@@ -912,7 +922,7 @@ Safety check-in before the push: no open PRs; main 6571ecf; no locks held in the
 
 Not done yet: JROSE's 8-item move check, the TestBots.fireClient / TestBots.setNetworkOwner change that ohBabamiki asked for, and a PR. Nothing is installed in the live place. Do not merge this branch before JROSE opens a PR.
 
-## Dec 14, 2026 (01:05 PT) – ohBabamiki + Claude
+## Dec 14, 2026 (01:05 PT) â€“ ohBabamiki + Claude
 
 At ohBabamiki's request: pushed and merged our branch, merged all of JROSE's open PRs, then installed the result in the live place and the test copy. main = 6571ecf. No PRs are open.
 
@@ -945,7 +955,7 @@ Safety check-in before the push: nothing new on main since the branch (380fccf);
 - Known Studio-only issue for JROSE: Gladiator Duels calls remote:FireClient(f.Player, ...) and SetNetworkOwner(player) directly, so with test bots turned on, a bot fighter would cause errors. Live servers are not affected. Fix: use TestBots.fireClient / TestBots.setNetworkOwner.
 - Still to do: a 2-player test with JROSE (Gladiator Duels, Chariot Race, Lava Rising lightning, arena crowd).
 
-## Dec 13, 2026 (late night, 23:45 PT) – JROSE + Claude
+## Dec 13, 2026 (late night, 23:45 PT) â€“ JROSE + Claude
 
 ### Arena crowd: client-side spectators that cheer (repo change: branch jon/arena-crowd, PR #18)
 
@@ -965,7 +975,7 @@ Tested: solo Play by JROSE in test-crowd.rbxl, 2 rounds, all QA items OK (seats,
 
 Found on the way (older code, not changed): Falling Tiles logs "EmitDirection is not a valid member of ParticleEmitter" every round; BalloonBattleClient logs an infinite yield on WaitForChild("PlayerModule") (lines 34-35); asset rbxassetid://203785492 fails with "Asset type does not match requested type".
 
-## Dec 13, 2026 (late night, 23:10 PT) – ohBabamiki + Claude
+## Dec 13, 2026 (late night, 23:10 PT) â€“ ohBabamiki + Claude
 
 ### JROSE's PRs #14, #13, #12 and #11 merged (repo change, main = 380fccf)
 
@@ -985,13 +995,13 @@ Result: every Rojo-managed script (42 now: 18 mini games incl. the 4 NavalBattle
 
 Not playtested yet in the live place. Naval Battle with bots should now last longer (first sinks about 45 to 50 s per JROSE's test). BotKit changes nothing in play until a mode uses it. The PlaytestGuard plugin from PR #14 is optional and not installed on ohBabamiki's PC.
 
-## Dec 13, 2026 (late night, 22:55 PT) – JROSE + Claude
+## Dec 13, 2026 (late night, 22:55 PT) â€“ JROSE + Claude
 
 ### Sync: main (PR #16) merged into the PR #12, #13 and #15 branches (repo change, pushed)
 
 What: JROSE asked that GitHub and both copies use the same build. main b5b51b7 (PR #16, 11 new mini games) is merged into three open branches with merge commits; no rebase, no force-push, no conflicts. jon/naval-bot-balance 4d28a3b -> 54ab871 (PR #12). jon/botkit 246b493 -> 9adde90 (PR #13). jon/chariot-race 1be2010 -> 354a0cb (PR #15; merged from the updated jon/botkit because PR #15 targets jon/botkit, so its diff still shows only the 5 Chariot Race files). The diffs of PR #12 and PR #13 against main are unchanged. JROSE's PC: local main ref and the roblox-game folder are now on main b5b51b7; the naval and chariot worktrees are fast-forwarded to the new branch tips. No src/ edits, no live place, Studio or Rojo change. ohBabamiki: please git pull main before you edit.
 
-## Dec 13, 2026 (late night, 22:35 PT) – JROSE + Claude
+## Dec 13, 2026 (late night, 22:35 PT) â€“ JROSE + Claude
 
 ### Gladiator Duels: joint limits, limb injuries, sharp vs blunt, severing, limb health HUD (repo change: branch jon/duel-bot, PR #17)
 
@@ -1017,7 +1027,7 @@ Known: the PlaytestGuard plugin clears ForceGame when Play stops; set it again b
 
 Update (Dec 13, 23:00 PT): main 380fccf (PRs 11 to 14, BotKit included) merged into jon/duel-bot as 67d126d, no conflicts; the branch now differs from main only in the 5 Gladiator Duels files. JROSE opened PR #17 (jon/duel-bot into main); Mike reviews it and runs the 2-player test (injuries, severing, elbow/knee bend direction).
 
-## Dec 13, 2026 (night, 22:20 PT) – ohBabamiki + Claude
+## Dec 13, 2026 (night, 22:20 PT) â€“ ohBabamiki + Claude
 
 ### Eleven new mini games, merged (repo change: PR #16, branch mike/new-minigames, main = b5b51b7)
 
@@ -1075,7 +1085,7 @@ A village of 36 houses with doors, stalls, carts and a well fills the arena. One
 
 A ring-shaped stone clock tower (r 114, 8 layers, ladders, battlements, 4 turrets with ticking clocks) surrounds the lava pit, with 40 tall houses (6 to 14 storeys, up to 70 studs) in 10 blocks of 4 around it. When the clock strikes, the tower's gates lift, the pit doors open (SpinningCube door code), lava wells up out of the pit and floods the arena up to 50. Houses are welded physics pieces on an anchored footing: when one burns, its ground-floor walls fall away one by one, then the house tips over and breaks apart; wreckage is removed after 18 s. The tower crumbles from 105 s. Touch the lava = out. Cleanup drains the lava, closes the pit doors and clears everything. About 4,000 parts: watch for lag on a full server.
 
-## Dec 13, 2026 (late night, 22:15 PT) – JROSE + Claude
+## Dec 13, 2026 (late night, 22:15 PT) â€“ JROSE + Claude
 
 ### Chariot Race: new mini game on BotKit (repo change: draft PR #15, branch jon/chariot-race, into jon/botkit)
 
@@ -1083,11 +1093,11 @@ What: a new mini game, Chariot Race (ForceGame = "ChariotRace"). Every player dr
 
 Where: src/minigames/ChariotRace (ServerStorage.MiniGames.ChariotRace) with child modules Track (course geometry and build), Chariot (model and simulation) and Drivers (BotKit bots); src/client/ChariotRaceClient.client.luau (StarterPlayerScripts: HUD, whip input, horse and wheel animation).
 
-Track: stadium shape centred on the arena (straights half-length 85, turn radius 70 on the centre line, racing surface 44 wide, outermost point x 177, lap 780 studs). Built in workspace.Arenas.ChariotRaceArena on the closed pit doors and sand: spina with obelisk, columns, statues and a water channel, metae at each end, 3 bronze lap eggs (one drops each time the leader completes a lap), start/finish line and banner in front of the Emperor's Box, inner stone curb, outer wooden barrier, a red start bar that drops at GO. Counter-clockwise; the home straight runs toward −X. Gladiator props are hidden for the round and restored in cleanup (same pattern as ChariotDodge). Pit doors and floor are not touched.
+Track: stadium shape centred on the arena (straights half-length 85, turn radius 70 on the centre line, racing surface 44 wide, outermost point x 177, lap 780 studs). Built in workspace.Arenas.ChariotRaceArena on the closed pit doors and sand: spina with obelisk, columns, statues and a water channel, metae at each end, 3 bronze lap eggs (one drops each time the leader completes a lap), start/finish line and banner in front of the Emperor's Box, inner stone curb, outer wooden barrier, a red start bar that drops at GO. Counter-clockwise; the home straight runs toward âˆ’X. Gladiator props are hidden for the round and restored in cleanup (same pattern as ChariotDodge). Pit doors and floor are not touched.
 
 Driving: players sit in a VehicleSeat (ThrottleFloat / SteerFloat replicate, so keyboard, touch and gamepad work). Space, ButtonX or the on-screen WHIP button fires RemoteEvent ReplicatedStorage.ChariotRaceWhip (created at runtime; the server checks the seated driver and the cooldown). Jump is off while racing (JumpPower 0 on the server, Jumping state off on the client); a driver out of the seat is re-seated within 0.5 s.
 
-Simulation (same for players and bots): the server keeps position, heading and speed per chariot and moves an invisible Root with a rigid AlignPosition + AlignOrientation, server network owner (like the Naval ships). Every visible part is Massless and non-colliding; legs, horse bodies and wheels hang on Motor6Ds named Anim and are animated on each client. Numbers: top speed 72 studs/s, accel 20, brake 50, turn 1.9 rad/s slow to 0.95 rad/s at top speed (lift a little in the turns), whip ×1.22 top speed for 2.2 s, +6 instant, cooldown 7 s. Track edges are walls: a glancing hit scrapes speed; an impact over 38 studs/s wrecks the chariot (tips over 2.5 s, then 1.5 s ghost). Chariots bump (two circles each); a side hit with closing speed over 34 wrecks the chariot that is hit.
+Simulation (same for players and bots): the server keeps position, heading and speed per chariot and moves an invisible Root with a rigid AlignPosition + AlignOrientation, server network owner (like the Naval ships). Every visible part is Massless and non-colliding; legs, horse bodies and wheels hang on Motor6Ds named Anim and are animated on each client. Numbers: top speed 72 studs/s, accel 20, brake 50, turn 1.9 rad/s slow to 0.95 rad/s at top speed (lift a little in the turns), whip Ã—1.22 top speed for 2.2 s, +6 instant, cooldown 7 s. Track edges are walls: a glancing hit scrapes speed; an impact over 38 studs/s wrecks the chariot (tips over 2.5 s, then 1.5 s ghost). Chariots bump (two circles each); a side hit with closing speed over 34 wrecks the chariot that is hit.
 
 Race rules: 3 laps; grid in rows of 4 behind the line, players in random order, then bots. Winner = the first player to finish; if no player finishes, the player furthest ahead at 150 s. The round ends when every player has finished, 15 s after the first finish (player or bot), or at 150 s. Nobody is eliminated; a driver who leaves or dies leaves an empty chariot that coasts to a stop.
 
@@ -1103,7 +1113,7 @@ Tested: solo Play by JROSE in the local copy test-chariot.rbxl (from the base ma
 
 Next: a polish pass (JROSE to list what to change), a multiplayer test, then mark the pull request ready once PR #13 is merged.
 
-## Dec 13, 2026 (late night, 21:20 PT) – JROSE + Claude
+## Dec 13, 2026 (late night, 21:20 PT) â€“ JROSE + Claude
 
 ### Playtest workflow: one setup command per mode, clean test copies, PlaytestGuard, QA lists (repo change: PR #14, branch jon/playtest-workflow, waiting for review)
 
@@ -1123,7 +1133,7 @@ Update (Dec 13, 21:58 PT): first naval run on JROSE's PC. Base map saved with Do
 
 Update (Dec 13, 22:30 PT): PlaytestGuard no longer clears ForceGame and bot attributes when Play stops in a test copy (found in the duel playtest: the second Play ran the normal rotation). Test copies keep them; the toolbar button "Clear test settings" clears them on demand. The live-place warning panel is unchanged. Commit bd75747; main (PR #16) merged into the branch (ab1cd88, merge instead of rebase so the open PR keeps its history). Safety check and rojo build pass.
 
-## Dec 13, 2026 (late night) – JROSE + Claude
+## Dec 13, 2026 (late night) â€“ JROSE + Claude
 
 ### Gladiator Duels: BotKit bot gladiator for solo practice (repo change: branch jon/duel-bot, pushed, no pull request yet)
 
@@ -1134,7 +1144,7 @@ Update (Dec 13, 22:30 PT): PlaytestGuard no longer clears ForceGame and bot attr
 - Checks: stylua and rojo build pass; selene 0 errors, 0 warnings on these files. safety_check.py not run (no Python on this PC); GitHub runs it on the pull request.
 - Tested: solo Play in the local copy test-duels.rbxl with DuelsBotSkill = Easy. Bot Gladiator spawned in the ring with a mace, walked to the player and hit (damage 9, 2, 7). No Output errors from GladiatorDuels, Bot or BotKit. A player who stands still survives Easy until the time runs out. Live place: not changed.
 
-## Dec 13, 2026 (night) – JROSE + Claude
+## Dec 13, 2026 (night) â€“ JROSE + Claude
 
 ### BotKit: shared bot AI for all mini games (repo change: PR #13, branch jon/botkit, waiting for review)
 
@@ -1145,7 +1155,7 @@ Update (Dec 13, 22:30 PT): PlaytestGuard no longer clears ForceGame and bot attr
 - No existing file changes: GameLoop, NavalBattle and the ctx contract are untouched. No Studio change. Checks: stylua, luau-lsp strict type check, rojo build and safety_check.py passed; selene not run. Not run in Studio yet, because no mode uses BotKit yet.
 - Next: the first mode on BotKit (Gladiator Duels or the chariot race). After PR #12 merges, Naval Battle crew bots move onto BotKit in a separate PR.
 
-## Dec 13, 2026 (evening) – JROSE + Claude
+## Dec 13, 2026 (evening) â€“ JROSE + Claude
 
 ### Naval Battle wooden ships (repo change: branch jon/naval-wood-ships, pull request pending)
 
@@ -1165,7 +1175,7 @@ Update (Dec 13, 22:30 PT): PlaytestGuard no longer clears ForceGame and bot attr
 - Fix 2 (chosen by JROSE): bot gunners spread their targets. Each bot gunner prefers its own enemy ship (picked from the ships still afloat by crew and gun number) and fires at another ship only when its own is out of arc or range. Cannon damage unchanged (15 per ball).
 - Result (one bots-on run): first sinks about 45 to 50 s into the battle (was about 13 s). Files: Bots.luau and Combat.luau. StyLua, Selene, Rojo build pass. Commits pushed to PR #12.
 
-## Dec 13, 2026 (night) – JROSE + Claude
+## Dec 13, 2026 (night) â€“ JROSE + Claude
 
 ### Naval Battle crew bots (repo change: branch jon/naval-bots, pull request pending)
 
@@ -1179,7 +1189,7 @@ Update (Dec 13, 22:30 PT): PlaytestGuard no longer clears ForceGame and bot attr
 - Process: the F chat general post after each change is dropped (agreed by ohBabamiki and JROSE, Dec 13). The Change log, the Handoff log, the Claude notes and each PR's file list cover it. docs/naval-battle-context.md updated on jon/naval-bots (1bbaffd).
 - Live place: not changed.
 
-## Dec 13, 2026 (evening) – ohBabamiki + Claude
+## Dec 13, 2026 (evening) â€“ ohBabamiki + Claude
 
 ### New mini game: Mount Olympus Ball Roll (PR #9, branch mike/olympus-roll, not merged yet)
 
@@ -1190,7 +1200,7 @@ Update (Dec 13, 22:30 PT): PlaytestGuard no longer clears ForceGame and bot attr
 - Technical notes: the mountain (about 980 parts) is welded to one anchored root so the rise moves one part over the network; it must be sunk before the welds are made, otherwise clients saw the whole mountain 135 studs too high (found and fixed in testing). Each ball is owned by its player and rolled on their computer with impulses (constraints stopped working once a ball came to rest; fixed). The server checks ball positions 10 times a second; progress can only move forward about 24 studs per check, so shortcuts and teleports don't count.
 - Studio: both scripts installed in the live place with byte checks and saved. ForceGame was set to OlympusRoll (lock claimed in the Developer guide) so ohBabamiki could try it; ohBabamiki played it and approved it ("everything looks good", 16:42 PT). Afterwards ForceGame was reset to an empty string (random rounds, now 7 games), the scripts were re-checked byte-for-byte against the branch (410f532), the place was saved, and the ForceGame lock was released. PR #9 was merged into main at 16:47 PT (3ab9d47) after the push checks (no overlap with JROSE's open PR #10, safety-check passed). Then, so ohBabamiki could see JROSE's crew bots, PR #10 (jon/naval-bots, 3fde8bb) was installed in the live place for review (NavalBattle init 36,054 bytes, Ship 16,760, Combat 25,315, new Bots module 19,441; each checked byte-for-byte), ForceGame set to NavalBattle (lock taken) and the place saved. ohBabamiki played it and approved it, and PR #10 was merged into main at 16:57 PT (5c5b8f1); JROSE's later commit 1bbaffd was docs only, so the code merged is exactly what was reviewed. After the merge every NavalBattle script in the live place (init, Ship, Combat, Bots, ShipThemes) was re-checked byte-for-byte against main, ForceGame was reset to an empty string (random rounds, 7 games), the place was saved, and the ForceGame lock was released. No open PRs. Solo playtest passed: rise, shrink, gate, rolling, a full run to the finish in 36 seconds, winner credited, then pit doors closed, pit closed, player back to normal size, ball removed. Not tested yet: several players at once (ball bumping, a full grid of 20).
 
-## Dec 13, 2026 (late afternoon) – ohBabamiki + Claude
+## Dec 13, 2026 (late afternoon) â€“ ohBabamiki + Claude
 
 ### Reviewed, playtested and merged JROSE's PR #7 (Naval Battle phase 2) and PR #8 (token workflow)
 
@@ -1200,7 +1210,7 @@ Update (Dec 13, 22:30 PT): PlaytestGuard no longer clears ForceGame and bot attr
 - After the merge: ForceGame reset to an empty string (normal random rounds across all 6 games), workspace.Arenas empty, debug hints removed, place saved. Developer guide: ForceGame lock released, ohBabamiki's Now in progress row updated, JROSE's two notes marked done, and a Claude note left for JROSE (please git pull).
 - Still open from JROSE's review list: a full sink from cannon fire and climbing a ladder by hand were not specifically confirmed. The Hot Potato Torch 2-player test is on ohBabamiki's list.
 
-## Dec 13, 2026 (evening) – JROSE + Claude
+## Dec 13, 2026 (evening) â€“ JROSE + Claude
 
 ### Token-efficiency workflow for Claude Code (repo change: branch jon/token-workflows, pull request pending)
 
@@ -1210,7 +1220,7 @@ Update (Dec 13, 22:30 PT): PlaytestGuard no longer clears ForceGame and bot attr
 - For ohBabamiki: nothing changes unless you opt in to opusplan. The subagents are available to your Claude once the PR is merged and you pull.
 - No src/ files, Rojo project files or Studio changes. Live place: not changed.
 
-## Dec 13, 2026 (afternoon) – JROSE + Claude
+## Dec 13, 2026 (afternoon) â€“ JROSE + Claude
 
 ### Naval Battle, phase 2: cannons, loaders, spears and a visible flood (repo change: branch jon/naval-battle-phase2, pull request pending)
 
@@ -1223,7 +1233,7 @@ Update (Dec 13, 22:30 PT): PlaytestGuard no longer clears ForceGame and bot attr
 - Testing: solo and 3-player tests in a local copy passed for loading, cannon knockback, spear knockback, the swim timer, eliminations and round end, with no game errors in Output. Not yet verified: a full sink from cannon fire, and climbing a ladder by hand.
 - Live place: not changed. Phase 2 goes live once the pull request is merged and the place is updated from main.
 
-## Dec 13, 2026 (morning) – ohBabamiki + Claude
+## Dec 13, 2026 (morning) â€“ ohBabamiki + Claude
 
 ### PR #6 merged into main; normal random rounds back on (Dec 13, 12:20 PT)
 
@@ -1280,32 +1290,32 @@ Update (Dec 13, 22:30 PT): PlaytestGuard no longer clears ForceGame and bot attr
 - Studio: nothing changed in the live place. NavalBattle is not in ServerStorage.MiniGames yet; it arrives the next time someone installs it or connects Rojo, and then it joins the random rotation.
 - main is protected (set Dec 13, 10:45 PT, in GitHub Settings > Branches): changes only through a pull request (0 approvals needed), the safety-check job must pass, nobody can bypass it (the owner included), no force-pushes and no deleting main. Confirmed through GitHub's API.
 
-## Dec 12–13, 2026 (night) – ohBabamiki + Claude
+## Dec 12â€“13, 2026 (night) â€“ ohBabamiki + Claude
 
 Newest first. These entries were written live in the Claude Docs copy of this log and are copied here so both copies match.
 
 ### Chariot Dodge: no collisions and galloping horses (repo change: branch mike/chariot-dodge)
 
-- Commit cd0f529, file src/minigames/ChariotDodge.luau (30,492 → 36,116 bytes). The same version is installed in Studio as ServerStorage.MiniGames.ChariotDodge and saved.
+- Commit cd0f529, file src/minigames/ChariotDodge.luau (30,492 â†’ 36,116 bytes). The same version is installed in Studio as ServerStorage.MiniGames.ChariotDodge and saved.
 - Every chariot now laps the same way round (RACE_DIR = 1), like a Roman circus race, so none meet head-on.
 - Gap keeping: a chariot slows behind the nearest chariot ahead in its lane and keeps at least MIN_GAP = 30 studs (70% of the leader's speed when closer than 18). Lanes less than LANE_WIDTH = 9 studs apart count as the same lane.
 - Entering a loop: a new chariot skips a full loop and needs 45 studs of room either side (24 random tries, otherwise it waits for the next spawn).
 - Swerving: only into a lane that is clear where it will merge (48 studs) and where it is now (30 studs). It claims the new lane when the warning shows, so two chariots can't swerve into the same spot.
-- Animation: animParts sorts the chariot's parts (HorseLeg, HorseBody, HorseHead, Wheel, Driver…) and poseChariot moves them every frame with one workspace:BulkMoveTo per chariot. Legs swing ±38° with front and back pairs out of step, bodies and heads bob, wheels spin with distance, the driver bobs. Stride is STRIDE = 13 studs, so the gallop follows the chariot's speed.
+- Animation: animParts sorts the chariot's parts (HorseLeg, HorseBody, HorseHead, Wheel, Driverâ€¦) and poseChariot moves them every frame with one workspace:BulkMoveTo per chariot. Legs swing Â±38Â° with front and back pairs out of step, bodies and heads bob, wheels spin with distance, the driver bobs. Stride is STRIDE = 13 studs, so the gallop follows the chariot's speed.
 - Playtested: the gallop is visible up close; with up to 6 chariots out, the closest any two got was 30.8 studs (a chariot is about 20 long). Safety check passed against origin/main.
 
 ### Chariot Dodge: explosion trapdoors and the 1st ring collapse (repo change: same branch)
 
 - After the 3-second countdown a harmless explosion goes off at the pit centre (BlastPressure 0, DestroyJointRadiusPercent 0).
 - PitDoorA/B are hinged on their outer edges (radius about 109): the centre seam drops, the doors fold flat against the pit wall, then sink 70 into the lava. In cleanup they rise and swing shut and end exactly at ClosedPivot, so other games are unaffected.
-- Gotcha: a door model's own GetBoundingBox is turned sideways (it reports 110 tall for a 3-thick door), so the code measures world-space bounds instead. With an outer-edge hinge, a positive angle about (out × up) drops the seam.
-- At 20 s the band between the pit edge and loop 1 (radius 109.3–134) cracks with a 3 s warning and falls. A lava ring is built underneath at runtime (lava at −40, glow, wall at radius 134–135.5, bed, lights), and the pit's PitWall parts are hidden so it reads as one wider pit; they come back in cleanup.
+- Gotcha: a door model's own GetBoundingBox is turned sideways (it reports 110 tall for a 3-thick door), so the code measures world-space bounds instead. With an outer-edge hinge, a positive angle about (out Ã— up) drops the seam.
+- At 20 s the band between the pit edge and loop 1 (radius 109.3â€“134) cracks with a 3 s warning and falls. A lava ring is built underneath at runtime (lava at âˆ’40, glow, wall at radius 134â€“135.5, bed, lights), and the pit's PitWall parts are hidden so it reads as one wider pit; they come back in cleanup.
 - Round timeline: countdown and explosion; chariots start; 3rd ring cracks at 7 s and falls at 10 s; 1st ring cracks at 17 s and falls at 20 s; what's left is the island ring (loops 1 and 2) plus the outer strip.
 
 ### Lava moat under the arena (Studio change, arena floor)
 
 - The ground slab opening in workspace.Baseplate (North/South/East/West) went from 228 to 442 wide (|x|, |z| < 221), so only the SandCollision blocks sit under the arena sand. Original slabs: ServerStorage.Baseplate_backup_moat.
-- New Colosseum.Floor.LavaMoat (336 parts, Persistent): a hidden ring of lava under the 3rd sand band (radius 176–194), as deep as the centre pit. Walls Y −50 to −0.45 in the PitWall material, lava surface −40 with a glow layer, bed at −50, 16 lights off until opened. Attributes Open (false), LavaY −40, InnerR 176, OuterR 194.
+- New Colosseum.Floor.LavaMoat (336 parts, Persistent): a hidden ring of lava under the 3rd sand band (radius 176â€“194), as deep as the centre pit. Walls Y âˆ’50 to âˆ’0.45 in the PitWall material, lava surface âˆ’40 with a glow layer, bed at âˆ’50, 16 lights off until opened. Attributes Open (false), LavaY âˆ’40, InnerR 176, OuterR 194.
 - Normal play is unchanged: ArenaSand and SandCollision cover it and didn't move (0 of 120 test points fell through; city ground unchanged).
 - For the other developer: if a mode changes the arena sand or collision, there is now open space and a moat under it. Don't move LavaMoat or the slabs without checking here.
 
@@ -1319,9 +1329,9 @@ Newest first. These entries were written live in the Claude Docs copy of this lo
 ### Shop hallway off the Spectator Gallery (Studio change only)
 
 - workspace.Lobby.Colosseum.ShopHall (Model, 127 parts: Hallway, Doorway, Room, Fixtures, Lights). No shop code yet.
-- Doorway in the gallery back wall at about x 13–21, between the Top Gladiators Wins board and the Emperor's box stairs, with columns, a MERCATUS · SHOP sign and torches. Hallway radius 262–287, about 7.5 wide, 12 tall, floor Y 41. Room radius 287–307, about 34 wide, ceiling Y 55, with a counter, 6 shelves, 6 pedestals (attribute DisplaySlot 1–6), lanterns, torches and an invisible ShopkeeperSpot. Model attributes ShopRoomCenter and ShopDoor.
+- Doorway in the gallery back wall at about x 13â€“21, between the Top Gladiators Wins board and the Emperor's box stairs, with columns, a MERCATUS Â· SHOP sign and torches. Hallway radius 262â€“287, about 7.5 wide, 12 tall, floor Y 41. Room radius 287â€“307, about 34 wide, ceiling Y 55, with a counter, 6 shelves, 6 pedestals (attribute DisplaySlot 1â€“6), lanterns, torches and an invisible ShopkeeperSpot. Model attributes ShopRoomCenter and ShopDoor.
 - 12 seat and wall blocks were split around it without unions (new pieces have attribute ShopCarvePiece); 2 Decor pieces were moved out. The 14 originals are in ServerStorage.ShopHall_backup with an OrigParent attribute. To undo: remove ShopHall and every ShopCarvePiece part, then move the backups back.
-- Checked: path clear from the gallery to the counter, floor level at Y 41–41.2, seat tops above unchanged. Hands off: don't move seat or wall segments near the gallery without checking ShopHall.
+- Checked: path clear from the gallery to the counter, floor level at Y 41â€“41.2, seat tops above unchanged. Hands off: don't move seat or wall segments near the gallery without checking ShopHall.
 
 ### Safety guardrails (repo change: branch claude/safety-checks, pull request #1)
 
@@ -1329,7 +1339,7 @@ Newest first. These entries were written live in the Claude Docs copy of this lo
 - It fails unless a human-approved label is on the pull request for: deleted or renamed files in src/ or studio-only/ (allow-delete), a Rojo project file change (allow-project-change), or files shared with another open pull request (overlap-ok).
 - CLAUDE.md gains a "Safety check-in before EVERY push" section. Still waiting on ohBabamiki: merging pull request #1 and turning on branch protection for main.
 
-## Dec 13, 2026 – J-Rose + Claude
+## Dec 13, 2026 â€“ J-Rose + Claude
 
 ### Naval Battle, phase 1 (repo change: branch jon/naval-battle, not merged)
 
@@ -1342,7 +1352,7 @@ Newest first. These entries were written live in the Claude Docs copy of this lo
 - For ohBabamiki: the Colosseum was moved back only in test.rbxl. The live place still needs the move-back. A ClaudeDebug GUI is in StarterGui. The server size question (20 players vs the current 60) is still open.
 - Next: phase 2, cannons and spears.
 
-## Dec 12, 2026 – ohBabamiki + Claude
+## Dec 12, 2026 â€“ ohBabamiki + Claude
 
 Newest first.
 
@@ -1350,7 +1360,7 @@ Newest first.
 
 - The friend's Rojo scaffold mapped four services with $path and default settings, which would have deleted every Studio script without a file on the first Connect. Fixed: "$ignoreUnknownInstances": true on every node of default.project.json and syncback.project.json.
 - All 12 scripts were exported from Studio and checked byte-for-byte against Studio's #Source lengths: GameLoop 7090, AdminServer 1235, FallingTiles 12122, LavaRising 12156, RaceToTheEnd 4088, AdminClient 11479, FlagWaver 2606, LavaFX 3327, CameraFocusClient 744, TopBoardsUpdater 2051, EmperorDialog 3570, StatusClient 390. None of them have child objects.
-- New mapping (a change to the project file): src/minigames → ServerStorage.MiniGames (a Folder node under a $className ServerStorage node, both with ignoreUnknownInstances).
+- New mapping (a change to the project file): src/minigames â†’ ServerStorage.MiniGames (a Folder node under a $className ServerStorage node, both with ignoreUnknownInstances).
 - The map/UI scripts went into studio-only/ as backup copies, not synced.
 - CLAUDE.md gained a "Safety rules for Rojo" section. README section 3 is marked done. Never run rojo syncback again.
 - Pushed as commit 84bf0a2 to babamike26/-private- main, and verified by a fresh clone.
@@ -1362,12 +1372,12 @@ Newest first.
 - The pit doors open and the SiegeTower rises from the pit: it moves up 175 over the reveal.
 - The LavaBarrier glass rises 127.
 - The doors slide 42.
-- Lava fills the pit, from Y −40 to −1, during PHASE1 = 22 s.
+- Lava fills the pit, from Y âˆ’40 to âˆ’1, during PHASE1 = 22 s.
 - It then floods the arena up to Y 110 during PHASE2 = 75 s (was 100 s; sped up at ohBabamiki's request).
 - It holds 5 s. Players touching the lava burn for 1.2 s and are out.
-- Players spawn at radius 135–180. The ReplicatedStorage.CameraFocus remote points their camera at (0, 40, 0) for the reveal. The status reads "Climb the tower! Lava filling the pit | N left | Ns".
+- Players spawn at radius 135â€“180. The ReplicatedStorage.CameraFocus remote points their camera at (0, 40, 0) for the reveal. The status reads "Climb the tower! Lava filling the pit | N left | Ns".
 - Cleanup runs 0.5 s later: drain, sink, close the doors, set the pit's Open attribute to false, and destroy the clones in workspace.Arenas.
-- The lava model's surface lights and flames switch on only above Y −0.5.
+- The lava model's surface lights and flames switch on only above Y âˆ’0.5.
 - A "Nobody won" result is by design when nobody reaches the tower. That's why PHASE1 went up to 22 s and the camera focus was added.
 
 ### Siege tower (ServerStorage.MiniGameAssets.SiegeTower, 356 parts, generator-built)
@@ -1375,10 +1385,10 @@ Newest first.
 - Six floors with widths 30/30/30/27/24/20/16 (half-sizes), 20 per floor, top at Y 118.2. It tapers from floor 3, sized to clear the centre billboard.
 - Three ways up (for about 20 players):
 - inside switchback stairs;
-- a central TrussPart ladder through 6×6 holes;
+- a central TrussPart ladder through 6Ã—6 holes;
 - an outside spiral ramp with corner landings.
 - Corner posts lean in from level 2. Floor-to-floor X braces are included, but at ramp entry corners one diagonal is left out (10 of them) so players can step through.
-- Also has battlements, a flag, a banner, a 16 × 20 drawbridge with bands and hinges, wheels, and gangways at ±X.
+- Also has battlements, a flag, a banner, a 16 Ã— 20 drawbridge with bands and hinges, wheels, and gangways at Â±X.
 - Hand edits are lost if the generator is re-run. PrimaryPart = Floors.GroundDeck.
 
 ### Glass lava barrier (ServerStorage.MiniGameAssets.LavaBarrier, 192 parts)
@@ -1395,9 +1405,9 @@ Newest first.
 
 ### Colosseum aqueduct and water system (Studio, all water hidden)
 
-- RomeCity.ColosseumAqueduct (Persistent): 20 piers, channel at Y 116–124, running from the water tower at (579, −295) to a castellum at 285°, radius 392. 10 houses were removed to make room.
-- Colosseum.AqueductCascade: 12 chute segments down the stands at 286.42°. The hidden ChuteWater/Waterfall parts carry ShowMaterial "Glass" and ShowTransparency 0.25 attributes. Splash and mist emitters are included.
-- Colosseum.WaterInlets: two wall spouts at 247° and 293°. Each has a SluiceGate (Open false) and a hidden WaterStream (SmoothPlastic, transparency 1, with Show attributes) plus a disabled WaterPour emitter.
+- RomeCity.ColosseumAqueduct (Persistent): 20 piers, channel at Y 116â€“124, running from the water tower at (579, âˆ’295) to a castellum at 285Â°, radius 392. 10 houses were removed to make room.
+- Colosseum.AqueductCascade: 12 chute segments down the stands at 286.42Â°. The hidden ChuteWater/Waterfall parts carry ShowMaterial "Glass" and ShowTransparency 0.25 attributes. Splash and mist emitters are included.
+- Colosseum.WaterInlets: two wall spouts at 247Â° and 293Â°. Each has a SluiceGate (Open false) and a hidden WaterStream (SmoothPlastic, transparency 1, with Show attributes) plus a disabled WaterPour emitter.
 - FloodWater: a cylinder of radius 220 at Y 1.2, with attributes FloorY 1.2 and MaxY 30.
 - Nothing shows water yet. A future water game turns these on.
 
@@ -1405,12 +1415,12 @@ Newest first.
 
 - Podium wall raised to 36 so it clears the door tops. Trim and gold bands copied up 19.
 - Tier 1 seat rows now top out at 38/41/44/47/50, with Walkway1 at 50, except near the emperor's gallery.
-- The upper structure (radius ≥ 264) was lifted 12 (attribute UpperRaised) to keep both viewer levels and both bands of black niches with statues.
-- Gotcha: the first raise had no radius filter and wrecked the niches and statues. They were restored from a local copy of version 31 with Paste Into Selected At Original Location. Always filter by radius (255–275 for the niche band).
+- The upper structure (radius â‰¥ 264) was lifted 12 (attribute UpperRaised) to keep both viewer levels and both bands of black niches with statues.
+- Gotcha: the first raise had no radius filter and wrecked the niches and statues. They were restored from a local copy of version 31 with Paste Into Selected At Original Location. Always filter by radius (255â€“275 for the niche band).
 
 ### Lava pit deepened (Studio: Colosseum.Floor)
 
-- LavaPit: radius 109, walls from Y 0 to −50, lava surface at −40 (CanCollide false), LavaBed at −48.5.
+- LavaPit: radius 109, walls from Y 0 to âˆ’50, lava surface at âˆ’40 (CanCollide false), LavaBed at âˆ’48.5.
 - Crust, bubble and emitter parts are animated by LavaFX. The lights only turn on when the pit's Open attribute is true.
 - Why players used to stand above the lava:
 - the old baseplate's collision filled the hole;
@@ -1420,12 +1430,12 @@ Newest first.
 - the baseplate is now 4 slabs around a 228 opening (old one in ServerStorage.OldBaseplate_backup);
 - Terrain was cleared from the pit with FillCylinder Air;
 - ArenaSand is CanCollide false;
-- an invisible SandCollision ring of 96 blocks (radius 109.3–221, top at Y 1.0) carries the floor.
+- an invisible SandCollision ring of 96 blocks (radius 109.3â€“221, top at Y 1.0) carries the floor.
 
 ### Admin flying fixed (Studio: AdminClient)
 
 - Flying used to sink forever. It now uses LinearVelocity (huge MaxForce) and AlignOrientation, set every frame. It holds height, including with noclip.
-- The "Top of the Colosseum" teleport moved to (0, 195, −363), and a "Colosseum aqueduct" teleport was added.
+- The "Top of the Colosseum" teleport moved to (0, 195, âˆ’363), and a "Colosseum aqueduct" teleport was added.
 
 ### Falling Tiles finished (Studio: ServerStorage.MiniGames.FallingTiles)
 
@@ -1460,11 +1470,11 @@ Newest first.
 
 ### Race to the End (ServerStorage.MiniGames.RaceToTheEnd)
 
-- The original mini game: a course starting at (0, 10, 115) and running toward −Z.
+- The original mini game: a course starting at (0, 10, 115) and running toward âˆ’Z.
 
 ## Dec 12, 2026 - Starting state (copied from the old "Current state snapshot"; out of date)
 
-The game: Baba's Mini Games, owned by ohBabamiki (UserId 12177872462). PlaceId 123046126540152, GameId 10786290782. It's a cloud place that autosaves; File → Version History holds restore points.
+The game: Baba's Mini Games, owned by ohBabamiki (UserId 12177872462). PlaceId 123046126540152, GameId 10786290782. It's a cloud place that autosaves; File â†’ Version History holds restore points.
 
 The code: GitHub repo babamike26/-private- (currently public), branch main. The first commit is 84bf0a2. It syncs into Studio with Rojo 7.7.1. Every project node has $ignoreUnknownInstances: true, so Rojo never deletes anything in Studio.
 
@@ -1484,8 +1494,8 @@ Mini games:
 
 | Mini game | Status | Key numbers |
 | --- | --- | --- |
-| Falling Tiles | Finished, playtested, approved | 90 s limit, tiles fall 0.6 s after touch, lava at Y −40 |
+| Falling Tiles | Finished, playtested, approved | 90 s limit, tiles fall 0.6 s after touch, lava at Y âˆ’40 |
 | Lava Rising | Working; climbing routes not fully playtested | Pit fills in 22 s, arena floods over 75 s, lava tops out at Y 110 |
-| Race to the End | Original version | Course starts at (0, 10, 115), runs toward −Z |
+| Race to the End | Original version | Course starts at (0, 10, 115), runs toward âˆ’Z |
 
 Admin: only ohBabamiki is an admin (AdminServer, ADMIN_NAMES). Admin flying uses LinearVelocity + AlignOrientation and holds height.

@@ -1,7 +1,7 @@
 --!strict
 local Rules = require(script.Parent.Rules)
 local shared = script.Parent.Parent.Parent:FindFirstChild("shared") or game:GetService("ReplicatedStorage")
-local Flow = require(shared.MazeRace.Flow)
+local Flow = require(shared.MazeFlow)
 local Maze = { thickness = 3, height = 24 }
 local algorithms = { "Backtracker", "Kruskal", "Prim", "Mix" }
 local themes = { "Hedge Garden", "Catacomb", "White Marble Palace", "Sandstone Ruins", "Bronze Labyrinth" }

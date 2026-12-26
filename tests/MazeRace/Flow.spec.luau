@@ -2,7 +2,7 @@
 return function(t: any)
 	local env = t.sandbox()
 	local Maze = env.require("src/minigames/MazeRace/Maze")
-	local Flow = env.require("src/shared/MazeRace/Flow")
+	local Flow = env.require("src/shared/MazeFlow")
 	t.test("200 seeds fill from the first completed neighbour and match the catch line", function()
 		local total, ties = 0, 0
 		for seed = 1, 200 do
@@ -19,11 +19,11 @@ return function(t: any)
 					earliest = math.min(earliest, m.cells[b][3])
 				end
 				if table.find(m.starts, id) then
-					assert(start == 0 and side == Flow.outer)
+					assert(start == 0 and side == Flow.outer and cell[4] == 0)
 					local x, z = Maze.center(m, id)
 					assert(Flow.inside(layout, m.cells, x * 1.08, z * 1.08, 0))
 				else
-					assert(start == earliest)
+					assert(start == earliest and table.find(adj, cell[4]) and m.cells[cell[4]][3] == start)
 					local arrivals = 0
 					for _, b in adj do
 						if m.cells[b][3] == start then

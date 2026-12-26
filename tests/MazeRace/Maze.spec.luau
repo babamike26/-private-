@@ -1,7 +1,7 @@
 --!strict
 return function(t: any)
 	local Maze = t.sandbox().require("src/minigames/MazeRace/Maze")
-	local Flow = t.sandbox().require("src/shared/MazeRace/Flow")
+	local Flow = t.sandbox().require("src/shared/MazeFlow")
 	local function same(a: any, b: any)
 		if type(a) ~= "table" then
 			assert(a == b)
