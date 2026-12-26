@@ -3,13 +3,15 @@
 Issue #115, round version #125, filling flesh #129. Items marked (J-Rose) were settled on Dec 25 and 26, 2026 (Pacific). The rest are defaults and can change after a playtest.
 
 Everyone races through a round maze that fills the arena (J-Rose). They start together at one side and race to the exit on the
-far side. The flesh starts behind them and fills the maze gradually (J-Rose). It does not close in as a ring: J-Rose rejected that,
+far side. The flesh starts behind them and fills the maze gradually (J-Rose). It flows through the corridors (J-Rose) and is like
+sludge, "kind of fluid too" (J-Rose). It does not close in as a ring: J-Rose rejected that,
 "Yours is like a battle royale circle". Pickups debuff other racers.
 
 ## Files
 
 `src/minigames/MazeRace/` with `init.luau` (round), `Maze.luau` (generator, pure), `Rules.luau` (wall, pickups, winners, pure),
 `Looks.luau` (parts and themes); `src/client/MazeRaceClient.client.luau`; `tests/MazeRace/*.spec.luau`; `docs/qa/maze-race.md`;
+`src/shared/MazeRace/Flow.luau` (how the flesh flows, pure);
 one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`; a CHANGELOG entry.
 `Name = "Maze Race"`. Pure modules use no Roblox services. Do not touch GameLoop, ctx, BotKit, TestBots or the arena floor.
 
@@ -54,7 +56,8 @@ one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`;
 ## 2. Wall of flesh
 
 1. It starts behind the racers, in the space between the start room and the arena wall. The outer wall of the start room is solid
-   but fully transparent, so racers see the flesh from the start. It waits 10 s after GO. Then it pours into the start room and from
+   but fully transparent, so racers see the flesh from the start: a waiting mass between radius 208 and 218 behind the start room, as wide as that room.
+   It stays there for the round. The flesh waits 10 s after GO. Then it pours into the start room and from
    there through the corridors: along every path, around corners, into every dead end, through the centre room, up to the exit.
    Behind its front all the space between the walls is flesh, up to just under the wall tops. The walls stay.
 2. Flow, a pure module that server and client share (`src/shared/MazeRace/Flow.luau`), no Roblox services:
@@ -62,20 +65,32 @@ one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`;
      from distance 0. Any other cell starts to fill when the first of its open neighbours is full, from the side of that
      neighbour. Its length is the ring width when the flesh comes from another ring, the arc at the middle of the ring when
      it comes from the side, and the diameter for the centre room, which a flat front crosses.
-   - The flesh treats every gate as open. A gate goes away when the flesh reaches it, and not on top of a racer.
+   - The flesh treats every gate as open. When the flesh reaches a gate, that gate opens and never shuts again.
    - `fill(cell, distance)` gives 0 to 1. `inside(x, z, distance)` tells if a point is in the flesh, by the exact front in that
      cell. `gap(x, z, distance)` gives the studs along the flow from the front to a point.
-3. Speed: constant for the round. It reaches the exit in 1.9 times the shortest route at 16 studs/s, counted after the 10 s wait.
-   The distance at a time t is a plain formula, so the client needs only the start time and the speed.
+   - A cell's start is the smallest end among its open neighbours.
+3. Speed: constant for the round: the start distance of the first exit cell, divided by 1.9 times the walking time of the shortest
+   route at 16 studs/s. It counts after the 10 s wait. The round ends when that exit cell starts to fill. The distance at a time t is
+   a plain formula. `Wall` sends each client the start time, the speed, the ring count and, for each cell, its entry side, start and
+   end, in one compact table, once. The client draws all flesh from that.
    A racer inside the flesh is out at once and goes to the Emperor's Box (J-Rose). No second chance. A wrong turn can trap a racer: that is meant.
 4. Look (J-Rose): cartoon monster. Pink pulsing flesh, big rolling eyes that follow racers, chomping mouths, reaching arms.
    Creepy and funny. No blood, gore or realistic organs. Plain parts first; `Looks` can swap in meshes later.
-5. Client look: the filled part of a cell is made of box parts of at most 8 degrees each, 23.5 studs high, that grow with the front.
-   They stay inside the walls (they may enter a wall by half its thickness, never the next corridor). At most 600 body parts
-   when the whole maze is full, all with no collision and no query. Parts of full cells do not move any more.
-   Every moving front has uneven pink lumps. The 10 fronts nearest to the camera each carry one face (eyes, mouth, arms), scaled to
-   the corridor width, looking the way the flesh moves. Faces come from a pool. A front within 120 studs of the camera moves every frame, the
-   others 10 times per second. From the stands and from above, the pink spreads through the maze.
+5. Sludge look (J-Rose), drawn by the client:
+   - The front is not a flat wall. It is a thick slope: a low rounded lip about 4 studs high on the floor, then rising over about
+     16 studs to full height, about 20 studs. The front edge of the lip is the line where racers are caught, so what you see is what
+     catches you. The slope continues back into the cell before it, around the corner.
+   - The slope is made of round blobs in 3 or 4 pinks that swell, sink and roll forward out of step. The lip pushes ahead and
+     pulls back by up to 1 stud, never beyond the catch line.
+   - The top of the filled part has a slow wave that travels with the flow, about 1 stud up and down. Bubbles rise and pop near the
+     front. The surface is smooth and a little shiny, wet and slimy but still a cartoon.
+   - Faces (eyes, mouth, arms) float in the slope: they bob, tilt and drift a little from side to side. The 10 fronts nearest to the
+     camera carry one face each, scaled to the corridor, looking the way the flesh moves.
+   - The filled part of a cell is made of box parts of at most 8 degrees each; the centre room is parallel strips. They may enter a wall by
+     half its thickness, never the next corridor. No part has collision or query.
+   - Budget: at most 700 body parts when the maze is full, and at most 1,000 client parts in all. Blobs, bubbles and faces come from
+     pools. Parts within 120 studs of the camera move every frame, the others 10 times per second. Move them with
+     `workspace:BulkMoveTo`. From above, the pink spreads through the maze.
 6. The server owns the start time, the speed and who is caught. Low rumble and a small camera shake grow as the front gets near.
    Urns and tar that the flesh covers go away.
 ## 3. Pickups
@@ -133,7 +148,7 @@ one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`;
   the start room and the exit are open inside, and no wall part leaves a gap a racer could pass.
 - 500 seeds: each result passes the fairness checks, stays in bounds, and the same seed gives the same maze.
 - Variety: across 200 seeds all 4 algorithms, all 5 themes and every ring count appear, and no two layouts are the same.
-- Flow, 200 seeds: every cell fills once, a cell never fills before a neighbour is full, no cell starts late, `inside` agrees with
+- Flow, 200 seeds: every cell fills once, each start is the smallest end among the open neighbours, `inside` agrees with
   `fill` on a grid of points, the front reaches the exit at the planned time, and full body boxes never reach into the next corridor.
 - Flow timing, target choice, lasso landing spot, immunity, item weights, winners for 1, 5, 6 and 20 racers.
 - Cell tracking: a jump through a wall is refused; a lasso move is accepted.
