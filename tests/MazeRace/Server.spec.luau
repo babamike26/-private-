@@ -50,7 +50,7 @@ return function(t: any)
 		print("50 seeds, walkers", total, "maximum time ratio", worst)
 	end)
 
-	t.test("each urn has two handles within the maze part budget", function()
+	t.test("each urn has two two-part handles within the maze part budget", function()
 		for seed = 1, 50 do
 			local folder = rb.Instance.new("Folder")
 			local m = Maze.generate(seed)
@@ -69,7 +69,7 @@ return function(t: any)
 						handles += 1
 					end
 				end
-				assert(handles == 2)
+				assert(handles == 4)
 			end
 			print("seed", seed, "starts", #m.starts, "parts", count, "urns", #m.urns)
 			folder:Destroy()

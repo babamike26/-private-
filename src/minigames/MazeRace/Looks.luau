@@ -194,9 +194,14 @@ function Looks.build(folder: Folder, m: any, y: number)
 		end
 		ring("Neck", 1.1, 1.25, 3.8)
 		ring("Lip", 0.3, 1.85, 4.35)
-		for side = -1, 1, 2 do
-			local handle = part("Handle", V(0.4, 1.8, 0.4), pos + V(side * 1.35, 2.9, 0), M.Metal, gold, false, pot)
-			handle.Orientation = V(0, 0, side * 25)
+		for _, side in { -1, 1 } do
+			local a = pos + V(side * 0.55, 4, 0)
+			for _, b in { pos + V(side * 1.8, 3.7, 0), pos + V(side * 1.15, 2.75, 0) } do
+				local handle =
+					part("Handle", V(0.3, 0.3, (b - a).Magnitude + 0.15), (a + b) / 2, M.Metal, gold, false, pot)
+				handle.CFrame = CFrame.lookAt(handle.Position, b)
+				a = b
+			end
 		end
 		local glow = Instance.new("PointLight")
 		glow.Color = gold

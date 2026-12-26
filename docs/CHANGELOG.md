@@ -12,38 +12,23 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
-## Dec 25, 2026 (22:04 PT) - J-Rose + Codex
+## Dec 25, 2026 (22:55 PT) - J-Rose + Claude + Codex
 
-### Round Maze Race and centre exit (repo, #125)
+### Maze Race is now round and fills the arena (repo, #125)
 
-In `src/minigames/MazeRace/`, `Maze.luau` and `Rules.luau` change 6-8 by 16-18 square cells -> 8-10 polar rings
-between radii 28 and 208. Route counts -> Dijkstra distances in studs, with starts 380-900 studs out and within 8%.
-`init.luau` and `Looks.luau` change straight lanes -> batched rotated walls, gates and bot routes to a centre beam.
-Target range changes from 8 cells -> 160 studs. Lasso clearance is at least 8 studs inside the ring.
-`tests/MazeRace/` passed for 500 fair seeds, 300 wall layouts and 200 inward starts. Studio gate collisions,
-bot travel, pickups, winners and cleanup remain untested.
+Changes `src/minigames/MazeRace/`, `src/client/MazeRaceClient.client.luau`, `tests/MazeRace/`, `docs/specs/maze-race.md`
+and `docs/qa/maze-race.md`.
 
-### Maze Race bot steering, pickup range and urn handles (repo, #125)
+- Maze: 6 to 8 by 16 to 18 square cells -> 8 to 10 rings between radius 28 and 208. Racers start at the outer edge. The
+  exit is the centre room, marked by a beam of light. Start spots differ by at most 8 percent in route length.
+- Flesh wall: one flat wall -> a ring that closes from radius 210 to 28. Still a 10 s wait, then 1.9 times the longest
+  start route at walk speed. 64 body pieces; 24 faces that thin to 12 and 6.
+- Net and lasso range: 8 cells -> 160 studs along the route and 80 studs in a straight line.
+- Test bots count a waypoint as reached within 5 studs.
+- GameLoop, ctx, BotKit, TestBots, the arena floor and the map are unchanged.
 
-In `src/minigames/MazeRace/`, `init.luau` and `Rules.luau` change waypoint distance <2 -> <=5 studs.
-Entering the destination cell also completes an opening. In `tests/MazeRace/Server.spec.luau`, all 509 starts
-across 50 seeds reached the exit at speed 16 with 0.4 s steering. Worst time was 0.969 times route time.
-
-`Rules.luau`, `docs/specs/maze-race.md` section 3 and `docs/qa/maze-race.md` step 5 change Net and Lasso
-from 160 route studs alone -> 160 route studs and 80 horizontal studs. `tests/MazeRace/Rules.spec.luau`
-checked 79, 80, 81 and far-side targeting, item retention and waypoint boundaries.
-
-`Looks.luau` restores 0 -> 2 Handle parts per urn. Server tests counted 618-808 parts across 50 seeds.
-StyLua, Rojo and 15 MazeRace Lune tests passed. Studio movement, pickups and handle appearance remain unverified.
-
-### Closing flesh ring and camera (repo)
-
-`src/client/MazeRaceClient.client.luau` and `docs/qa/maze-race.md` change a +Z wall -> radius 210 to 28 after
-10 seconds, over 1.9 times the longest start walk. One slab -> 64 segments, 24 -> 12 -> 6 inward faces below
-18-stud spacing. Every frame -> every frame within 120 studs and 10 Hz beyond. The 5-stud camera guard
-and distance meter now use radius. Mock client checks passed for 512 parts, facing, thinning, cadence and
-camera limits. StyLua, Rojo and 72 Lune tests passed. Selene could not create its Roblox cache.
-Studio visuals, performance, camera and spectator transitions remain unverified.
+Studio bot test, 8 rounds with the last code change except the urn handles: 68 of 70 test bots were not caught, 618 to 796
+parts, 0 log errors. Not tested: two real players, gamepad, touch, a phone. The ring speed is a guess until a playtest.
 
 ## Dec 25, 2026 (19:05 PT) - J-Rose + Claude + Codex
 
