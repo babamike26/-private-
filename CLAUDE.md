@@ -8,6 +8,7 @@ Shared state is in this repo and its GitHub Issues, not in Google Docs. Every se
 only the part you need: [overview](docs/guide/overview.md), [world and arena](docs/guide/world.md),
 [game loop and ctx](docs/guide/game-loop.md), [older modes](docs/guide/minigames.md),
 [testing and Studio](docs/guide/studio.md), [playtests](docs/playtest.md), [BotKit](docs/botkit.md).
+Before you design anything a player sees (model, map, colour, effect, UI), read the [art bible](docs/art-bible.md).
 
 ## Layout
 
