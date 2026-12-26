@@ -12,105 +12,28 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
-## Dec 25, 2026 (18:56 PT) - J-Rose + Codex
+## Dec 25, 2026 (19:05 PT) - J-Rose + Claude + Codex
 
-### Hide the local racer when the wall pushes the camera close
-Repo `src/client/MazeRaceClient.client.luau` and `docs/qa/maze-race.md`. Default visibility -> LocalTransparencyModifier 1 each frame the guard pushes the camera within 4 studs of the head, then 0 once on release, removal, out or clear. Includes accessory parts and decals. StyLua, Rojo build and MazeRace Lune (9/9) passed. Camera clipping and restoration unseen in Studio.
+### New mini game: Maze Race (repo)
 
-### Keep eyes opaque during partial blinks
-Repo `src/client/MazeRaceClient.client.luau` and `docs/qa/maze-race.md`. Pupil and white Transparency followed blink -> 0 through 0.9, 1 above 0.9. StyLua, Rojo build and MazeRace Lune (9/9) passed. Blink appearance unseen in Studio.
+Everyone races through a maze that is new every round. A wall of flesh chases them and eats the maze. Issue #115, spec
+`docs/specs/maze-race.md`, QA list `docs/qa/maze-race.md`.
 
-## Dec 25, 2026 (18:45 PT) - J-Rose + Codex
+- New files: `src/minigames/MazeRace/` (`init`, `Maze`, `Rules`, `Looks`), `src/client/MazeRaceClient.client.luau`,
+  `tests/MazeRace/`. New mode `mazerace` in `tools/playtest-modes.json`.
+- Maze: 6 to 8 by 16 to 18 cells of 20 studs, 4 generators, 5 themes, open rooms, 2 to 5 moving gates. Unfair seeds are
+  thrown away. The maze floor is 2 studs above `ctx.FloorY`, over the dais on the pit doors.
+- Flesh wall: waits 10 s after GO, then a constant speed that reaches the exit in 1.9 times the shortest walk. Touch = out.
+  Clients draw it; the server owns the position. Racers who are out still see it until the round ends.
+- Pickups (urns, one held): lasso, net, tar pot, Medusa mask. 4 s immunity after each debuff.
+- Winners: first 3 to the exit, or only the first with 5 or fewer racers. BotKit bots fill to 6 and never win.
+- New remote `MazeRace`. To server: `Use`, no arguments, through `Remotes.gate`. To client: `State`, `Item`, `Rope`,
+  `Debuff`, `Wall`, `Out`, `Clear`.
+- New collision group `MazeRaceRacers`: racers do not collide with each other. Old groups come back after the round.
+- Hides `FloorDecor` props and sand patterns inside the maze and restores them. GameLoop, ctx, the arena floor and the map
+  are unchanged.
 
-### Keep the camera ahead of the wall
-Repo `src/client/MazeRaceClient.client.luau` and `docs/qa/maze-race.md`. Unrestricted Z -> wall +5 through head Z, capped at the head when closer. Always visible -> hide arms, hands and mouth groups within 4 studs before shake. Mocked Lune boundary checks passed. Camera motion and clipping unseen in Studio.
-
-### Keep the wall visible from the stands
-Repo `src/minigames/MazeRace/init.luau`, `src/shared/Net/Remotes.luau`, `src/client/MazeRaceClient.client.luau`, `docs/specs/maze-race.md` and QA. Individual Clear -> Out on leaving. Death and character removal now release racer effects while the wall draws until round Clear or teardown. Net/Remotes 8/8 passed. Multiplayer cleanup unseen in Studio.
-
-### Occlude immunity
-Repo `src/minigames/MazeRace/init.luau` and QA. Highlight depth AlwaysOnTop -> Occluded. MazeRace 9/9 passed including immunity rules. Visibility unseen in Studio.
-
-### Give each face a different expression
-Repo `src/client/MazeRaceClient.client.luau` and QA. Per face 0 -> 12 pink lumps (0.8-1.5 studs forward), 0 -> 4 square teeth and 0 -> 2 lids with 2.4-5 second blink periods. Eye diameter 5 -> 4-5.8, center height 15 -> 14-17, mouth width 10 -> 9-12, peak height 5 -> 4-6. Widest wall 81 -> 225 parts (260 cap), verified with mocked construction. StyLua passed after formatting and Rojo built check.rbxl. Appearance and animation unseen in Studio.
-
-## Dec 25, 2026 (18:25 PT) - J-Rose + Codex
-
-### Maze Race passages (repo)
-
-Maze.luau horizontal cell ID changed from line * w + i -> (line - 1) * w + i. tests/MazeRace/Maze.spec.luau checked 64,695 neighbour pairs and 300 open exits across 300 seeds.
-
-### Floor height (repo)
-
-MazeRace/init.luau and Looks.luau changed server and client y from FloorY -> FloorY + 2 and floor thickness from 1 -> 3 studs, with the top at y instead of y + 0.1.
-
-### Start barrier and wall movement (repo)
-
-Looks.luau changed rear wall transparency 0 -> 1 and removed its trim and props. Shrinking solid walls -> fixed colliders with shrinking noncolliding visuals.
-
-### Starting camera (repo)
-
-MazeRaceClient.client.luau changed inherited view -> one +Z turn on Wall, 7 studs behind and 3 above focus.
-
-### Racer collisions (repo)
-
-MazeRace/init.luau changed original groups -> MazeRaceRacers with self-collision off -> original group per part on release.
-
-### Bot colours (repo)
-
-MazeRace/init.luau changed default black -> StatueHide BodyColors with 4 skin and 4 clothing choices.
-
-### Gate timing and clearance (repo)
-
-Maze.luau, Looks.luau and init.luau changed open offset +25 -> -24.5 studs from closed, with fixed colliders. Phase 0 -> seeded offsets spaced 6 / gate count seconds apart. Maze.spec.luau checked distinct phases across 500 seeds.
-
-### Urn pickup and consumption (repo)
-
-Looks.luau changed a rectangular lip -> 1.85-stud round lip, 1.25-stud neck, two handles and a range-8 light at brightness 0.7. Only the body tracks consumption, so all children disappear together.
-
-Updated docs/qa/maze-race.md. StyLua passed after reformatting, Rojo built check.rbxl and MazeRace Lune passed 9/9. No Studio visuals, camera, physics or multiplayer playtest. Full suite left to CI.
-
-## Dec 25, 2026 (18:04 PT) - J-Rose + Codex
-
-### Maze Race monster and urns (repo)
-
-MazeRaceClient.client.luau and Looks.luau changed rounded Ball parts -> Blocks with Sphere SpecialMeshes. Mouth and arm Size animations remain. Urns retain 3 x 3.6 x 3 dimensions.
-
-### HUD separators
-
-MazeRaceClient.client.luau changed garbled bullets -> " | " and the garbled middle dot -> " - ". The byte scan found zero non-ASCII bytes in Maze Race code, tests and QA.
-
-### Arena floor
-
-Looks.luau changed the floor from non-solid to solid, thickness 0.1 -> 1 stud, center y -> y - 0.4 and top y + 0.05 -> y + 0.1. Urn and lip offsets changed 1.8 -> 1.9 and 3.4 -> 3.5. MazeRace/init.luau changed start, tar and minimum tracking offsets from 3.5 -> 3.6, 0.15 -> 0.175 and 0 -> 0.1 studs.
-
-### Disconnect cleanup
-
-MazeRace/init.luau changed send from checking only player presence -> also requiring a parent before sending Clear or other messages.
-
-### AI item timing
-
-MazeRace/init.luau changed first use from the next steering tick -> a random 1.5 to 4 seconds after each pickup for bots and TestBots.
-
-### Net momentum
-
-MazeRace/init.luau changed anchoring alone -> setting both assembly velocities to zero before anchoring. Updated affected steps in docs/qa/maze-race.md.
-
-For all six changes, StyLua passed after formatting, Rojo built check.rbxl and MazeRace Lune passed 8/8. Studio visuals, floor collision, disconnects, AI timing and release physics remain unverified.
-
-## Dec 25, 2026 (17:26 PT) - J-Rose + Codex
-
-### Maze Race generation and rules (repo)
-
-`src/minigames/MazeRace/{Maze,Rules}.luau` and `tests/MazeRace/*.spec.luau` went from absent -> 20-stud cells, 6–8 columns, 16–18 rows, 4 algorithms, 5 themes and 22–46 route cells. Lune passed 8/8 including 500 seeds twice in 1.09 s. Layouts unseen in Studio.
-
-### Race server and items (repo)
-
-`src/minigames/MazeRace/{init,Looks}.luau` and `src/shared/Net/Remotes.luau` went from no mode -> 5 s hold, 10 s wall delay, 2 s shut / 4 s open gates, fill to 6, 1 winner through 5 players and 3 above. Added Use with 0 arguments and a 0.2 s gap, 0.6 s lasso, 2 s net, 12 s tar, 3 s mask and 4 s immunity. Lune Remotes passed 8/8. Bots, rewards, gates and prop restoration await Studio.
-
-### Race client and playtest (repo)
-
-`src/client/MazeRaceClient.client.luau`, `tools/playtest-modes.json` and `docs/qa/maze-race.md` went from absent mode -> mazerace with animated wall, proximity effects, HUD, click/E/RT/touch and max zoom previous value -> 14 -> previous value. StyLua, Rojo, mode JSON and fallback Luau lint passed. Selene could not load the Roblox library offline. Visuals, sound, controls and teardown unseen in Studio.
+Not tested: two real players, gamepad, touch, a phone. The wall speed is a first guess until a playtest.
 
 ## Dec 23, 2026 (18:38 PT) - J-Rose + Codex
 
