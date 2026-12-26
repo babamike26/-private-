@@ -12,6 +12,26 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 25, 2026 (22:04 PT) - J-Rose + Codex
+
+### Round Maze Race and centre exit (repo, #125)
+
+In `src/minigames/MazeRace/`, `Maze.luau` and `Rules.luau` change 6-8 by 16-18 square cells -> 8-10 polar rings
+between radii 28 and 208. Route counts -> Dijkstra distances in studs, with starts 380-900 studs out and within 8%.
+`init.luau` and `Looks.luau` change straight lanes -> batched rotated walls, gates and bot routes to a centre beam.
+Target range changes from 8 cells -> 160 studs. Lasso clearance is at least 8 studs inside the ring.
+`tests/MazeRace/` passed for 500 fair seeds, 300 wall layouts and 200 inward starts. Studio gate collisions,
+bot travel, pickups, winners and cleanup remain untested.
+
+### Closing flesh ring and camera (repo)
+
+`src/client/MazeRaceClient.client.luau` and `docs/qa/maze-race.md` change a +Z wall -> radius 210 to 28 after
+10 seconds, over 1.9 times the longest start walk. One slab -> 64 segments, 24 -> 12 -> 6 inward faces below
+18-stud spacing. Every frame -> every frame within 120 studs and 10 Hz beyond. The 5-stud camera guard
+and distance meter now use radius. Mock client checks passed for 512 parts, facing, thinning, cadence and
+camera limits. StyLua, Rojo and 72 Lune tests passed. Selene could not create its Roblox cache.
+Studio visuals, performance, camera and spectator transitions remain unverified.
+
 ## Dec 25, 2026 (19:05 PT) - J-Rose + Claude + Codex
 
 ### New mini game: Maze Race (repo)

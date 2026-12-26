@@ -3,6 +3,9 @@ local Rules = {
 	hold = 5,
 	walkSpeed = 16,
 	wallDepth = 8,
+	wallStart = 210,
+	exitRadius = 28,
+	outerRadius = 208,
 	wallDelay = 10,
 	tarRadius = 5,
 	tarLifetime = 12,
@@ -11,16 +14,16 @@ local Rules = {
 	immunity = 4,
 }
 
-function Rules.wallSpeed(startZ: number, exitZ: number, steps: number): number
-	return (exitZ - startZ) / (1.9 * steps * 20 / Rules.walkSpeed)
+function Rules.wallSpeed(longest: number): number
+	return (Rules.wallStart - Rules.exitRadius) / (1.9 * longest / Rules.walkSpeed)
 end
 
-function Rules.wallZ(startZ: number, speed: number, elapsed: number): number
-	return startZ - 10 + math.max(0, elapsed - Rules.wallDelay) * speed
+function Rules.wallRadius(speed: number, elapsed: number): number
+	return math.max(Rules.exitRadius, Rules.wallStart - math.max(0, elapsed - Rules.wallDelay) * speed)
 end
 
-function Rules.caught(z: number, front: number): boolean
-	return z < front
+function Rules.caught(radius: number, front: number): boolean
+	return radius > front
 end
 
 function Rules.gateClosed(elapsed: number, occupied: boolean): boolean
@@ -31,8 +34,8 @@ function Rules.counts(players: number): (number, number)
 	return if players <= 5 then 1 else 3, math.max(0, 6 - players)
 end
 
-function Rules.roundOver(winners: number, limit: number, playersLeft: number, front: number, exitZ: number): boolean
-	return winners >= limit or playersLeft == 0 or front >= exitZ
+function Rules.roundOver(winners: number, limit: number, playersLeft: number, front: number): boolean
+	return winners >= limit or playersLeft == 0 or front <= Rules.exitRadius
 end
 
 local weights = { { 10, 25, 70 }, { 25, 50, 75 }, { 40, 70, 80 } }
@@ -117,7 +120,7 @@ end
 
 function Rules.targets(user: Racer, racers: { Racer }, now: number): { Racer }
 	local result: { Racer } = {}
-	local nearest = 9
+	local nearest = math.huge
 	for _, r in racers do
 		if not eligible(user, r, now) then
 			continue
@@ -128,7 +131,7 @@ function Rules.targets(user: Racer, racers: { Racer }, now: number): { Racer }
 			end
 		elseif user.item == "Net" or user.item == "Lasso" then
 			local gap = user.distance - r.distance
-			if gap > 0 and gap < nearest then
+			if gap > 0 and gap <= 160 and gap < nearest then
 				nearest = gap
 				result[1] = r
 			end
@@ -161,7 +164,7 @@ function Rules.landing(position: Vector3, history: { Vector3 }, front: number, c
 		local delta = history[i] - from
 		if delta.Magnitude >= remaining then
 			local point = from + delta.Unit * remaining
-			if point.Z >= front + 8 and clear(point) then
+			if math.sqrt(point.X ^ 2 + point.Z ^ 2) <= front - 8 and clear(point) then
 				return point
 			end
 			break

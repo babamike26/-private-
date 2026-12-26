@@ -14,144 +14,196 @@ return function(t: any)
 		end
 	end
 
-	local function verify(m: any)
-		local w, h = m.cols, m.rows
-		assert(w >= 6 and w <= 8 and h >= 16 and h <= 18 and m.exit > w * (h - 1) and m.exit <= w * h)
-		assert(#m.gates >= 2 and #m.gates <= 5 and #m.rooms <= 4)
-		assert(#m.walls + w * h + #m.gates + #m.urns < 600)
-		for _, wall in m.walls do
-			assert((math.abs(wall.x) + wall.sizeX / 2) ^ 2 + (math.abs(wall.z) + wall.sizeZ / 2) ^ 2 <= 208 ^ 2)
+	local function cost(m: any, a: number, b: number)
+		if a == 1 or b == 1 then
+			return m.width / 2
 		end
-		assert((w * 10) ^ 2 + (m.startZ - 18) ^ 2 <= 208 ^ 2)
+		local r = m.rings[m.ringOf[a]]
+		local s = m.rings[m.ringOf[b]]
+		if r == s then
+			return 2 * math.pi * r.mid / r.count
+		end
+		if r.count == s.count then
+			return m.width
+		end
+		local inner = if r.mid < s.mid then r else s
+		return m.width + math.pi * inner.mid / (2 * inner.count)
+	end
+
+	local function verify(m: any)
 		local closed = {}
-		for i, adj in m.graph do
-			closed[i] = table.clone(adj)
-			local x, z = Maze.center(w, h, i)
-			assert(Maze.cell(w, h, x, z) == i)
-			if i < w then
-				assert(table.find(adj, i + 1))
+		local quarters, used, route = {}, {}, {}
+		local shortest, longest = math.huge, 0
+		assert(#m.rings >= 8 and #m.rings <= 10 and m.width * #m.rings == 180)
+		assert(#m.graph[1] >= 1 and #m.graph[1] <= 3 and #m.rooms <= 4)
+		local count = 8
+		for _, r in m.rings do
+			if r.inner * 2 * math.pi / count > 32 then
+				count *= 2
 			end
-			for _, j in adj do
-				local u, v = Maze.center(w, h, j)
-				assert(math.abs(x - u) + math.abs(z - v) == 20 and table.find(m.graph[j], i))
-				assert(m.distance[i] <= m.distance[j] + 1)
+			assert(r.count == count)
+		end
+		assert(Maze.cell(m, 209, 0) == nil and Maze.cell(m, 0, 0) == 1)
+		for id, adj in m.graph do
+			closed[id] = table.clone(adj)
+			local x, z = Maze.center(m, id)
+			assert(x * x + z * z <= 208 ^ 2 and Maze.cell(m, x, z) == id)
+			for _, b in adj do
+				assert(table.find(m.graph[b], id))
+				assert(m.distance[id] <= m.distance[b] + cost(m, id, b) + 1e-7)
+			end
+			if id ~= 1 then
+				local b = m.towards[id]
+				assert(table.find(adj, b) and math.abs(m.distance[id] - m.distance[b] - cost(m, id, b)) < 1e-7)
 			end
 		end
 		local phases = {}
+		assert(#m.gates >= 2 and #m.gates <= 5)
 		for _, g in m.gates do
 			assert(g.phase >= 0 and g.phase < 6 and not phases[g.phase])
 			phases[g.phase] = true
 			table.remove(closed[g.a], assert(table.find(closed[g.a], g.b)))
 			table.remove(closed[g.b], assert(table.find(closed[g.b], g.a)))
 		end
-		local q = { m.exit }
-		local d = { [m.exit] = 0 }
-		local head = 1
-		while head <= #q do
-			local a = q[head]
-			head += 1
-			for _, b in closed[a] do
-				if not d[b] then
-					d[b] = d[a] + 1
-					table.insert(q, b)
+		for id = 2, #closed do
+			assert(table.find(closed[id], m.towards[id]))
+		end
+		local outer = m.rings[#m.rings]
+		for _, start in m.starts do
+			assert(start >= outer.first and not used[start])
+			used[start] = true
+			quarters[math.floor((start - outer.first) * 4 / outer.count)] = true
+			shortest = math.min(shortest, m.distance[start])
+			longest = math.max(longest, m.distance[start])
+			local id = start
+			while id ~= 1 do
+				route[id] = true
+				local b = m.towards[id]
+				local r = m.rings[m.ringOf[id]]
+				local length = m.distance[start] - m.distance[id]
+				if m.ringOf[b] >= m.ringOf[id] then
+					length += cost(m, id, b) - (if m.ringOf[b] > m.ringOf[id] then m.width else 0)
 				end
+				assert(r.mid <= 210 - math.max(0, length * 1.25 / 16 - 10) * m.speed + 1e-7)
+				id = b
 			end
 		end
-		assert(#q == w * h and #m.route >= 22 and #m.route <= 46)
-		for i = 1, w do
-			assert(d[i] >= #m.route - 1)
+		local n = 0
+		for _ in quarters do
+			n += 1
 		end
-		assert(m.route[1] <= w and m.route[#m.route] == m.exit)
-		local seen = {}
-		for i, id in m.route do
-			seen[id] = true
-			assert(d[id] == #m.route - i)
-			if i > 1 then
-				assert(table.find(closed[m.route[i - 1]], id))
-			end
-			local _, z = Maze.center(w, h, id)
-			assert(z >= m.startZ - 10 + math.max(0, (i - 1) * 1.25 * 20 / 16 - 10) * m.speed)
-		end
-		local used = {}
+		assert(n >= 3 and #m.starts >= 5 and shortest >= 380 and longest <= 900 and longest <= shortest * 1.08)
+		assert(longest == m.longest and m.speed == 182 / (1.9 * longest / 16))
 		local off = 0
-		assert(#m.urns == math.round(w * h / 7))
 		for _, id in m.urns do
-			assert(id > w and id <= w * (h - 2) and not used[id])
+			assert(m.ringOf[id] > 2 and not used[id])
 			used[id] = true
-			if not seen[id] then
+			if not route[id] then
 				off += 1
 			end
 		end
-		assert(off == math.round(#m.urns * 0.7))
+		assert(#m.urns == math.round((#m.graph - 1) / 7) and off == math.round(#m.urns * 0.7))
+		return shortest, longest
 	end
 
-	t.test("300 seeds match wall boxes to every neighbour and leave the exit open", function()
-		local pairs = 0
-		for seed = 1, 300 do
-			local m = Maze.generate(seed)
-			local w, h = m.cols, m.rows
-			local function blocked(x: number, z: number, u: number, v: number)
-				for _, box in m.walls do
-					if
-						box.x + box.sizeX / 2 >= x
-						and box.x - box.sizeX / 2 <= u
-						and box.z + box.sizeZ / 2 >= z
-						and box.z - box.sizeZ / 2 <= v
-					then
+	local function wallTest(boxes: any)
+		local bins: any = {}
+		for _, b in boxes do
+			local c, s = math.cos(b.yaw), math.sin(b.yaw)
+			local dx = (math.abs(c) * b.sizeX + math.abs(s) * b.sizeZ) / 2
+			local dz = (math.abs(s) * b.sizeX + math.abs(c) * b.sizeZ) / 2
+			local box = { x = b.x, z = b.z, c = c, s = s, w = b.sizeX / 2, h = b.sizeZ / 2 }
+			for i = math.floor((b.x - dx) / 12), math.floor((b.x + dx) / 12) do
+				for j = math.floor((b.z - dz) / 12), math.floor((b.z + dz) / 12) do
+					local key = i * 100 + j
+					bins[key] = bins[key] or {}
+					table.insert(bins[key], box)
+				end
+			end
+		end
+		return function(radius: number, angle: number)
+			local x, z = radius * math.cos(angle), radius * math.sin(angle)
+			local bin = bins[math.floor(x / 12) * 100 + math.floor(z / 12)]
+			if bin then
+				for _, b in bin do
+					local u, v = x - b.x, z - b.z
+					if math.abs(u * b.c - v * b.s) <= b.w and math.abs(u * b.s + v * b.c) <= b.h then
 						return true
 					end
 				end
-				return false
 			end
-			for id = 1, w * h do
-				local x, z = Maze.center(w, h, id)
-				for _, nextId in { id + 1, id + w } do
-					if nextId <= w * h and (nextId ~= id + 1 or id % w ~= 0) then
-						local u, v = Maze.center(w, h, nextId)
-						assert(
-							blocked(x, z, u, v) == (table.find(m.graph[id], nextId) == nil),
-							`seed {seed}: {id} to {nextId}`
-						)
-						pairs += 1
+			return false
+		end
+	end
+
+	t.test("300 seeds match rotated boxes to every boundary, door and outer arc", function()
+		local pairs, doors = 0, 0
+		for seed = 1, 300 do
+			local m = Maze.generate(seed)
+			local blocked = wallTest(m.walls)
+			for i, r in m.rings do
+				local prev = m.rings[i - 1]
+				for k = 0, r.count - 1 do
+					local id = r.first + k
+					local parent = if prev then prev.first + math.floor(k * prev.count / r.count) else 1
+					local side = r.first + (k + r.count - 1) % r.count
+					local arc = not table.find(m.graph[id], parent)
+					local radial = not table.find(m.graph[id], side)
+					if parent == 1 and not arc then
+						doors += 1
+					end
+					pairs += 2
+					local angle = (k + 0.5) * r.step
+					local n = math.ceil(r.inner * r.step / 2)
+					for d = -(if arc then n else 5), (if arc then n else 5) do
+						local offset = if arc then d * r.step / (2 * n) else d / r.inner
+						assert(blocked(r.inner, angle + offset) == arc, `arc {seed} {id} {d}`)
+					end
+					local half = if radial then math.ceil(m.width / 2) else 5
+					for d = -half, half do
+						local offset = if radial then d * m.width / (2 * half) else d
+						assert(blocked(r.mid + offset, k * r.step) == radial, `side {seed} {id} {d}`)
 					end
 				end
 			end
-			local x, z = Maze.center(w, h, m.exit)
-			assert(not blocked(x - 5, z, x + 5, z + 20), `blocked exit on seed {seed}`)
+			for k = 1, 1310 do
+				assert(blocked(208, k * 2 * math.pi / 1310))
+			end
 		end
-		print(`300 seeds, {pairs} neighbour pairs, 300 open exits`)
+		print(`300 seeds, {pairs} boundaries, {doors} open centre doors, 1310 perimeter samples per seed`)
 	end)
 
 	t.test("500 deterministic fair seeds, 200 distinct layouts", function()
 		local start = os.clock()
 		local layouts, algorithms, themes, sizes = {}, {}, {}, {}
-		local low, high, maxWalls = 100, 0, 0
+		local low, high, maxWalls = math.huge, 0, 0
 		for seed = 1, 500 do
 			local m = Maze.generate(seed)
+			assert(m.seed == seed)
 			if seed == 1 then
 				print("First accepted seed", m.seed)
 			end
-			verify(m)
+			local lo, hi = verify(m)
 			same(m, Maze.generate(seed))
-			low = math.min(low, #m.route)
-			high = math.max(high, #m.route)
+			low = math.min(low, lo)
+			high = math.max(high, hi)
 			maxWalls = math.max(maxWalls, #m.walls)
 			if seed <= 200 then
 				local parts = {}
 				for _, wall in m.walls do
-					table.insert(parts, table.concat({ wall.x, wall.z, wall.sizeX, wall.sizeZ }, ","))
+					table.insert(parts, table.concat({ wall.x, wall.z, wall.sizeX, wall.sizeZ, wall.yaw }, ","))
 				end
 				local key = table.concat(parts, "|")
 				assert(not layouts[key], `duplicate {seed} and {layouts[key]}`)
 				layouts[key] = seed
 				algorithms[m.algorithm] = true
 				themes[m.theme] = true
-				sizes[`{m.cols}x{m.rows}`] = true
+				sizes[`{#m.rings}`] = true
 			end
 		end
 		local elapsed = os.clock() - start
 		print(
-			`500 seeds generated twice and verified in {elapsed}s, route cells {low}-{high}, max merged walls {maxWalls}`
+			`500 seeds generated twice and verified in {elapsed}s, route studs {low}-{high}, max merged walls {maxWalls}`
 		)
 		for i, set in { algorithms, themes, sizes } do
 			local names = {}
@@ -160,7 +212,7 @@ return function(t: any)
 			end
 			table.sort(names)
 			print(#names, table.concat(names, ", "))
-			assert(#names == ({ 4, 5, 9 })[i])
+			assert(#names == ({ 4, 5, 3 })[i])
 		end
 		assert(elapsed < 20)
 	end)
