@@ -93,6 +93,7 @@ one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`;
      `workspace:BulkMoveTo`. From above, the pink spreads through the maze.
 6. The server owns the start time, the speed and who is caught. Low rumble and a small camera shake grow as the front gets near.
    Urns and tar that the flesh covers go away.
+
 ## 3. Pickups
 
 1. Glowing urns, about one per 7 cells, never in the start room, the exit or the centre room. 70 percent are off the
