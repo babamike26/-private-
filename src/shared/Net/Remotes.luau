@@ -84,7 +84,7 @@ Remotes.list = {
 		toServer = {
 			Use = { args = {}, gap = 0.2 },
 		},
-		toClient = { "State", "Item", "Rope", "Debuff", "Wall", "Clear" },
+		toClient = { "State", "Item", "Rope", "Debuff", "Wall", "Out", "Clear" },
 	},
 	StatueHide = {
 		owner = "src/minigames/StatueHide/init.luau",

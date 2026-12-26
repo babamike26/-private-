@@ -81,7 +81,7 @@ function Race.Run(ctx: any): { Player }
 		r.out = true
 		release(r)
 		if r.player then
-			send(r, "Clear")
+			send(r, "Out")
 			ctx.Eliminate(r.player)
 		else
 			round.remove(r.botHandle)
@@ -118,6 +118,7 @@ function Race.Run(ctx: any): { Player }
 				return
 			end
 			local glow = Instance.new("Highlight")
+			glow.DepthMode = Enum.HighlightDepthMode.Occluded
 			glow.Enabled = false
 			glow.FillTransparency = 0.82
 			glow.OutlineTransparency = 0.45

@@ -12,6 +12,20 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 25, 2026 (18:45 PT) - J-Rose + Codex
+
+### Keep the camera ahead of the wall
+Repo `src/client/MazeRaceClient.client.luau` and `docs/qa/maze-race.md`. Unrestricted Z -> wall +5 through head Z, capped at the head when closer. Always visible -> hide arms, hands and mouth groups within 4 studs before shake. Mocked Lune boundary checks passed. Camera motion and clipping unseen in Studio.
+
+### Keep the wall visible from the stands
+Repo `src/minigames/MazeRace/init.luau`, `src/shared/Net/Remotes.luau`, `src/client/MazeRaceClient.client.luau`, `docs/specs/maze-race.md` and QA. Individual Clear -> Out on leaving. Death and character removal now release racer effects while the wall draws until round Clear or teardown. Net/Remotes 8/8 passed. Multiplayer cleanup unseen in Studio.
+
+### Occlude immunity
+Repo `src/minigames/MazeRace/init.luau` and QA. Highlight depth AlwaysOnTop -> Occluded. MazeRace 9/9 passed including immunity rules. Visibility unseen in Studio.
+
+### Give each face a different expression
+Repo `src/client/MazeRaceClient.client.luau` and QA. Per face 0 -> 12 pink lumps (0.8-1.5 studs forward), 0 -> 4 square teeth and 0 -> 2 lids with 2.4-5 second blink periods. Eye diameter 5 -> 4-5.8, center height 15 -> 14-17, mouth width 10 -> 9-12, peak height 5 -> 4-6. Widest wall 81 -> 225 parts (260 cap), verified with mocked construction. StyLua passed after formatting and Rojo built check.rbxl. Appearance and animation unseen in Studio.
+
 ## Dec 25, 2026 (18:25 PT) - J-Rose + Codex
 
 ### Maze Race passages (repo)
