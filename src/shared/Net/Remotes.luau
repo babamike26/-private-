@@ -10,6 +10,13 @@ export type Spec = {
 	toClient: { string }?,
 }
 
+export type MazeRaceWall = (
+	startTime: number,
+	speed: number,
+	ringCount: number,
+	cells: { { number } },
+	floorY: number
+) -> ()
 local Remotes = {}
 
 Remotes.list = {

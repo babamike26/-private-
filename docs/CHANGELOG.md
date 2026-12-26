@@ -12,6 +12,23 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 26, 2026 (10:44 PT) - J-Rose + Codex
+
+### Maze Race course and timing (repo, #129)
+
+In `src/minigames/MazeRace/Maze.luau`, `Rules.luau` and new `src/shared/MazeRace/Flow.luau`, scattered starts -> 4 joined outer cells with 2 or 3 openings. Centre exit -> radius-28 crossroad and 2 joined exit cells within 30 degrees of opposite the start. Route spread within 8% -> shortest closed-gate route of 550 to 950 studs. After the same 10 s wait, 1.9 times the longest start walk -> 1.9 times the shortest walk at 16 studs/s until first exit fill.
+Lune covered 500 fairness seeds, 300 wall layouts, 200 flow seeds and 200 walkers at 0.4 s intervals. No Studio run.
+
+### Corridor catches and round cleanup (repo)
+
+In `src/minigames/MazeRace/init.luau`, `Looks.luau` and `src/shared/Net/Remotes.luau`, 6 Wall arguments -> 5 (start time, speed, ring count, cells and floor height). Radius catches -> cell fronts. Spawns use rows behind a transparent boundary and the beam moves to the far exit. Walls that disappeared -> standing walls, permanently open reached gates and removal of covered urns and tar. Lasso clearance 8 studs -> 1.5 s.
+MazeRace and Net Lune tests passed. Live catches, gate timing and replication need Studio.
+
+### Sludge and camera (repo)
+
+In `src/client/MazeRaceClient.client.luau` and new `MazeSludge.luau`, 64 closing segments at radii 210 -> 28 and 24/12/6 faces -> waiting mass at 208 to 218, a 4-stud lip rising over 16 studs to 20, rolling blobs, waves, bubbles and up to 10 faces. Camera clearance 5 radial studs -> 1 stud along the head ray. Updated `tests/MazeRace/` and `docs/qa/maze-race.md`.
+MazeRace Lune passed 19/19 including 117,600 body poses, 272,646 lip samples and camera checks. Peak 652 body parts and 1,000 total. StyLua and Rojo passed. Studio visuals, performance and human play remain unchecked.
+
 ## Dec 25, 2026 (22:55 PT) - J-Rose + Claude + Codex
 
 ### Maze Race is now round and fills the arena (repo, #125)

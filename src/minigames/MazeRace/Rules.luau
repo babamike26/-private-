@@ -4,9 +4,6 @@ local Rules = {
 	walkSpeed = 16,
 	waypointRadius = 5,
 	pullRange = 80,
-	wallDepth = 8,
-	wallStart = 210,
-	exitRadius = 28,
 	outerRadius = 208,
 	wallDelay = 10,
 	tarRadius = 5,
@@ -20,16 +17,12 @@ function Rules.reached(distance: number, crossing: boolean, cell: number, destin
 	return distance <= Rules.waypointRadius or (crossing and cell == destination)
 end
 
-function Rules.wallSpeed(longest: number): number
-	return (Rules.wallStart - Rules.exitRadius) / (1.9 * longest / Rules.walkSpeed)
+function Rules.wallSpeed(route: number, exitDistance: number): number
+	return exitDistance / (1.9 * route / Rules.walkSpeed)
 end
 
-function Rules.wallRadius(speed: number, elapsed: number): number
-	return math.max(Rules.exitRadius, Rules.wallStart - math.max(0, elapsed - Rules.wallDelay) * speed)
-end
-
-function Rules.caught(radius: number, front: number): boolean
-	return radius > front
+function Rules.wallDistance(speed: number, elapsed: number): number
+	return math.max(0, elapsed - Rules.wallDelay) * speed
 end
 
 function Rules.gateClosed(elapsed: number, occupied: boolean): boolean
@@ -40,8 +33,14 @@ function Rules.counts(players: number): (number, number)
 	return if players <= 5 then 1 else 3, math.max(0, 6 - players)
 end
 
-function Rules.roundOver(winners: number, limit: number, playersLeft: number, front: number): boolean
-	return winners >= limit or playersLeft == 0 or front <= Rules.exitRadius
+function Rules.roundOver(
+	winners: number,
+	limit: number,
+	playersLeft: number,
+	front: number,
+	exitDistance: number
+): boolean
+	return winners >= limit or playersLeft == 0 or front >= exitDistance
 end
 
 local weights = { { 10, 25, 70 }, { 25, 50, 75 }, { 40, 70, 80 } }
@@ -70,8 +69,8 @@ export type Racer = {
 	immuneUntil: number?,
 }
 
-function Rules.finish(r: Racer, cell: number, exit: number, placesLeft: number): boolean
-	if r.out or r.finished or cell ~= exit then
+function Rules.finish(r: Racer, cell: number, exits: { number }, placesLeft: number): boolean
+	if r.out or r.finished or not table.find(exits, cell) then
 		return false
 	end
 	r.finished = true
@@ -164,14 +163,14 @@ function Rules.use(user: Racer, racers: { Racer }, now: number): (string?, { Rac
 	return item, targets
 end
 
-function Rules.landing(position: Vector3, history: { Vector3 }, front: number, clear: (Vector3) -> boolean): Vector3
+function Rules.landing(position: Vector3, history: { Vector3 }, clear: (Vector3) -> boolean): Vector3
 	local remaining = 6
 	local from = position
 	for i = #history, 1, -1 do
 		local delta = history[i] - from
 		if delta.Magnitude >= remaining then
 			local point = from + delta.Unit * remaining
-			if math.sqrt(point.X ^ 2 + point.Z ^ 2) <= front - 8 and clear(point) then
+			if clear(point) then
 				return point
 			end
 			break

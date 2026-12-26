@@ -18,27 +18,11 @@ local function flat(v: Vector3)
 	return V(v.X, 0, v.Z)
 end
 
-local function guard(camera: Vector3, radius: number, head: Vector3)
-	local offset = flat(camera)
-	local limit = math.max(radius - 5, flat(head).Magnitude)
-	if offset.Magnitude <= limit then
-		return camera
-	end
-	return camera + offset.Unit * (limit - offset.Magnitude)
-end
+local Flow = require(Storage:WaitForChild("MazeRace"):WaitForChild("Flow"))
+local Sludge = require(script.Parent.MazeSludge)
 
-local function nearCamera(p: BasePart, camera: Vector3?): boolean
-	if not camera then
-		return false
-	end
-	local offset = p.CFrame:PointToObjectSpace(camera)
-	local half = p.Size * 0.5
-	local outside = V(math.abs(offset.X), math.abs(offset.Y), math.abs(offset.Z)) - half
-	return outside:Max(Vector3.zero).Magnitude <= 4
-end
-
-local function monster(folder: Folder, depth: number, floorY: number)
-	local parent = folder
+local function monster(folder: Folder, m: Flow.Layout, cells: { Flow.Cell }, floorY: number)
+	local origin = V(0, floorY, 0)
 	local function part(size: Vector3, color: Color3, round: boolean)
 		local p = Instance.new("Part")
 		p.Anchored = true
@@ -47,6 +31,8 @@ local function monster(folder: Folder, depth: number, floorY: number)
 		p.CanTouch = false
 		p.CastShadow = false
 		p.Material = Enum.Material.SmoothPlastic
+		p.Transparency = 1
+		p.Reflectance = 0.09
 		p.Shape = Enum.PartType.Block
 		if round then
 			local mesh = Instance.new("SpecialMesh")
@@ -55,67 +41,42 @@ local function monster(folder: Folder, depth: number, floorY: number)
 		end
 		p.Size = size
 		p.Color = color
-		p.Parent = parent
+		p.Parent = folder
 		return p
 	end
 
-	local function direction(index: number, count: number)
-		local angle = 2 * math.pi * index / count
-		return V(math.cos(angle), 0, math.sin(angle))
+	local bodies = Sludge.boxes(m, cells)
+	local skins = {}
+	for i in bodies do
+		skins[i] = part(Vector3.one, pink, false)
 	end
-	local bodies = {}
-	local rng = Random.new(125)
-	for i = 0, 63 do
-		table.insert(bodies, {
-			dir = direction(i, 64),
-			skin = part(V(1, 24, depth), pink, false),
-			lump = part(
-				V(1, rng:NextNumber(7, 11), rng:NextNumber(1.6, 3)),
-				rgb(213, 64, 108):Lerp(rgb(255, 150, 167), rng:NextNumber()),
-				true
-			),
-			height = rng:NextNumber(5, 19),
-		})
+	local palette = { pink, rgb(231, 79, 128), rgb(255, 149, 168), rgb(208, 62, 112) }
+	local blobs = {}
+	for i = 1, Sludge.blobs do
+		blobs[i] = part(Vector3.one, palette[1 + i % 4], true)
 	end
 	local faces = {}
-	for index = 0, 23 do
-		parent = Instance.new("Folder")
-		parent.Parent = folder
-		local teeth = {}
-		for i = 1, 4 do
-			teeth[i] = part(V(1.3, 1.3, 0.6), rgb(255, 245, 205), false)
+	for i = 1, Sludge.faces do
+		local parts = {}
+		for j = 1, Sludge.features do
+			parts[j] = part(Vector3.one, pink, j > 4)
 		end
-		local diameter = rng:NextNumber(4, 5.8)
-		local eyes = {}
-		for _, side in { -1, 1 } do
-			table.insert(eyes, {
-				side = side,
-				lid = part(V(diameter, 2, 1), rgb(188, 54, 99), true),
-				white = part(V(diameter, diameter, 3), rgb(255, 247, 211), true),
-				pupil = part(V(2.3, 2.3, 1), dark, true),
-				arm = part(V(2, 2, 6), rgb(228, 75, 118), true),
-				hand = part(V(3, 3, 2), pink, true),
-			})
-		end
-		table.insert(faces, {
-			dir = direction(index, 24),
-			group = parent,
-			eyes = eyes,
-			teeth = teeth,
-			diameter = diameter,
-			eyeY = rng:NextNumber(14, 17),
-			blink = rng:NextNumber(2.4, 5),
-			delay = rng:NextNumber(0, 2),
-			width = rng:NextNumber(9, 12),
-			height = rng:NextNumber(4, 6),
-			mouth = part(V(10, 4, 1), dark, true),
-			tongue = part(V(6, 1, 1), rgb(255, 82, 104), true),
-		})
+		faces[i] = parts
+	end
+	local owners: { [BasePart]: number } = {}
+	local moving: { BasePart } = {}
+	local frames: { CFrame } = {}
+	local function move(p: BasePart, cf: CFrame, size: Vector3, color: Color3, alpha: number?)
+		p.Size = size
+		p.Color = color
+		p.Transparency = alpha or 0
+		table.insert(moving, p)
+		table.insert(frames, cf)
 	end
 	local racers: { BasePart } = {}
 	local refresh = 0
 	local lastTick = -1
-	return function(t: number, radius: number, camera: Vector3?)
+	return function(t: number, distance: number, camera: Vector3?)
 		local tickIndex = math.floor(t * 10)
 		local farUpdate = tickIndex ~= lastTick
 		lastTick = tickIndex
@@ -130,7 +91,7 @@ local function monster(folder: Folder, depth: number, floorY: number)
 				if
 					root
 					and root:IsA("BasePart")
-					and flat(root.Position).Magnitude <= radius
+					and flat(root.Position).Magnitude <= 208
 					and math.abs(root.Position.Y - floorY) < 20
 				then
 					table.insert(racers, root)
@@ -150,88 +111,179 @@ local function monster(folder: Folder, depth: number, floorY: number)
 			end
 		end
 
-		local width = 2 * (radius + depth) * math.tan(math.pi / 64) + 0.1
-		local color = pink:Lerp(rgb(224, 68, 116), 0.5 + 0.5 * math.sin(t * 4))
-		for _, body in bodies do
-			local base = body.dir * radius + V(0, floorY, 0)
-			if update(base) then
-				local frame = CFrame.lookAt(base, base - body.dir)
-				body.skin.Size = V(width, 24, depth)
-				body.skin.CFrame = frame * CFrame.new(0, 12, depth / 2)
-				body.skin.Color = color
-				body.lump.Size = V(width, body.lump.Size.Y, body.lump.Size.Z)
-				body.lump.CFrame = frame * CFrame.new(0, body.height, 0)
+		table.clear(moving)
+		table.clear(frames)
+		for i, b in bodies do
+			local p = skins[i]
+			local c = cells[b.id]
+			if not b.waiting and distance <= c[2] then
+				continue
+			end
+			if p.Transparency < 1 and not update(p.Position - V(0, 12, 0)) then
+				continue
+			end
+			local cf, size = Sludge.box(m, c, b, distance, t)
+			if cf and size then
+				move(p, cf + origin, size, pink:Lerp(palette[2], 0.5 + 0.35 * math.sin(t * 2 - c[2] * 0.13)))
 			end
 		end
-		local stride = 1
-		while 2 * radius * math.sin(math.pi * stride / 24) < 18 do
-			stride *= 2
+		local fronts: { any } = {}
+		local tails: { any } = {}
+		for id, c in cells do
+			if distance < c[2] or distance >= c[3] + 17 then
+				continue
+			end
+			local cf, w = Sludge.front(m, id, c, math.min(distance, c[3]) - c[2])
+			local base = cf.Position + origin
+			local list = if distance < c[3] then fronts else tails
+			table.insert(list, {
+				id = id,
+				cf = cf + origin,
+				width = w,
+				near = update(base),
+				range = (base - (camera or origin)).Magnitude,
+			})
 		end
-		for index, face in faces do
-			if (index - 1) % stride ~= 0 then
-				if face.group.Parent then
-					face.group.Parent = nil
+		table.sort(fronts, function(a, b)
+			return a.range < b.range
+		end)
+		local used = 0
+		local function allocate(key: number, near: boolean)
+			if used >= #blobs then
+				return nil
+			end
+			used += 1
+			local p = blobs[used]
+			if not near and owners[p] == key then
+				return nil
+			end
+			owners[p] = key
+			return p
+		end
+		for tier = 0, 4 do
+			for _, list in { fronts, tails } do
+				for _, f in list do
+					local id = f.id
+					local c = cells[id]
+					if distance - c[2] <= tier * 4 - 1 or distance - c[3] > tier * 4 + 4 then
+						continue
+					end
+					local p = allocate(id * 10 + tier, f.near)
+					if p then
+						local cf, size = Sludge.blob(m, id, c, distance, t, tier)
+						if cf and size then
+							move(p, cf + origin, size, palette[1 + (id + tier) % 4])
+						else
+							p.Transparency = 1
+						end
+					end
 				end
+			end
+		end
+		for i, face in faces do
+			local f = fronts[i]
+			if not f then
+				for _, p in face do
+					p.Transparency = 1
+				end
+				owners[face[1]] = nil
 				continue
 			end
-			local base = face.dir * radius + V(0, floorY, 0)
-			if not update(base) then
+			local id = f.id
+			local phase = t * 3.4 + id * 2.4
+			local scale = math.clamp(f.width / 22, 0.32, 1.25)
+			for j = 1, 2 do
+				local p = allocate(id * 10 + 5 + j, f.near)
+				if p then
+					local age = (t * 0.85 + j * 0.5 + id * 0.27) % 1
+					local diameter = scale * (0.5 + age * 1.6)
+					move(
+						p,
+						f.cf * CFrame.new((j * 2 - 3) * scale * (6 + math.sin(phase)), scale * (7 + age * 11), 5),
+						V(diameter, diameter, diameter),
+						rgb(255, 196, 209),
+						0.25 + 0.75 * age ^ 5
+					)
+				end
+			end
+			if not f.near and owners[face[1]] == id then
 				continue
 			end
-			local frame = CFrame.lookAt(base, base - face.dir)
-			local function pose(x: number, y: number, inset: number)
-				return frame * CFrame.new(x, y, -inset)
+			owners[face[1]] = id
+			local frame = f.cf
+				* CFrame.new(math.sin(phase * 0.46) * scale, 0.55 * math.sin(phase), 0)
+				* CFrame.Angles(0, 0, 0.09 * math.cos(phase * 0.65))
+			local function pose(x: number, y: number, z: number)
+				return frame * CFrame.new(x * scale, y * scale, z * scale)
 			end
-			local blink = math.max(0, 1 - math.abs((t + face.delay) % face.blink - 0.16) / 0.16)
-			local phase = t * 5 + index * 2.4
-			local bite = 1 + math.sin(phase)
-			local opening = 1.6 + (face.height - 1.6) * bite / 2
-			face.mouth.Size = V(face.width, opening, 1)
-			face.mouth.CFrame = pose(0, 7, 1.55)
-			face.tongue.CFrame = pose(0, 7 - opening * 0.3, 2)
-			local hidden = nearCamera(face.mouth, camera) or nearCamera(face.tongue, camera)
-			for i, tooth in face.teeth do
-				tooth.CFrame = pose((i - 2.5) * face.width * 0.16, 7 + opening * 0.42 - 0.5, 2.3)
-				hidden = hidden or nearCamera(tooth, camera)
+			local function feature(n: number, cf: CFrame, size: Vector3, color: Color3, hide: boolean?)
+				move(face[n], cf, size * scale, color, if hide then 1 else 0)
 			end
-			local fade = if hidden then 1 else 0
-			face.mouth.LocalTransparencyModifier = fade
-			face.tongue.LocalTransparencyModifier = fade
-			for _, tooth in face.teeth do
-				tooth.LocalTransparencyModifier = fade
+			local opening = 3 + 1.8 * math.sin(phase * 1.5)
+			local mouth = pose(0, 7, 3.5)
+			local hide = camera ~= nil and (camera - mouth.Position).Magnitude < 5 * scale + 4
+			feature(5, mouth, V(10, opening, 2), dark, hide)
+			feature(6, pose(0, 7 - opening * 0.28, 2.5), V(6, 1, 1), palette[2], hide)
+			for j = 1, 4 do
+				feature(
+					j,
+					pose((j - 2.5) * 1.55, 6.5 + opening * 0.42, 2.3),
+					V(1.25, 1.3, 0.6),
+					rgb(255, 245, 205),
+					hide
+				)
 			end
-			local target = frame * V(0, 5, -15)
+			local target = pose(0, 5, -15)
 			local nearest = math.huge
 			for _, root in racers do
-				local d = (root.Position - base).Magnitude
-				if d < nearest then
-					nearest = d
-					target = root.Position
+				local range = (root.Position - frame.Position).Magnitude
+				if range < nearest then
+					nearest = range
+					target = CFrame.new(root.Position)
 				end
 			end
-			for _, eye in face.eyes do
-				local s = eye.side
-				local center = pose(s * 3, face.eyeY + math.sin(phase + s) * 0.4, 1.4)
-				local lidHeight = face.diameter * (0.36 + 0.64 * blink)
-				eye.lid.Size = V(face.diameter, lidHeight, 1)
-				eye.lid.CFrame = center * CFrame.new(0, (face.diameter - lidHeight) / 2, -2)
-				local transparency = if blink > 0.9 then 1 else 0
-				eye.pupil.Transparency = transparency
-				eye.white.Transparency = transparency
-				eye.white.CFrame = center
-
-				local gaze = center:PointToObjectSpace(target).Unit
-				eye.pupil.CFrame = center
-					* CFrame.new(gaze.X + 0.3 * math.sin(phase), gaze.Y + 0.3 * math.cos(phase), -1.5)
-				local shoulder = pose(s * 8, 10, 1.3).Position
-				eye.hand.CFrame = pose(s * 8, 7 + 2 * math.sin(phase + s), 2.8 + 1.2 * math.cos(phase + s))
-				local hand = eye.hand.CFrame.Position
-				eye.arm.Size = V(2, 2, (hand - shoulder).Magnitude + 1)
-				eye.arm.CFrame = CFrame.lookAt((hand + shoulder) / 2, hand)
-				eye.hand.LocalTransparencyModifier = if nearCamera(eye.hand, camera) then 1 else 0
-				eye.arm.LocalTransparencyModifier = if nearCamera(eye.arm, camera) then 1 else 0
+			local blink = math.max(0, 1 - math.abs((t + id * 0.3) % 3.7 - 0.14) / 0.14)
+			for j, s in { -1, 1 } do
+				local n = 7 + (j - 1) * 5
+				local eye = pose(s * 3, 12 + 0.45 * math.sin(phase + s), 6)
+				local gaze = eye:PointToObjectSpace(target.Position)
+				gaze = gaze / math.max(0.01, gaze.Magnitude)
+				feature(n, eye, V(5, 5, 3.6), rgb(255, 247, 211), blink > 0.9)
+				feature(
+					n + 1,
+					eye * CFrame.new(V(gaze.X + 0.28 * math.sin(phase), gaze.Y + 0.28 * math.cos(phase), -1.7) * scale),
+					V(2.3, 2.3, 1),
+					dark,
+					blink > 0.9
+				)
+				feature(
+					n + 2,
+					eye * CFrame.new(0, (1 - blink) * 1.9 * scale, -2 * scale),
+					V(5, 1.3 + 3.8 * blink, 1),
+					palette[4]
+				)
+				local shoulder = pose(s * 7, 10, 7).Position
+				local hand = pose(s * 8, 7 + 2 * math.sin(phase + s), 1.4 + 2 * math.cos(phase + s))
+				local mid = (shoulder + hand.Position) / 2
+				local close = camera ~= nil and (camera - mid).Magnitude < 4 + 4 * scale
+				feature(
+					n + 3,
+					CFrame.lookAt(mid, hand.Position),
+					V(2, 2, (hand.Position - shoulder).Magnitude / scale + 1),
+					palette[2],
+					close
+				)
+				feature(n + 4, hand, V(3, 3, 2), pink, close)
 			end
 		end
+		for i = used + 1, #blobs do
+			if not owners[blobs[i]] then
+				break
+			end
+			blobs[i].Transparency = 1
+			owners[blobs[i]] = nil
+		end
+		workspace:BulkMoveTo(moving, frames, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 end
 
@@ -354,19 +406,20 @@ local function watch(remote: Instance)
 			event:FireServer("Use")
 		end
 	end
-	local function start(go: number, startRadius: number, speed: number, depth: number, y: number, exitRadius: number)
+	local function start(startTime: number, speed: number, count: number, cells: { Flow.Cell }, y: number)
+		local m = Flow.layout(count)
 		local folder = Instance.new("Folder")
 		wall = folder
 		folder.Name = "HungryWall"
-		local draw = monster(folder, depth, y)
+		local draw = monster(folder, m, cells, y)
 		folder.Parent = workspace
-		local function wallRadius(t: number)
-			return math.max(exitRadius, startRadius - math.max(0, t - go - 10) * speed)
+		local function travelled(t: number)
+			return math.max(0, t - startTime) * speed
 		end
 		local function spectate()
 			local t = workspace:GetServerTimeNow()
 			local camera = workspace.CurrentCamera
-			draw(t, wallRadius(t), if camera then camera.CFrame.Position else nil)
+			draw(t, travelled(t), if camera then camera.CFrame.Position else nil)
 		end
 		local character = player.Character
 		local hum = character and character:FindFirstChildOfClass("Humanoid")
@@ -385,7 +438,7 @@ local function watch(remote: Instance)
 		table.insert(connections, hum.Died:Connect(out))
 		table.insert(connections, player.CharacterRemoving:Connect(out))
 		keep(gui).Parent = guiParent
-		ready = go
+		ready = startTime - 10
 		table.insert(connections, button.Activated:Connect(use))
 		Actions:BindAction(action, function(_, state)
 			if not held then
@@ -409,10 +462,10 @@ local function watch(remote: Instance)
 				return
 			end
 			local t = workspace:GetServerTimeNow()
-			local radius = wallRadius(t)
+			local front = travelled(t)
 			local camera = workspace.CurrentCamera
 			local root = hum.RootPart
-			local distance = if root then radius - flat(root.Position).Magnitude else 80
+			local distance = if root then Flow.gap(m, cells, root.Position.X, root.Position.Z, front) else 80
 			local fraction = math.clamp(distance / 80, 0, 1)
 			meter.Size = UDim2.new(fraction, 0, 0, 5)
 			meter.BackgroundColor3 = pink:Lerp(gold, fraction)
@@ -425,21 +478,21 @@ local function watch(remote: Instance)
 			local hide = false
 			if camera and head and head:IsA("BasePart") then
 				local cf = camera.CFrame
-				local position = guard(cf.Position, radius, head.Position)
+				local position = Sludge.guard(m, cells, front, head.Position, cf.Position)
 				if position ~= cf.Position then
 					camera.CFrame = cf.Rotation + position
 					hide = (camera.CFrame.Position - head.Position).Magnitude <= 4
 				end
 			end
 			hideRacer(if hide then character else nil)
-			draw(t, radius, if camera then camera.CFrame.Position else nil)
+			draw(t, front, if camera then camera.CFrame.Position else nil)
 		end)
 	end
 	table.insert(
 		roundConnections,
-		event.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: any, e: any, f: any)
+		event.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: any, e: any)
 			if kind == "Wall" and not wall then
-				start(a, b, c, d, e, f)
+				start(a, b, c, d, e)
 			elseif kind == "Out" then
 				out()
 			elseif kind == "Clear" then
@@ -495,7 +548,6 @@ local function watch(remote: Instance)
 	table.insert(roundConnections, script.Destroying:Connect(clear))
 end
 Storage.ChildAdded:Connect(watch)
-local existing = Storage:FindFirstChild("MazeRace")
-if existing then
+for _, existing in Storage:GetChildren() do
 	watch(existing)
 end

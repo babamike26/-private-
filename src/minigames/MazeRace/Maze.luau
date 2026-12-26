@@ -1,5 +1,7 @@
 --!strict
 local Rules = require(script.Parent.Rules)
+local shared = script.Parent.Parent.Parent:FindFirstChild("shared") or game:GetService("ReplicatedStorage")
+local Flow = require(shared.MazeRace.Flow)
 local Maze = { thickness = 3, height = 24 }
 local algorithms = { "Backtracker", "Kruskal", "Prim", "Mix" }
 local themes = { "Hedge Garden", "Catacomb", "White Marble Palace", "Sandstone Ruins", "Bronze Labyrinth" }
@@ -147,39 +149,29 @@ function Maze.validMove(graph: Graph, from: number, to: number, lasso: boolean):
 end
 
 local tau = 2 * math.pi
-type Ring = { first: number, count: number, inner: number, mid: number, step: number }
-type Layout = { rings: { Ring }, width: number, ringOf: { number } }
+type Ring = Flow.Ring
+type Layout = Flow.Layout
 local function at(r: Ring, k: number): number
 	return r.first + k % r.count
 end
 
 local function layout(count: number)
-	local width = (Rules.outerRadius - Rules.exitRadius) / count
-	local rings: { Ring } = {}
+	local m = Flow.layout(count)
 	local grid: Graph = { {} }
-	local ringOf = { 0 }
-	local size = 8
-	for i = 1, count do
-		local inner = Rules.exitRadius + (i - 1) * width
-		if inner * tau / size > 32 then
-			size *= 2
-		end
-		local r = { first = #grid + 1, count = size, inner = inner, mid = inner + width / 2, step = tau / size }
-		rings[i] = r
-		for k = 0, size - 1 do
+	for i, r in m.rings do
+		for k = 0, r.count - 1 do
 			grid[r.first + k] = {}
-			ringOf[r.first + k] = i
 		end
-		for k = 0, size - 1 do
+		for k = 0, r.count - 1 do
 			local id = r.first + k
 			link(grid, id, at(r, k + 1))
 			if i > 1 then
-				local prev = rings[i - 1]
-				link(grid, id, at(prev, math.floor(k * prev.count / size)))
+				local prev = m.rings[i - 1]
+				link(grid, id, at(prev, math.floor(k * prev.count / r.count)))
 			end
 		end
 	end
-	return { rings = rings, width = width, ringOf = ringOf }, grid
+	return m, grid
 end
 
 local function polar(radius: number, angle: number): (number, number)
@@ -194,17 +186,7 @@ function Maze.center(m: Layout, id: number): (number, number)
 	return polar(r.mid, (id - r.first + 0.5) * r.step)
 end
 
-function Maze.cell(m: Layout, x: number, z: number): number?
-	local radius = math.sqrt(x * x + z * z)
-	if radius > Rules.outerRadius then
-		return nil
-	end
-	if radius <= Rules.exitRadius then
-		return 1
-	end
-	local r = m.rings[math.min(#m.rings, 1 + math.floor((radius - Rules.exitRadius) / m.width))]
-	return at(r, math.floor((math.atan2(z, x) % tau) / r.step))
-end
+Maze.cell = Flow.cell
 
 function Maze.opening(m: Layout, a: number, b: number): (number, number)
 	local outer, inner = math.max(a, b), math.min(a, b)
@@ -218,7 +200,7 @@ end
 function Maze.cost(m: Layout, a: number, b: number): number
 	local i, j = m.ringOf[a], m.ringOf[b]
 	if i == 0 or j == 0 then
-		return m.width / 2
+		return 28 + m.width / 2
 	end
 	local r = m.rings[math.min(i, j)]
 	if i == j then
@@ -227,9 +209,12 @@ function Maze.cost(m: Layout, a: number, b: number): number
 	return m.width + (if m.rings[math.max(i, j)].count > r.count then r.mid * r.step / 4 else 0)
 end
 
-local function routes(m: Layout, graph: Graph)
-	local queue = { 1 }
-	local dist: { number } = { 0 }
+local function routes(m: Layout, graph: Graph, exits: { number })
+	local queue = table.clone(exits)
+	local dist: { number } = {}
+	for _, id in exits do
+		dist[id] = 0
+	end
 	local towards: { number } = {}
 	while #queue > 0 do
 		local a = queue[#queue]
@@ -253,60 +238,87 @@ local function routes(m: Layout, graph: Graph)
 	return dist, towards
 end
 
-local function startsFor(r: Ring, d: { number })
-	local spots: { number } = {}
-	for id = r.first, r.first + r.count - 1 do
-		if d[id] >= 380 and d[id] <= 900 then
-			table.insert(spots, id)
-		end
-	end
-	table.sort(spots, function(a, b)
-		return d[a] < d[b]
-	end)
-	local best, longest = {}, 0
-	for i, id in spots do
-		if #spots - i + 1 < math.max(5, #best) then
-			break
-		end
-		local mask = 0
-		local last = i
-		for j = i, #spots do
-			local other = spots[j]
-			if d[other] > d[id] * 1.08 then
-				break
+local function room(r: Ring, graph: Graph, grid: Graph, roll: Roll, opposite: number?)
+	local size = if opposite then 2 else 4
+	local candidates = {}
+	for k = 0, r.count - 1 do
+		local valid = true
+		if opposite then
+			valid = math.abs((k - opposite + r.count / 2) % r.count - r.count / 2) * r.step <= math.rad(30)
+		else
+			for _, gate in { 0, math.pi, 1.5 * math.pi } do
+				if math.abs((k * r.step - gate + math.pi) % tau - math.pi) < math.rad(20) then
+					valid = false
+				end
 			end
-			mask = bit32.bor(mask, bit32.lshift(1, math.floor((other - r.first) * 4 / r.count)))
-			last = j
 		end
-		if last - i + 1 >= math.max(5, #best) and (mask == 7 or mask == 11 or mask == 13 or mask >= 14) then
-			best = table.move(spots, i, last, 1, {})
-			longest = d[spots[last]]
+		if valid then
+			table.insert(candidates, k)
 		end
 	end
-	table.sort(best)
-	return best, longest
+	shuffle(candidates, roll)
+	for _, k in candidates do
+		local ids = {}
+		for j = 1, size do
+			table.insert(ids, at(r, k - size / 2 + j - 1))
+		end
+		local openings = 0
+		local extra: { Edge } = {}
+		for _, id in ids do
+			for _, b in grid[id] do
+				if table.find(ids, b) then
+					continue
+				end
+				if table.find(graph[id], b) then
+					openings += 1
+				else
+					table.insert(extra, { a = id, b = b })
+				end
+			end
+		end
+		local minimum = size / 2
+		if openings > minimum + 1 then
+			continue
+		end
+		for j = 2, size do
+			link(graph, ids[j - 1], ids[j])
+		end
+		shuffle(extra, roll)
+		for j = 1, minimum - openings do
+			link(graph, extra[j].a, extra[j].b)
+		end
+		return ids, k
+	end
+	return nil, nil
 end
 
-local function safe(m: Layout, starts: { number }, towards: { number }, speed: number)
-	local onRoute: { [number]: boolean } = {}
-	for _, start in starts do
-		local id = start
-		local length = 0
-		while id ~= 1 do
-			onRoute[id] = true
-			local nextId = towards[id]
-			local r = m.rings[m.ringOf[id]]
-			local cost = Maze.cost(m, id, nextId)
-			local inward = m.ringOf[id] > m.ringOf[nextId]
-			local arc = if inward then 0 elseif m.ringOf[id] == m.ringOf[nextId] then cost else cost - m.width
-			if Rules.caught(r.mid, Rules.wallRadius(speed, (length + arc) * 1.25 / Rules.walkSpeed)) then
-				return nil
-			end
-			length += cost
-			id = nextId
+local function safe(
+	m: Layout,
+	cells: { Flow.Cell },
+	towards: { number },
+	dist: { number },
+	start: number,
+	speed: number
+)
+	local route: { [number]: boolean } = {}
+	local id = start
+	local elapsed = 0
+	while dist[id] > 0 do
+		route[id] = true
+		local b = towards[id]
+		local cost = Maze.cost(m, id, b)
+		local half = if id == 1 then 28 elseif m.ringOf[id] == m.ringOf[b] then cost / 2 else m.width / 2
+		if m.ringOf[id] < m.ringOf[b] and id ~= 1 then
+			half += cost - m.width
 		end
+		local crossing = elapsed + half * 1.25 / Rules.walkSpeed
+		if Rules.wallDistance(speed, crossing) >= cells[id][2] and crossing >= Rules.wallDelay then
+			return nil
+		end
+		elapsed += cost * 1.25 / Rules.walkSpeed
+		id = b
 	end
-	return onRoute
+	return route
 end
 
 local function walls(m: Layout, graph: Graph)
@@ -390,25 +402,45 @@ local function attempt(m: Layout, grid: Graph, algorithm: string, theme: string,
 	for k = 1, roll(3) do
 		link(graph, 1, doors[k])
 	end
-	local dist, towards = routes(m, graph)
-	local starts, longest = startsFor(rings[#rings], dist)
-	if #starts == 0 then
+	local outer = rings[#rings]
+	local starts, middle = room(outer, graph, grid, roll, nil)
+	if not starts or not middle then
 		return nil
 	end
-	local speed = Rules.wallSpeed(longest)
-	local onRoute = safe(m, starts, towards, speed)
+	local exits = room(outer, graph, grid, roll, middle + outer.count / 2)
+	if not exits then
+		return nil
+	end
+	local dist, towards = routes(m, graph, exits)
+	local start = starts[1]
+	for _, id in starts do
+		if dist[id] < dist[start] then
+			start = id
+		end
+	end
+	local shortest = dist[start]
+	if shortest < 550 or shortest > 950 then
+		return nil
+	end
+	local cells = Flow.build(m, graph, starts)
+	local exitDistance = math.min(cells[exits[1]][2], cells[exits[2]][2])
+	local speed = Rules.wallSpeed(shortest, exitDistance)
+	local onRoute = safe(m, cells, towards, dist, start, speed)
 	if not onRoute then
 		return nil
+	end
+	local function special(id: number)
+		return table.find(starts, id) or table.find(exits, id)
 	end
 	local gates: { Edge } = {}
 	local off, along = {}, {}
 	for a = 2, #graph do
 		for _, b in graph[a] do
-			if a < b and towards[a] ~= b and towards[b] ~= a then
+			if not special(a) and not special(b) and a < b and towards[a] ~= b and towards[b] ~= a then
 				table.insert(gates, { a = a, b = b })
 			end
 		end
-		if m.ringOf[a] > 2 and not table.find(starts, a) then
+		if not special(a) then
 			table.insert(if onRoute[a] then along else off, a)
 		end
 	end
@@ -447,9 +479,13 @@ local function attempt(m: Layout, grid: Graph, algorithm: string, theme: string,
 		gates = gates,
 		walls = walls(m, graph),
 		urns = urns,
-		exit = 1,
+		exit = exits[1],
+		exits = exits,
+		start = start,
+		cells = cells,
+		exitDistance = exitDistance,
 		starts = starts,
-		longest = longest,
+		shortest = shortest,
 		distance = dist,
 		towards = towards,
 		speed = speed,
