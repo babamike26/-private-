@@ -4,7 +4,7 @@ local Maze = { cellSize = 20, thickness = 3, height = 24 }
 local algorithms = { "Backtracker", "Kruskal", "Prim", "Mix" }
 local themes = { "Hedge Garden", "Catacomb", "White Marble Palace", "Sandstone Ruins", "Bronze Labyrinth" }
 type Graph = { { number } }
-type Edge = { a: number, b: number }
+type Edge = { a: number, b: number, phase: number? }
 type Roll = (number) -> number
 type Wall = { x: number, z: number, sizeX: number, sizeZ: number }
 
@@ -191,7 +191,7 @@ local function walls(graph: Graph, w: number, h: number, exit: number): { Wall }
 		for line = 0, lines do
 			local run = 0
 			for i = 1, length + 1 do
-				local id = if horizontal then line * w + i else (i - 1) * w + line
+				local id = if horizontal then (line - 1) * w + i else (i - 1) * w + line
 				local solid = i <= length
 					and (
 						line == 0
@@ -302,6 +302,10 @@ local function attempt(seed: number)
 	local total = math.round(n / 7)
 	for i = 1, total do
 		table.insert(urns, table.remove(if i <= math.round(total * 0.7) then off else along))
+	end
+	local offset = roll(6000) / 1000
+	for i, gate in gates do
+		gate.phase = (offset + (i - 1) * 6 / #gates) % 6
 	end
 	return {
 		seed = seed,

@@ -37,7 +37,10 @@ return function(t: any)
 				assert(m.distance[i] <= m.distance[j] + 1)
 			end
 		end
+		local phases = {}
 		for _, g in m.gates do
+			assert(g.phase >= 0 and g.phase < 6 and not phases[g.phase])
+			phases[g.phase] = true
 			table.remove(closed[g.a], assert(table.find(closed[g.a], g.b)))
 			table.remove(closed[g.b], assert(table.find(closed[g.b], g.a)))
 		end
@@ -81,6 +84,43 @@ return function(t: any)
 		end
 		assert(off == math.round(#m.urns * 0.7))
 	end
+
+	t.test("300 seeds match wall boxes to every neighbour and leave the exit open", function()
+		local pairs = 0
+		for seed = 1, 300 do
+			local m = Maze.generate(seed)
+			local w, h = m.cols, m.rows
+			local function blocked(x: number, z: number, u: number, v: number)
+				for _, box in m.walls do
+					if
+						box.x + box.sizeX / 2 >= x
+						and box.x - box.sizeX / 2 <= u
+						and box.z + box.sizeZ / 2 >= z
+						and box.z - box.sizeZ / 2 <= v
+					then
+						return true
+					end
+				end
+				return false
+			end
+			for id = 1, w * h do
+				local x, z = Maze.center(w, h, id)
+				for _, nextId in { id + 1, id + w } do
+					if nextId <= w * h and (nextId ~= id + 1 or id % w ~= 0) then
+						local u, v = Maze.center(w, h, nextId)
+						assert(
+							blocked(x, z, u, v) == (table.find(m.graph[id], nextId) == nil),
+							`seed {seed}: {id} to {nextId}`
+						)
+						pairs += 1
+					end
+				end
+			end
+			local x, z = Maze.center(w, h, m.exit)
+			assert(not blocked(x - 5, z, x + 5, z + 20), `blocked exit on seed {seed}`)
+		end
+		print(`300 seeds, {pairs} neighbour pairs, 300 open exits`)
+	end)
 
 	t.test("500 deterministic fair seeds, 200 distinct layouts", function()
 		local start = os.clock()

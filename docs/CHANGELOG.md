@@ -12,6 +12,42 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 25, 2026 (18:25 PT) - J-Rose + Codex
+
+### Maze Race passages (repo)
+
+Maze.luau horizontal cell ID changed from line * w + i -> (line - 1) * w + i. tests/MazeRace/Maze.spec.luau checked 64,695 neighbour pairs and 300 open exits across 300 seeds.
+
+### Floor height (repo)
+
+MazeRace/init.luau and Looks.luau changed server and client y from FloorY -> FloorY + 2 and floor thickness from 1 -> 3 studs, with the top at y instead of y + 0.1.
+
+### Start barrier and wall movement (repo)
+
+Looks.luau changed rear wall transparency 0 -> 1 and removed its trim and props. Shrinking solid walls -> fixed colliders with shrinking noncolliding visuals.
+
+### Starting camera (repo)
+
+MazeRaceClient.client.luau changed inherited view -> one +Z turn on Wall, 7 studs behind and 3 above focus.
+
+### Racer collisions (repo)
+
+MazeRace/init.luau changed original groups -> MazeRaceRacers with self-collision off -> original group per part on release.
+
+### Bot colours (repo)
+
+MazeRace/init.luau changed default black -> StatueHide BodyColors with 4 skin and 4 clothing choices.
+
+### Gate timing and clearance (repo)
+
+Maze.luau, Looks.luau and init.luau changed open offset +25 -> -24.5 studs from closed, with fixed colliders. Phase 0 -> seeded offsets spaced 6 / gate count seconds apart. Maze.spec.luau checked distinct phases across 500 seeds.
+
+### Urn pickup and consumption (repo)
+
+Looks.luau changed a rectangular lip -> 1.85-stud round lip, 1.25-stud neck, two handles and a range-8 light at brightness 0.7. Only the body tracks consumption, so all children disappear together.
+
+Updated docs/qa/maze-race.md. StyLua passed after reformatting, Rojo built check.rbxl and MazeRace Lune passed 9/9. No Studio visuals, camera, physics or multiplayer playtest. Full suite left to CI.
+
 ## Dec 25, 2026 (18:04 PT) - J-Rose + Codex
 
 ### Maze Race monster and urns (repo)

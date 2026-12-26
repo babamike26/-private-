@@ -216,6 +216,11 @@ local function watch(remote: Instance)
 		active = true
 		oldZoom = player.CameraMaxZoomDistance
 		player.CameraMaxZoomDistance = 14
+		local camera, root = workspace.CurrentCamera, hum.RootPart
+		if camera and root then
+			local focus = root.Position + V(0, 1.5, 0)
+			camera.CFrame = CFrame.lookAt(focus + V(0, 3, -7), focus)
+		end
 		table.insert(connections, hum.Died:Connect(clear))
 		table.insert(connections, player.CharacterRemoving:Connect(clear))
 		keep(gui).Parent = guiParent

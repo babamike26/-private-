@@ -1,4 +1,6 @@
 --!strict
+local PhysicsService = game:GetService("PhysicsService")
+local racerGroup = "MazeRaceRacers"
 local RS = game:GetService("ReplicatedStorage")
 local BotKit = require(RS:WaitForChild("BotKit"))
 local TestBots = require(RS:WaitForChild("TestBots"))
@@ -8,6 +10,32 @@ local Rules = require(script.Rules)
 local Looks = require(script.Looks)
 local Race = { Name = "Maze Race", Description = "Escape the hungry wall! Grab urns to slow your rivals." }
 local V = Vector3.new
+local rng = Random.new()
+local SKIN = {
+	Color3.fromRGB(255, 204, 153),
+	Color3.fromRGB(204, 142, 105),
+	Color3.fromRGB(160, 106, 72),
+	Color3.fromRGB(86, 58, 40),
+}
+local SHIRTS = {
+	Color3.fromRGB(196, 40, 28),
+	Color3.fromRGB(13, 105, 172),
+	Color3.fromRGB(75, 151, 75),
+	Color3.fromRGB(245, 205, 48),
+}
+local function colorBot(model: Model)
+	local colors = model:FindFirstChildOfClass("BodyColors") or Instance.new("BodyColors")
+	local skin = SKIN[rng:NextInteger(1, #SKIN)]
+	local pants = SHIRTS[rng:NextInteger(1, #SHIRTS)]
+	colors.HeadColor3 = skin
+	colors.LeftArmColor3 = skin
+	colors.RightArmColor3 = skin
+	colors.TorsoColor3 = SHIRTS[rng:NextInteger(1, #SHIRTS)]
+	colors.LeftLegColor3 = pants
+	colors.RightLegColor3 = pants
+	colors.Parent = model
+end
+
 local function overlaps(pos: Vector3, base: Vector3, size: Vector3): boolean
 	return math.abs(pos.X - base.X) < size.X / 2 + 2 and math.abs(pos.Z - base.Z) < size.Z / 2 + 2
 end
@@ -34,6 +62,14 @@ function Race.Run(ctx: any): { Player }
 		end
 		r.released = true
 		r.glow:Destroy()
+		if r.added then
+			r.added:Disconnect()
+		end
+		for part, group in r.groups do
+			if part.Parent then
+				part.CollisionGroup = group
+			end
+		end
 		if r.root.Parent then
 			r.root.Anchored = r.anchored
 		end
@@ -54,7 +90,11 @@ function Race.Run(ctx: any): { Player }
 	local ok, err = pcall(function()
 		ctx.SetStatus("Building the maze...")
 		local m = Maze.generate(math.random(1, 2147483646))
-		local y = ctx.FloorY
+		local y = ctx.FloorY + 2
+		if not PhysicsService:IsCollisionGroupRegistered(racerGroup) then
+			PhysicsService:RegisterCollisionGroup(racerGroup)
+		end
+		PhysicsService:CollisionGroupSetCollidable(racerGroup, racerGroup, false)
 		Looks.hide(hidden, m.cols, m.rows)
 		local center, gates, urns, eat = Looks.build(folder, m, y)
 		local graph = m.graph
@@ -94,8 +134,19 @@ function Race.Run(ctx: any): { Player }
 				speed = hum.WalkSpeed,
 				anchored = root.Anchored,
 				think = 0,
+				groups = {},
 			}
 			table.insert(racers, r)
+			local function assign(part: Instance)
+				if part:IsA("BasePart") and not r.groups[part] and not r.released then
+					r.groups[part] = part.CollisionGroup
+					part.CollisionGroup = racerGroup
+				end
+			end
+			r.added = model.DescendantAdded:Connect(assign)
+			for _, part in model:GetDescendants() do
+				assign(part)
+			end
 			if player then
 				players[player] = r
 			end
@@ -108,6 +159,7 @@ function Race.Run(ctx: any): { Player }
 				local success, model =
 					pcall(BotKit.Body.newCharacter, "Gladiator " .. i, CFrame.new(0, y + 4, m.startZ), folder)
 				if success and model then
+					colorBot(model)
 					local handle = round.add({ body = BotKit.Body.humanoid(model), actions = {} })
 					join(nil, model, handle)
 				else
@@ -159,13 +211,19 @@ function Race.Run(ctx: any): { Player }
 				local p = g.part
 				local occupied = false
 				for _, r in racers do
-					if not r.out and overlaps(r.root.Position, g.base, p.Size) then
+					if
+						not r.out
+						and (
+							overlaps(r.root.Position, g.base, p.Size + V(4, 0, 4))
+							or overlaps(r.position, g.base, p.Size)
+						)
+					then
 						occupied = true
 						break
 					end
 				end
 				local eaten = g.base.Z + p.Size.Z / 2 <= front
-				local closed = not eaten and Rules.gateClosed(now, occupied and not p.CanCollide)
+				local closed = not eaten and Rules.gateClosed(now + g.phase, occupied and not p.CanCollide)
 				if closed ~= p.CanCollide then
 					for _, pair in { { g.a, g.b }, { g.b, g.a } } do
 						local list = graph[pair[1]]
@@ -176,9 +234,9 @@ function Race.Run(ctx: any): { Player }
 						end
 					end
 					p.CanCollide = closed
-					p.Position = if closed then g.base else g.base + V(0, 25, 0)
+					g.visual.Position = if closed then g.base else g.open
 				end
-				p.Transparency = if eaten then 1 else 0
+				g.visual.Transparency = if eaten then 1 else 0
 			end
 		end
 		local function clear(pos: Vector3): boolean
