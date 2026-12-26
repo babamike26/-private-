@@ -106,7 +106,7 @@ return function(t: any)
 		end
 		print("box corners", checks)
 	end)
-	t.test("full and distant fronts follow the source path and stay behind the line", function()
+	t.test("full and distant fronts follow their own cell and stay behind the line", function()
 		local checks = 0
 		for seed = 1, 3 do
 			local m = Maze.generate(seed)
@@ -133,7 +133,7 @@ return function(t: any)
 							if n == 7 or n == 12 then
 								assert(cf.Position.Y == 14)
 							end
-							if d == 0 or d - c[2] >= 7.6 then
+							do
 								if n == 5 or n == 7 then
 									local expected = Pose.front(layout, id, c, d - c[2] - (if n == 5 then 4.2 else 7.6))
 									assert(math.abs((cf.Position - expected.Position):Dot(expected.LookVector)) < 0.001)
@@ -155,6 +155,93 @@ return function(t: any)
 			end
 		end
 		print("piece bounds", checks)
+	end)
+	t.test("bend features share a facing and source boxes stay below each exit slope", function()
+		local m = Maze.generate(1)
+		local layout = Flow.layout(#m.rings)
+		local faces, limits, hidden = 0, 0, 0
+		local boxes = Pose.boxes(layout, m.cells)
+		for id, c in m.cells do
+			if c[4] == 0 then
+				continue
+			end
+			local entry = Pose.front(layout, id, c, 0)
+			for p = 0, 18 do
+				local d = c[2] + p
+				if d < c[3] then
+					local facing = Pose.front(layout, id, c, p - 4.2).LookVector
+					Pose.draw(layout, m.cells, id, d, 0, true, nil, function(n, cf)
+						if n == 5 or n == 7 or n == 9 or n == 12 or n == 14 then
+							assert(cf.LookVector:Dot(facing) > 0.99999)
+							faces += 1
+						end
+					end)
+				end
+				for _, b in boxes do
+					if b.id ~= c[4] then
+						continue
+					end
+					local cf, size = Pose.box(layout, m.cells[b.id], b, d, 1)
+					if not cf then
+						hidden += 1
+						continue
+					end
+					local q = math.huge
+					for _, x in { -0.5, 0.5 } do
+						for _, z in { -0.5, 0.5 } do
+							q = math.min(q, (entry.Position - cf * V(size.X * x, 0, size.Z * z)):Dot(entry.LookVector))
+						end
+					end
+					assert(size.Y >= 0.5 and size.Y <= Pose.height(p + math.max(q, 0)) - 1.199)
+					limits += 1
+				end
+			end
+		end
+		assert(faces > 0 and limits > 0 and hidden > 0)
+		print("progress 0..18 facing checks", faces, "box limits", limits, "hidden or unfilled", hidden)
+	end)
+	t.test("dead end tails meet the advancing body and respect the end wall", function()
+		local m = Maze.generate(1)
+		local layout = Flow.layout(#m.rings)
+		local checks, worst, gap = 0, -math.huge, 0
+		for id, c in m.cells do
+			if id == 1 or #m.graph[id] ~= 1 then
+				continue
+			end
+			local line = Pose.front(layout, id, c, c[3] - c[2])
+			for p = 0, 17 do
+				for _, time in { 0, 0.35, 1.2 } do
+					local spans = {}
+					Pose.draw(layout, m.cells, id, c[3] + p, time, true, nil, function(n, cf, size)
+						assert(n == 0)
+						if math.min(size.X, size.Y, size.Z) < 0.01 then
+							return
+						end
+						local normal = cf:VectorToObjectSpace(line.LookVector)
+						local reach = V(normal.X * size.X, normal.Y * size.Y, normal.Z * size.Z).Magnitude / 2
+						local back = (line.Position - cf.Position):Dot(line.LookVector)
+						worst = math.max(worst, reach - back)
+						table.insert(spans, { back - reach, back + reach })
+						checks += 1
+					end)
+					table.sort(spans, function(a, b)
+						return a[2] > b[2]
+					end)
+					local edge = math.max(0, 13 - p)
+					for _, span in spans do
+						if span[2] >= edge then
+							edge = math.min(edge, span[1])
+						end
+					end
+					gap = math.max(gap, edge)
+				end
+			end
+			Pose.draw(layout, m.cells, id, c[3] + 18, 0, true, nil, function()
+				error("expired tail")
+			end)
+		end
+		print("dead end 0..17, last 13 studs, pieces", checks, "max wall overrun", worst, "max remaining gap", gap)
+		assert(checks > 0 and worst <= 1.5 and gap < 0.01)
 	end)
 	t.test("guard stops one stud short even with a clear camera endpoint", function()
 		local m = Maze.generate(1)

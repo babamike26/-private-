@@ -125,37 +125,55 @@ local function monster(folder: Folder, m: Flow.Layout, cells: { Flow.Cell }, flo
 			local cf, size = Sludge.box(m, c, b, distance, t)
 			if cf and size then
 				move(p, cf + origin, size, pink:Lerp(palette[2], 0.5 + 0.35 * math.sin(t * 2 - c[2] * 0.13)))
+			else
+				p.Transparency = 1
 			end
 		end
 		local fronts: { any } = {}
 		for id, c in cells do
-			if distance >= c[2] and distance < c[3] then
-				local cf = Sludge.front(m, id, c, distance - c[2])
+			if distance >= c[2] and distance < c[3] + 18 then
+				local tail = distance >= c[3]
+				local cf = Sludge.front(m, id, c, math.min(distance, c[3]) - c[2])
 				local base = cf.Position + origin
-				table.insert(
-					fronts,
-					{ id = id, base = base, near = update(base), range = (base - (camera or origin)).Magnitude }
-				)
+				local range = (base + V(0, 12, 0) - (camera or origin)).Magnitude
+				table.insert(fronts, {
+					id = id,
+					base = base,
+					range = range,
+					tail = tail,
+					priority = if range > 120 then 3 elseif tail then 2 else 1,
+				})
 			end
 		end
 		table.sort(fronts, function(a, b)
+			if a.priority ~= b.priority then
+				return a.priority < b.priority
+			end
 			return a.range < b.range
 		end)
-		local used = 0
-		for i, f in fronts do
-			local face = faces[i]
+		local used, shown = 0, 0
+		for _, f in fronts do
+			local face = if f.priority == 1 then faces[shown + 1] else nil
+			local full = face ~= nil or f.priority == 2
 			local count = if face then Sludge.full else Sludge.simple
-			if used + count > #blobs then
+			if used >= #blobs or (not f.tail and used + count > #blobs) then
 				break
 			end
-			local first = blobs[used + 1]
-			if not f.near and owners[first] == f.id and (not face or owners[face[1]] == f.id) then
+			if face then
+				shown += 1
+			end
+			if
+				f.priority == 3
+				and not f.tail
+				and not farUpdate
+				and owners[blobs[used + 1]] == f.id
+				and owners[blobs[used + count]] == f.id
+			then
 				used += count
 				continue
 			end
 			local target: Vector3? = nil
 			if face then
-				owners[face[1]] = f.id
 				local nearest = math.huge
 				for _, root in racers do
 					local range = (root.Position - f.base).Magnitude
@@ -165,12 +183,15 @@ local function monster(folder: Folder, m: Flow.Layout, cells: { Flow.Cell }, flo
 					end
 				end
 			end
-			Sludge.draw(m, cells, f.id, distance, t, face ~= nil, target, function(n, cf, size, color, alpha)
+			Sludge.draw(m, cells, f.id, distance, t, full, target, function(n, cf, size, color, alpha)
 				local p
 				if n == 0 then
+					if used >= #blobs then
+						return
+					end
 					used += 1
 					p = blobs[used]
-					owners[p] = f.id
+					owners[p] = if full or f.tail then -f.id else f.id
 				else
 					p = face[n]
 				end
@@ -181,11 +202,10 @@ local function monster(folder: Folder, m: Flow.Layout, cells: { Flow.Cell }, flo
 				end
 			end)
 		end
-		for i = #fronts + 1, #faces do
+		for i = shown + 1, #faces do
 			for _, p in faces[i] do
 				p.Transparency = 1
 			end
-			owners[faces[i][1]] = nil
 		end
 		for i = used + 1, #blobs do
 			if not owners[blobs[i]] then

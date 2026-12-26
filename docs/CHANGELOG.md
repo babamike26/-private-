@@ -12,6 +12,16 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 26, 2026 (11:45 PT) - J-Rose + Codex
+
+### Maze Race bends and faces (repo, #129)
+
+`src/client/MazeSludge.luau` now extends each cell's own path behind its entry instead of walking into the source. Teeth offset -0.65 -> -1.05 studs, lid offset 0 -> -0.4. Source boxes went from uncapped at exits to the lowest H(p + q) - 1.2 for p = 0 through 18. `src/client/MazeRaceClient.client.luau` hides boxes below 0.5 studs. `tests/MazeRace/Sludge.spec.luau` passed 29,930 facing and 10,621 height checks. Studio appearance unseen.
+
+### Maze Race dead ends (repo, #129)
+
+In the same two client files, tail duration 0 -> 18 studs. The core meets the wall while the body covers the last 13 studs. Nearby live fronts draw before nearby tails, then distant poses, within the unchanged 1,300 parts. The same spec checked 10,300 dead-end pieces with gap and overrun below 0.001 studs. Sludge Lune 6/6, StyLua and Rojo passed. Selene could not load its Roblox library offline. Studio performance and gameplay untested.
+
 ## Dec 26, 2026 (11:35 PT) - J-Rose + Codex
 
 ### Maze Race flow path (repo, #129)

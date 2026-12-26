@@ -14,10 +14,46 @@ function Sludge.height(b: number): number
 	return 2.6 * math.sqrt(math.min(b, 2.5) / 2.5) + 16.4 * s * s * (3 - 2 * s)
 end
 
+function Sludge.front(m: Layout, id: number, c: Cell, x: number): (CFrame, number)
+	local side = c[1]
+	local dir, pos, width
+	if id == 1 then
+		dir = -radial(side)
+		pos = dir * (x - 28)
+		width = 2 * math.sqrt(math.max(0, x * (56 - x)))
+	else
+		local r = m.rings[m.ringOf[id]]
+		local a = (id - r.first) * r.step
+		if side <= Flow.inner then
+			local unit = radial(a + r.step / 2)
+			local radius = if side == Flow.outer then r.inner + m.width - x else r.inner + x
+			dir = if side == Flow.outer then -unit else unit
+			pos = unit * radius
+			width = 2 * radius * math.sin(r.step / 2)
+		else
+			local sign = if side == Flow.low then 1 else -1
+			a += if sign == 1 then x / r.mid else r.step - x / r.mid
+			pos = radial(a) * r.mid
+			dir = radial(a + sign * math.pi / 2)
+			width = m.width
+		end
+	end
+	return CFrame.lookAt(pos, pos + dir), width
+end
+
 function Sludge.boxes(m: Layout, cells: { Cell })
 	local boxes = {}
+	local exits: { [number]: { CFrame } } = {}
+	for id, c in cells do
+		local source = c[4]
+		if source ~= 0 then
+			exits[source] = exits[source] or {}
+			local opening = Sludge.front(m, id, c, 0)
+			table.insert(exits[source], opening)
+		end
+	end
 	local function add(id: number, index: number, count: number, waiting: boolean)
-		table.insert(boxes, { id = id, index = index, count = count, waiting = waiting })
+		table.insert(boxes, { id = id, index = index, count = count, waiting = waiting, exits = exits[id] })
 	end
 	for id, c in cells do
 		local count = if id == 1 then 56 else math.ceil(m.rings[m.ringOf[id]].step / math.rad(8))
@@ -34,7 +70,7 @@ end
 function Sludge.box(
 	m: Layout,
 	c: Cell,
-	b: { id: number, index: number, count: number, waiting: boolean },
+	b: { id: number, index: number, count: number, waiting: boolean, exits: { CFrame }? },
 	d: number,
 	t: number
 ): (CFrame?, Vector3?)
@@ -95,45 +131,21 @@ function Sludge.box(
 	if back > 18 then
 		h += math.sin(t * 1.8 - endAt * 0.16) * math.min(1, (back - 18) / 3)
 	end
-	local center = pos + V(0, h / 2, 0)
-	return CFrame.lookAt(center, center + axis), V(width, h, depth)
-end
-
-function Sludge.front(m: Layout, id: number, c: Cell, x: number): (CFrame, number)
-	local side = c[1]
-	local dir, pos, width
-	if id == 1 then
-		dir = -radial(side)
-		pos = dir * (x - 28)
-		width = 2 * math.sqrt(math.max(0, x * (56 - x)))
-	else
-		local r = m.rings[m.ringOf[id]]
-		local a = (id - r.first) * r.step
-		if side <= Flow.inner then
-			local unit = radial(a + r.step / 2)
-			local radius = if side == Flow.outer then r.inner + m.width - x else r.inner + x
-			dir = if side == Flow.outer then -unit else unit
-			pos = unit * radius
-			width = 2 * radius * math.sin(r.step / 2)
-		else
-			local sign = if side == Flow.low then 1 else -1
-			a += if sign == 1 then x / r.mid else r.step - x / r.mid
-			pos = radial(a) * r.mid
-			dir = radial(a + sign * math.pi / 2)
-			width = m.width
+	local p = d - c[3]
+	if b.exits and p >= 0 and p <= 18 then
+		local right = V(-axis.Z, 0, axis.X)
+		for _, opening in b.exits do
+			local normal = opening.LookVector
+			local reach = (math.abs(normal:Dot(axis)) * depth + math.abs(normal:Dot(right)) * width) / 2
+			local q = math.max(0, (opening.Position - pos):Dot(normal) - reach)
+			h = math.min(h, Sludge.height(p + q) - 1.2)
+		end
+		if h < 0.5 then
+			return nil, nil
 		end
 	end
-	return CFrame.lookAt(pos, pos + dir), width
-end
-
-local function path(m: Layout, cells: { Cell }, id: number, d: number)
-	local c = cells[id]
-	while d < c[2] and c[4] ~= 0 do
-		id = c[4]
-		c = cells[id]
-	end
-	local cf, w = Sludge.front(m, id, c, d - c[2])
-	return cf, math.max(9, w - 3), id
+	local center = pos + V(0, h / 2, 0)
+	return CFrame.lookAt(center, center + axis), V(width, h, depth)
 end
 
 local function extent(cf: CFrame, size: Vector3, normal: Vector3, block: boolean)
@@ -153,18 +165,20 @@ function Sludge.draw(
 	target: Vector3?,
 	draw: Draw
 )
-	local line = Sludge.front(m, id, cells[id], d - cells[id][2])
+	local cell = cells[id]
+	local tail = d >= cell[3]
+	if d >= cell[3] + 18 then
+		return
+	end
+	local function path(b: number)
+		local cf, w = Sludge.front(m, id, cell, d - cell[2] - b)
+		return cf, math.max(9, w - 3)
+	end
+	local line = Sludge.front(m, id, cell, math.min(d, cell[3]) - cell[2])
 	local forward = line.LookVector
 	local outward = id ~= 1 and cells[id][1] == Flow.inner
-	local function fit(owner: number, cf: CFrame, size: Vector3, block: boolean): CFrame
+	local function fit(cf: CFrame, size: Vector3, block: boolean): CFrame
 		local normal = forward
-		if outward and owner ~= id then
-			local radialPos = V(cf.Position.X, 0, cf.Position.Z)
-			if radialPos.Magnitude > 0.001 then
-				normal = radialPos.Unit
-			end
-		end
-
 		local reach = extent(cf, size, normal, block)
 		local over = cf.Position:Dot(normal)
 			+ reach
@@ -175,7 +189,7 @@ function Sludge.draw(
 			local w = extent(cf, size, right, block)
 			local radius = line.Position.Magnitude
 			-- A wide lip can cross a circular line at its shoulders even when its tip is safe.
-			if owner ~= id or x > 0.001 or block or math.abs(cf.RightVector.Y) > 0.001 then
+			if x > 0.001 or block or math.abs(cf.RightVector.Y) > 0.001 then
 				over += radius - math.sqrt(math.max(0, radius ^ 2 - (x + w) ^ 2))
 			elseif w * w > radius * reach then
 				over += radius - reach - math.sqrt(math.max(0, (radius ^ 2 - w * w) * (1 - reach ^ 2 / (w * w))))
@@ -186,9 +200,9 @@ function Sludge.draw(
 		end
 		return cf
 	end
-	local function put(owner: number, n: number, cf: CFrame, size: Vector3, color: number, alpha: number?)
+	local function put(n: number, cf: CFrame, size: Vector3, color: number, alpha: number?)
 		if n == 0 or n == 10 or n == 11 or n == 15 or n == 16 then
-			cf = fit(owner, cf, size, false)
+			cf = fit(cf, size, false)
 		end
 		draw(n, cf, size, color, alpha or 0)
 	end
@@ -204,10 +218,12 @@ function Sludge.draw(
 		roll: number?,
 		alpha: number?
 	)
-		local cf, c, owner = path(m, cells, id, d - b)
+		if tail and d - b > cell[3] - depth / 2 then
+			return
+		end
+		local cf, c = path(b)
 		local pitch = math.atan((Sludge.height(b + 0.01) - Sludge.height(b - 0.01)) * 50)
 		put(
-			owner,
 			0,
 			cf * CFrame.new(x * c, y, 0) * CFrame.Angles(-pitch, 0, roll or 0),
 			V(if relative then width * c else width, h, depth),
@@ -217,10 +233,21 @@ function Sludge.draw(
 	end
 	for i = 0, 3 do
 		local b = 7 + 3.8 * i
+		if tail and i == 0 then
+			local back = d - cell[3] + 5
+			if back <= 18 then
+				local cf, width = path(back)
+				local h = Sludge.height(back)
+				put(0, cf * CFrame.new(0, 0.36 * h, 0), V(1.17 * width, 1.2 * h, 10), 1)
+			end
+			continue
+		end
 		local h = Sludge.height(b)
 		blob(b, 0, 0.36 * h, 1.17, 1.2 * h, 10, 1, true)
 	end
-	blob(4.6, 0, 0.5, 1.22, 3.6, 8.4, 3, true)
+	if not tail then
+		blob(4.6, 0, 0.5, 1.22, 3.6, 8.4, 3, true)
+	end
 	local function cycle(u: number)
 		return 20.5 - 16 * u, math.min(1, 5 * u) * math.min(1, 4 - 4 * u)
 	end
@@ -231,6 +258,13 @@ function Sludge.draw(
 		blob(b, 0, Sludge.height(b) - 0.22 * h, 1.2, h, 9, 1 + k % 3, true, 0.08 * math.sin(id * 78.23 + k * 31.71))
 	end
 	if not full then
+		return
+	end
+	for k = 0, 7 do
+		local b, g = cycle((0.15 * t + k / 8) % 1)
+		blob(b, if k % 2 == 0 then -0.5 else 0.5, Sludge.height(b) - g, 6 * g, 5 * g, 7 * g, 1 + k % 3, false)
+	end
+	if tail then
 		return
 	end
 	for k = -1, 1 do
@@ -244,10 +278,6 @@ function Sludge.draw(
 		end
 		blob(b, k * 0.34, 0.35, 0.5, 3, depth, 3, true)
 	end
-	for k = 0, 7 do
-		local b, g = cycle((0.15 * t + k / 8) % 1)
-		blob(b, if k % 2 == 0 then -0.5 else 0.5, Sludge.height(b) - g, 6 * g, 5 * g, 7 * g, 1 + k % 3, false)
-	end
 	for k = 0, 5 do
 		local age = (t * 0.68 + k / 6 + id * 0.27) % 1
 		local b = 5 + ((k * 7 + id) % 13)
@@ -255,50 +285,40 @@ function Sludge.draw(
 		blob(b, 0.42 * math.sin(id + k * 4), Sludge.height(b) + age * 0.8, width, width, width, 3, false, nil, age ^ 10)
 	end
 	local phase = t * 3.4 + id * 2.4
-	local base, c, owner = path(m, cells, id, d - 4.2)
+	local base, c = path(4.2)
 	local scale = math.clamp(c / 19, 0.45, 1.2)
-	local mouth = fit(owner, base * CFrame.new(0, 7, 0), V(10 * scale, 5, 3), true)
+	local mouth = fit(base * CFrame.new(0, 7, 0), V(10 * scale, 5, 3), true)
 	local opening = 3 + 1.8 * math.sin(phase * 1.5)
-	put(owner, 5, mouth, V(10 * scale, opening, 2), 4)
-	put(owner, 6, mouth * CFrame.new(0, -opening * 0.28, -1), V(6 * scale, 1, 1), 2)
+	put(5, mouth, V(10 * scale, opening, 2), 4)
+	put(6, mouth * CFrame.new(0, -opening * 0.28, -1), V(6 * scale, 1, 1), 2)
 	for j = 1, 4 do
-		put(
-			owner,
-			j,
-			mouth * CFrame.new((j - 2.5) * 1.55 * scale, opening / 2 - 0.65, -1),
-			V(1.25 * scale, 1.3, 0.6),
-			5
-		)
+		put(j, mouth * CFrame.new((j - 2.5) * 1.55 * scale, opening / 2 - 1.05, -1), V(1.25 * scale, 1.3, 0.6), 5)
 	end
-	local eyes, w, source = path(m, cells, id, d - 7.6)
+	local eyes, w = path(7.6)
 	local s = math.clamp(w / 19, 0.45, 1.2)
 	local blink = math.max(0, 1 - math.abs((t + id * 0.3) % 3.7 - 0.14) / 0.14)
 	for j, side in { -1, 1 } do
 		local n = 7 + (j - 1) * 5
-		local eye = fit(source, eyes * CFrame.new(side * 3 * s, 14, 0), V(5, 5, 5) * s, true)
+		local eye = fit(CFrame.new(eyes * V(side * 3 * s, 14, 0)) * base.Rotation, V(5, 5, 5) * s, true)
 		local gaze = eye:PointToObjectSpace(target or (eye.Position + eye.LookVector))
 		gaze /= math.max(0.01, gaze.Magnitude)
 		local hide = if blink > 0.9 then 1 else 0
-		put(source, n, eye, V(5, 5, 3.6) * s, 5, hide)
+		put(n, eye, V(5, 5, 3.6) * s, 5, hide)
 		put(
-			source,
 			n + 1,
 			eye * CFrame.new(V(gaze.X + 0.28 * math.sin(phase), gaze.Y + 0.28 * math.cos(phase), -1.7) * s),
 			V(2.3, 2.3, 1) * s,
 			4,
 			hide
 		)
-		put(source, n + 2, eye * CFrame.new(0, (1 - blink) * 1.9 * s, -2 * s), V(5, 1.3 + 3.8 * blink, 1) * s, 2)
-		local arm, cw, armId = path(m, cells, id, d - 6)
-		local hand, hw, handId = path(m, cells, id, d - 3.2 - 1.2 * math.cos(phase + side))
+		put(n + 2, eye * CFrame.new(0, (1 - blink) * 1.9 * s - 0.4, -2 * s), V(5, 1.3 + 3.8 * blink, 1) * s, 2)
+		local arm, cw = path(6)
+		local hand, hw = path(3.2 - 1.2 * math.cos(phase + side))
 		local palm = hand * CFrame.new(side * hw * 0.4, 7 + 2 * math.sin(phase + side), 0)
 		local shoulder = (arm * CFrame.new(side * cw * 0.47, 10, 0)).Position
-		if armId ~= handId then
-			shoulder = (hand * CFrame.new(side * hw * 0.47, 10, 3)).Position
-		end
 		local mid = (shoulder + palm.Position) / 2
-		put(handId, n + 3, CFrame.lookAt(mid, palm.Position), V(2, 2, (palm.Position - shoulder).Magnitude + 1), 2)
-		put(handId, n + 4, palm, V(3, 3, 2), 1)
+		put(n + 3, CFrame.lookAt(mid, palm.Position), V(2, 2, (palm.Position - shoulder).Magnitude + 1), 2)
+		put(n + 4, palm, V(3, 3, 2), 1)
 	end
 end
 
