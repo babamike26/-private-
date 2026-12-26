@@ -3,6 +3,13 @@
 	"rojoPort": 34872,
 	"baseMap": "base-map.rbxl",
 	"modes": {
+		"mazerace": {
+			"worktree": "%USERPROFILE%\\Documents\\roblox-game-mazerace",
+			"testCopy": "test-mazerace.rbxl",
+			"forceGame": "MazeRace",
+			"qa": "docs/qa/maze-race.md",
+			"attributes": {}
+		},
 		"naval": {
 			"worktree": "%USERPROFILE%\\Documents\\roblox-game-naval",
 			"testCopy": "test.rbxl",

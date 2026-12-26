@@ -78,6 +78,14 @@ Remotes.list = {
 		},
 		toClient = { "Boom", "Splash", "Crack", "Hit", "Crunch", "Roar", "Thunder", "HitConfirm" },
 	},
+	MazeRace = {
+		owner = "src/minigames/MazeRace/init.luau",
+		madeIn = "code",
+		toServer = {
+			Use = { args = {}, gap = 0.2 },
+		},
+		toClient = { "State", "Item", "Rope", "Debuff", "Wall", "Out", "Clear" },
+	},
 	StatueHide = {
 		owner = "src/minigames/StatueHide/init.luau",
 		madeIn = "code",

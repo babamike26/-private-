@@ -12,6 +12,29 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 25, 2026 (19:05 PT) - J-Rose + Claude + Codex
+
+### New mini game: Maze Race (repo)
+
+Everyone races through a maze that is new every round. A wall of flesh chases them and eats the maze. Issue #115, spec
+`docs/specs/maze-race.md`, QA list `docs/qa/maze-race.md`.
+
+- New files: `src/minigames/MazeRace/` (`init`, `Maze`, `Rules`, `Looks`), `src/client/MazeRaceClient.client.luau`,
+  `tests/MazeRace/`. New mode `mazerace` in `tools/playtest-modes.json`.
+- Maze: 6 to 8 by 16 to 18 cells of 20 studs, 4 generators, 5 themes, open rooms, 2 to 5 moving gates. Unfair seeds are
+  thrown away. The maze floor is 2 studs above `ctx.FloorY`, over the dais on the pit doors.
+- Flesh wall: waits 10 s after GO, then a constant speed that reaches the exit in 1.9 times the shortest walk. Touch = out.
+  Clients draw it; the server owns the position. Racers who are out still see it until the round ends.
+- Pickups (urns, one held): lasso, net, tar pot, Medusa mask. 4 s immunity after each debuff.
+- Winners: first 3 to the exit, or only the first with 5 or fewer racers. BotKit bots fill to 6 and never win.
+- New remote `MazeRace`. To server: `Use`, no arguments, through `Remotes.gate`. To client: `State`, `Item`, `Rope`,
+  `Debuff`, `Wall`, `Out`, `Clear`.
+- New collision group `MazeRaceRacers`: racers do not collide with each other. Old groups come back after the round.
+- Hides `FloorDecor` props and sand patterns inside the maze and restores them. GameLoop, ctx, the arena floor and the map
+  are unchanged.
+
+Not tested: two real players, gamepad, touch, a phone. The wall speed is a first guess until a playtest.
+
 ## Dec 23, 2026 (18:38 PT) - J-Rose + Codex
 
 ### Statue Hide shoulder swing (repo)

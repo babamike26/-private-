@@ -84,7 +84,7 @@ one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`;
 ## 5. Server authority
 
 1. One remote, `MazeRace`. To server: `Use`, no arguments, gap 0.2, through `Remotes.gate`. To client: `State`, `Item`, `Rope`,
-   `Debuff`, `Wall`, `Clear`.
+   `Debuff`, `Wall`, `Out`, `Clear`. On finish or elimination, `Out` releases racer controls, HUD, camera limits and effects. Death does the same locally. The wall keeps moving until round-end `Clear` or remote removal.
 2. The server tracks each racer's last valid cell. A racer who appears more than 3 open steps away without a lasso is put back.
    Only a racer whose last valid cell is the exit cell can finish.
 3. Use is refused when the sender is out, finished, rooted, holds nothing, or before GO.
