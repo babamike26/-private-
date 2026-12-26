@@ -15,7 +15,7 @@ return function(t: any)
 		local ticks = 0
 		while true do
 			local cell = assert(Maze.cell(m, x, z))
-			if cell == m.exit then
+			if table.find(m.exits, cell) then
 				return ticks * 0.4 / routeTime
 			end
 			local distance = math.sqrt((gx - x) ^ 2 + (gz - z) ^ 2)
@@ -88,12 +88,12 @@ return function(t: any)
 		end
 		print("200 inward starts across 10 seeds")
 	end)
-	t.test("rotated walls, gate openings, floor, beam and radial eating", function()
+	t.test("rotated walls, gate openings, floor, exit beam and transparent start boundary", function()
 		local arc, radial = 0, 0
 		for seed = 1, 3 do
 			local m = Maze.generate(seed)
 			local folder = rb.Instance.new("Folder")
-			local _, gates, urns, eat, walls = Looks.build(folder, m, 7)
+			local _, gates, _, walls = Looks.build(folder, m, 7)
 			local count = 0
 			local beams = 0
 			for _, p in folder:GetDescendants() do
@@ -102,7 +102,7 @@ return function(t: any)
 				end
 				if p.Name == "Beam" then
 					beams += 1
-					t.expect(Looks.radius(p.Position)).toBe(0)
+					t.expect(Looks.radius(p.Position)).toBeNear(m.rings[#m.rings].mid, 0.0001)
 				elseif p.Name == "Floor" then
 					t.expect(p.Position.Y + p.Size.X / 2).toBe(7)
 					t.expect(p.Size.Z).toBe(416)
@@ -115,11 +115,19 @@ return function(t: any)
 				assert(not Looks.overlaps(p.Position + p.CFrame.RightVector * (b.sizeX / 2 + 2.1), p, 2))
 				t.expect(p.CFrame.RightVector.Z).toBeNear(-math.sin(b.yaw), 0.00001)
 				if b.outer then
-					assert(p.CanCollide and p.Transparency == 1)
+					assert(p.CanCollide)
+					local id = Maze.cell(m, b.x, b.z)
+					if table.find(m.starts, id) then
+						assert(p.Transparency == 1)
+					end
+					if table.find(m.exits, id) then
+						assert(p.Transparency == 0)
+					end
 				end
 			end
 			for _, g in gates do
 				local x, z = Maze.opening(m, g.a, g.b)
+				t.expect(g.openAt).toBe(math.min(m.cells[g.a][3], m.cells[g.b][3]))
 				local point = v(x, 7, z)
 				local blocked = false
 				for _, p in g.parts do
@@ -137,12 +145,6 @@ return function(t: any)
 					arc += 1
 				end
 			end
-			eat(140)
-			for id, p in urns do
-				local x, z = Maze.center(m, id)
-				t.expect(p.Parent ~= nil).toBe(math.sqrt(x * x + z * z) <= 140)
-			end
-			eat(28)
 			print("seed", seed, "parts", count, "walls", #walls, "gates", #gates, "beams", beams)
 			folder:Destroy()
 		end

@@ -8,13 +8,11 @@ return function(t: any)
 	end
 
 	t.test("wall delay, pace, elimination and occupied gate", function()
-		local speed = R.wallSpeed(480)
-		t.expect(R.wallRadius(speed, 0)).toBe(210)
-		t.expect(R.wallRadius(speed, 10)).toBe(210)
-		t.expect(R.wallRadius(speed, 67)).toBeNear(28)
-		t.expect(R.wallRadius(speed, 38.5)).toBeNear(119)
-		assert(R.wallRadius(speed, 100) == 28)
-		assert(R.caught(141, 140) and not R.caught(140, 140))
+		local speed = R.wallSpeed(640, 570)
+		t.expect(speed).toBeNear(7.5)
+		t.expect(R.wallDistance(speed, 0)).toBe(0)
+		t.expect(R.wallDistance(speed, 10)).toBe(0)
+		t.expect(R.wallDistance(speed, 86)).toBeNear(570)
 		assert(R.gateClosed(0, false) and not R.gateClosed(1, true))
 		assert(not R.gateClosed(2, false) and R.gateClosed(6, false))
 	end)
@@ -79,12 +77,11 @@ return function(t: any)
 		local function clear()
 			return true
 		end
-		assert(R.landing(pos, path, 20, clear) == v(0, 0, 12))
-		assert(R.landing(pos, path, 19, clear) == pos)
-		assert(R.landing(pos, path, 30, function()
+		assert(R.landing(pos, path, clear) == v(0, 0, 12))
+		assert(R.landing(pos, path, function()
 			return false
 		end) == pos)
-		assert(R.landing(pos, {}, 30, clear) == pos)
+		assert(R.landing(pos, {}, clear) == pos)
 	end)
 
 	t.test("mask area, tar boundaries and immunity after leaving", function()
@@ -109,19 +106,19 @@ return function(t: any)
 			assert(limit == (if n <= 5 then 1 else 3) and bots == math.max(0, 6 - n))
 			local bot = racer(0, 0)
 			bot.bot = true
-			assert(not R.finish(bot, 9, 9, limit) and bot.finished)
+			assert(not R.finish(bot, 9, { 10, 9 }, limit) and bot.finished)
 			local won = 0
 			for _ = 1, n do
 				local r = racer(0, 0)
-				assert(not R.finish(r, 8, 9, limit - won))
-				if R.finish(r, 9, 9, limit - won) then
+				assert(not R.finish(r, 8, { 10, 9 }, limit - won))
+				if R.finish(r, 9, { 10, 9 }, limit - won) then
 					won += 1
 				end
-				assert(not R.finish(r, 9, 9, limit - won))
+				assert(not R.finish(r, 9, { 10, 9 }, limit - won))
 			end
-			assert(won == limit and R.roundOver(won, limit, 1, 29))
-			assert(not R.roundOver(0, limit, 1, 29))
-			assert(R.roundOver(0, limit, 0, 29) and R.roundOver(0, limit, 1, 28))
+			assert(won == limit and R.roundOver(won, limit, 1, 569, 570))
+			assert(not R.roundOver(0, limit, 1, 569, 570))
+			assert(R.roundOver(0, limit, 0, 569, 570) and R.roundOver(0, limit, 1, 570, 570))
 		end
 	end)
 end

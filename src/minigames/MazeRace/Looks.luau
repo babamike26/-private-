@@ -31,13 +31,15 @@ function Looks.overlaps(pos: Vector3, box: BasePart, padding: number): boolean
 end
 
 function Looks.start(m: any, i: number, total: number, y: number): CFrame
-	local n = #m.starts
-	local slot = math.floor((i - 1) * n / total)
-	local first = math.ceil(slot * total / n)
-	local last = math.ceil((slot + 1) * total / n) - 1
-	local x, z = Maze.center(m, m.starts[slot + 1])
-	local pos = V(x, y, z)
-		+ V(-z, 0, x).Unit * ((i - 1 - (first + last) / 2) * math.min(4, 10 / math.max(1, last - first)))
+	local ring = m.rings[#m.rings]
+	local rows = math.ceil(total / 14)
+	local columns = math.ceil(total / rows)
+	local row = math.floor((i - 1) / columns)
+	local size = math.min(columns, total - row * columns)
+	local column = (i - 1) % columns - (size - 1) / 2
+	local angle = (m.starts[1] - ring.first + #m.starts / 2) * ring.step + column * 5 / ring.mid
+	local radius = ring.mid + (row - (rows - 1) / 2) * math.min(5, (m.width - 8) / math.max(1, rows - 1))
+	local pos = V(radius * math.cos(angle), y, radius * math.sin(angle))
 	return CFrame.lookAt(pos, V(0, y, 0))
 end
 
@@ -72,7 +74,7 @@ end
 function Looks.build(folder: Folder, m: any, y: number)
 	local theme: any = (themes :: any)[m.theme]
 	local count = 0
-	local edible: { Part } = {}
+
 	local walls: { Part } = {}
 	local function part(
 		name: string,
@@ -97,9 +99,6 @@ function Looks.build(folder: Folder, m: any, y: number)
 		p.Material = mat
 		p.Color = color
 		p.Parent = parent or folder
-		if not parent and name ~= "Floor" and name ~= "Gate" and name ~= "Exit" and name ~= "Beam" then
-			table.insert(edible, p)
-		end
 		return p
 	end
 	local function center(id: number): Vector3
@@ -116,9 +115,14 @@ function Looks.build(folder: Folder, m: any, y: number)
 		wall.CFrame = CFrame.new(wall.Position) * CFrame.Angles(0, b.yaw, 0)
 		table.insert(walls, wall)
 		if b.outer then
-			wall.Transparency = 1
-			wall.CastShadow = false
-			continue
+			local ring = m.rings[#m.rings]
+			local middle = (m.starts[1] - ring.first + #m.starts / 2) * ring.step
+			local delta = math.abs((-b.yaw - middle + math.pi) % (2 * math.pi) - math.pi)
+			if delta < ring.step * #m.starts / 2 + math.atan(b.sizeZ / (2 * Looks.radius(base))) then
+				wall.Transparency = 1
+				wall.CastShadow = false
+				continue
+			end
 		end
 		if b.sizeX > b.sizeZ then
 			local trim =
@@ -140,11 +144,8 @@ function Looks.build(folder: Folder, m: any, y: number)
 			end
 		end
 	end
-	local exit = center(m.exit)
-	local pad = part("Exit", V(0.1, Rules.exitRadius * 2, Rules.exitRadius * 2), exit, M.Neon, theme[5], false)
-	pad.Shape = Enum.PartType.Cylinder
-	pad.Orientation = V(0, 0, 90)
-	pad.Transparency = 0.65
+	local x, z = Maze.opening(m, m.exits[1], m.exits[2])
+	local exit = V(x, y, z)
 	for i, diam in { 5, 11, 18 } do
 		local beam = part("Beam", V(120, diam, diam), exit + V(0, 60, 0), M.Neon, theme[5], false)
 		beam.Shape = Enum.PartType.Cylinder
@@ -176,7 +177,14 @@ function Looks.build(folder: Folder, m: any, y: number)
 			gate.CanQuery = false
 			table.insert(parts, gate)
 		end
-		table.insert(gates, { parts = parts, a = edge.a, b = edge.b, phase = edge.phase, closed = false })
+		table.insert(gates, {
+			parts = parts,
+			a = edge.a,
+			b = edge.b,
+			phase = edge.phase,
+			closed = false,
+			openAt = math.min(m.cells[edge.a][3], m.cells[edge.b][3]),
+		})
 	end
 	local urns: { [number]: Part } = {}
 	for _, id in m.urns do
@@ -210,51 +218,7 @@ function Looks.build(folder: Folder, m: any, y: number)
 		glow.Parent = pot
 		urns[id] = pot
 	end
-	local shrinking: { [Part]: Part } = {}
-	local function eat(front: number)
-		for i = #edible, 1, -1 do
-			local p = edible[i]
-			if not p.Parent then
-				table.remove(edible, i)
-				continue
-			end
-			local radius = Looks.radius(p.Position)
-			local radial = (p.Name == "Wall" or p.Name == "Trim") and p.Size.X > p.Size.Z
-			if radial then
-				local inner = radius - p.Size.X / 2
-				if front <= inner then
-					p.Transparency = 1
-					p.CastShadow = false
-					if shrinking[p] then
-						shrinking[p]:Destroy()
-					end
-					table.remove(edible, i)
-				elseif front < radius + p.Size.X / 2 then
-					local visual = shrinking[p]
-					if not visual then
-						visual = p:Clone()
-						visual.CanCollide = false
-						visual.CanQuery = false
-						visual.Parent = p
-						shrinking[p] = visual
-						p.Transparency = 1
-						p.CastShadow = false
-					end
-					visual.Size = V(front - inner, p.Size.Y, p.Size.Z)
-					visual.CFrame = p.CFrame * CFrame.new((visual.Size.X - p.Size.X) / 2, 0, 0)
-				end
-			elseif radius > front then
-				if p.CanCollide then
-					p.Transparency = 1
-					p.CastShadow = false
-				else
-					p:Destroy()
-				end
-				table.remove(edible, i)
-			end
-		end
-	end
-	return center, gates, urns, eat, walls
+	return center, gates, urns, walls
 end
 
 function Looks.tar(folder: Folder, pos: Vector3): Part

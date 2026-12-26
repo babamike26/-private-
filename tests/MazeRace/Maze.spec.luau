@@ -1,6 +1,7 @@
 --!strict
 return function(t: any)
 	local Maze = t.sandbox().require("src/minigames/MazeRace/Maze")
+	local Flow = t.sandbox().require("src/shared/MazeFlow")
 	local function same(a: any, b: any)
 		if type(a) ~= "table" then
 			assert(a == b)
@@ -16,7 +17,7 @@ return function(t: any)
 
 	local function cost(m: any, a: number, b: number)
 		if a == 1 or b == 1 then
-			return m.width / 2
+			return 28 + m.width / 2
 		end
 		local r = m.rings[m.ringOf[a]]
 		local s = m.rings[m.ringOf[b]]
@@ -32,8 +33,8 @@ return function(t: any)
 
 	local function verify(m: any)
 		local closed = {}
-		local quarters, used, route = {}, {}, {}
-		local shortest, longest = math.huge, 0
+		local used, route = {}, {}
+		local shortest = math.huge
 		assert(#m.rings >= 8 and #m.rings <= 10 and m.width * #m.rings == 180)
 		assert(#m.graph[1] >= 1 and #m.graph[1] <= 3 and #m.rooms <= 4)
 		local count = 8
@@ -52,7 +53,7 @@ return function(t: any)
 				assert(table.find(m.graph[b], id))
 				assert(m.distance[id] <= m.distance[b] + cost(m, id, b) + 1e-7)
 			end
-			if id ~= 1 then
+			if not table.find(m.exits, id) then
 				local b = m.towards[id]
 				assert(table.find(adj, b) and math.abs(m.distance[id] - m.distance[b] - cost(m, id, b)) < 1e-7)
 			end
@@ -65,45 +66,63 @@ return function(t: any)
 			table.remove(closed[g.a], assert(table.find(closed[g.a], g.b)))
 			table.remove(closed[g.b], assert(table.find(closed[g.b], g.a)))
 		end
-		for id = 2, #closed do
-			assert(table.find(closed[id], m.towards[id]))
-		end
-		local outer = m.rings[#m.rings]
-		for _, start in m.starts do
-			assert(start >= outer.first and not used[start])
-			used[start] = true
-			quarters[math.floor((start - outer.first) * 4 / outer.count)] = true
-			shortest = math.min(shortest, m.distance[start])
-			longest = math.max(longest, m.distance[start])
-			local id = start
-			while id ~= 1 do
-				route[id] = true
-				local b = m.towards[id]
-				local r = m.rings[m.ringOf[id]]
-				local length = m.distance[start] - m.distance[id]
-				if m.ringOf[b] >= m.ringOf[id] then
-					length += cost(m, id, b) - (if m.ringOf[b] > m.ringOf[id] then m.width else 0)
-				end
-				assert(r.mid <= 210 - math.max(0, length * 1.25 / 16 - 10) * m.speed + 1e-7)
-				id = b
+		for id = 1, #closed do
+			if table.find(m.exits, id) then
+				assert(m.distance[id] == 0)
+			else
+				assert(table.find(closed[id], m.towards[id]))
 			end
 		end
-		local n = 0
-		for _ in quarters do
-			n += 1
+		local outer = m.rings[#m.rings]
+		assert(#m.starts == 4 and #m.exits == 2)
+		for _, ids in { m.starts, m.exits } do
+			local n = 0
+			for i, id in ids do
+				assert(id >= outer.first and not used[id])
+				used[id] = true
+				if i > 1 then
+					assert((id - ids[i - 1]) % outer.count == 1 and table.find(closed[id], ids[i - 1]))
+				end
+				for _, b in closed[id] do
+					if not table.find(ids, b) then
+						n += 1
+					end
+				end
+			end
+			assert(n >= #ids / 2 and n <= #ids / 2 + 1)
 		end
-		assert(n >= 3 and #m.starts >= 5 and shortest >= 380 and longest <= 900 and longest <= shortest * 1.08)
-		assert(longest == m.longest and m.speed == 182 / (1.9 * longest / 16))
+		local angle = (m.starts[3] - outer.first) * outer.step
+		for _, a in { 0, math.pi, 1.5 * math.pi } do
+			assert(math.acos(math.cos(angle - a)) >= math.rad(20))
+		end
+		assert(math.acos(-math.cos(angle - (m.exits[2] - outer.first) * outer.step)) <= math.rad(30))
+		for _, start in m.starts do
+			shortest = math.min(shortest, m.distance[start])
+		end
+		assert(shortest >= 550 and shortest <= 950 and shortest == m.shortest and shortest == m.distance[m.start])
+		local id = m.start
+		while m.distance[id] > 0 do
+			route[id] = true
+			local b = m.towards[id]
+			local x, z = Maze.center(m, id)
+			local ox, oz = Maze.opening(m, id, b)
+			local elapsed = (shortest - m.distance[id]) * 1.25 / 16
+			local d = math.max(0, elapsed - 10) * m.speed
+			assert(not Flow.inside(m, m.cells, x, z, d))
+			local crossing = elapsed + math.sqrt((ox - x) ^ 2 + (oz - z) ^ 2) * 1.25 / 16
+			assert(not Flow.inside(m, m.cells, ox, oz, math.max(0, crossing - 10) * m.speed))
+			id = b
+		end
 		local off = 0
 		for _, id in m.urns do
-			assert(m.ringOf[id] > 2 and not used[id])
+			assert(id ~= 1 and not used[id])
 			used[id] = true
 			if not route[id] then
 				off += 1
 			end
 		end
 		assert(#m.urns == math.round((#m.graph - 1) / 7) and off == math.round(#m.urns * 0.7))
-		return shortest, longest
+		return shortest, shortest
 	end
 
 	local function wallTest(boxes: any)

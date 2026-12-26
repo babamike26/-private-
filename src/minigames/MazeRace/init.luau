@@ -5,6 +5,7 @@ local RS = game:GetService("ReplicatedStorage")
 local BotKit = require(RS:WaitForChild("BotKit"))
 local TestBots = require(RS:WaitForChild("TestBots"))
 local Remotes = require(RS:WaitForChild("Net"):WaitForChild("Remotes"))
+local Flow = require(RS:WaitForChild("MazeFlow"))
 local Maze = require(script.Maze)
 local Rules = require(script.Rules)
 local Looks = require(script.Looks)
@@ -92,7 +93,7 @@ function Race.Run(ctx: any): { Player }
 		end
 		PhysicsService:CollisionGroupSetCollidable(racerGroup, racerGroup, false)
 		Looks.hide(hidden)
-		local center, gates, urns, eat, walls = Looks.build(folder, m, y)
+		local center, gates, urns, walls = Looks.build(folder, m, y)
 		local graph = m.graph
 		local function cell(pos: Vector3)
 			return Maze.cell(m, pos.X, pos.Z)
@@ -175,11 +176,14 @@ function Race.Run(ctx: any): { Player }
 		end
 		remote.Parent = RS
 		local go = workspace:GetServerTimeNow() + Rules.hold
-		local front = Rules.wallStart
+		local front = 0
+		local function covered(pos: Vector3): boolean
+			return Flow.inside(m, m.cells, pos.X, pos.Z, front)
+		end
 		for i, r in racers do
 			local start = Looks.start(m, i, #racers, y + 3.6)
 			place(r, start.Position, assert(cell(start.Position)), start)
-			send(r, "Wall", go, Rules.wallStart, m.speed, Rules.wallDepth, y, Rules.exitRadius)
+			send(r, "Wall", go + Rules.wallDelay, m.speed, #m.rings, m.cells, y)
 		end
 		ctx.SetStatus("The wall is hungry...")
 		local gate = Remotes.gate("MazeRace")
@@ -208,11 +212,7 @@ function Race.Run(ctx: any): { Player }
 		local function gatesAt(now: number)
 			for _, g in gates do
 				local occupied = false
-				local eaten = true
 				for _, p in g.parts do
-					if Looks.radius(p.Position) - p.Size.X / 2 <= front then
-						eaten = false
-					end
 					if not g.closed then
 						for _, r in racers do
 							if
@@ -225,7 +225,7 @@ function Race.Run(ctx: any): { Player }
 						end
 					end
 				end
-				local closed = not eaten and Rules.gateClosed(now + g.phase, occupied)
+				local closed = front < g.openAt and Rules.gateClosed(now + g.phase, occupied)
 				if closed ~= g.closed then
 					for _, pair in { { g.a, g.b }, { g.b, g.a } } do
 						local list = graph[pair[1]]
@@ -267,8 +267,12 @@ function Race.Run(ctx: any): { Player }
 		local function use(r: any, now: number)
 			local landing
 			if r.item == "Lasso" then
-				landing = Rules.landing(r.position, r.history, front, clear)
-				if Looks.radius(landing) > front - 8 or not clear(landing) then
+				local future = Rules.wallDistance(m.speed, workspace:GetServerTimeNow() - go + 1.5)
+				local function safe(pos: Vector3): boolean
+					return not Flow.inside(m, m.cells, pos.X, pos.Z, future) and clear(pos)
+				end
+				landing = Rules.landing(r.position, r.history, safe)
+				if not safe(landing) then
 					return
 				end
 			end
@@ -278,7 +282,10 @@ function Race.Run(ctx: any): { Player }
 			end
 			send(r, "Item", nil)
 			if item == "Tar" or item == "Lasso" then
-				local pos = landing or Rules.landing(r.position, r.history, front + 8, clear)
+				local pos = landing
+					or Rules.landing(r.position, r.history, function(point)
+						return not covered(point) and clear(point)
+					end)
 				if item == "Tar" then
 					local p = Looks.tar(folder, V(pos.X, y + 0.175, pos.Z))
 					table.insert(puddles, { owner = r, part = p, time = now })
@@ -350,10 +357,10 @@ function Race.Run(ctx: any): { Player }
 				r.cell = id
 				r.distance = m.distance[id]
 			end
-			if Rules.caught(Looks.radius(r.position), front) then
+			if Flow.inside(m, m.cells, r.position.X, r.position.Z, front - Rules.catchDepth) then
 				leave(r)
-			elseif r.cell == m.exit then
-				if Rules.finish(r, r.cell, m.exit, limit - #winners) then
+			elseif table.find(m.exits, r.cell) then
+				if Rules.finish(r, r.cell, m.exits, limit - #winners) then
 					table.insert(winners, r.player)
 				end
 				leave(r)
@@ -364,12 +371,17 @@ function Race.Run(ctx: any): { Player }
 		local statusAt = 0
 		while true do
 			local now = workspace:GetServerTimeNow() - go
-			front = Rules.wallRadius(m.speed, now)
-			if front <= Rules.exitRadius then
+			front = Rules.wallDistance(m.speed, now)
+			if front >= m.exitDistance then
 				break
 			end
 			gatesAt(now)
-			eat(front)
+			for id, urn in urns do
+				if covered(urn.Position) then
+					urn:Destroy()
+					urns[id] = nil
+				end
+			end
 			local active: { any } = {}
 			local left = 0
 			for _, r in racers do
@@ -392,7 +404,7 @@ function Race.Run(ctx: any): { Player }
 					end
 				end
 			end
-			if Rules.roundOver(#winners, limit, left, front) then
+			if Rules.roundOver(#winners, limit, left, front, m.exitDistance) then
 				break
 			end
 			table.sort(active, function(a, b)
@@ -400,7 +412,7 @@ function Race.Run(ctx: any): { Player }
 			end)
 			for i = #puddles, 1, -1 do
 				local puddle = puddles[i]
-				if now - puddle.time >= Rules.tarLifetime or Looks.radius(puddle.part.Position) > front then
+				if now - puddle.time >= Rules.tarLifetime or covered(puddle.part.Position) then
 					puddle.part:Destroy()
 					table.remove(puddles, i)
 				end
@@ -431,6 +443,7 @@ function Race.Run(ctx: any): { Player }
 					and Rules.take(r, taken, r.cell, rank, #active, math.random(100))
 				then
 					urn:Destroy()
+					urns[r.cell] = nil
 					if r.ai then
 						r.useAt = now + math.random(1500, 4000) / 1000
 					end
@@ -440,7 +453,7 @@ function Race.Run(ctx: any): { Player }
 					drive(r, now)
 				end
 				if now >= statusAt then
-					send(r, "State", rank, #active, front - Looks.radius(r.position))
+					send(r, "State", rank, #active, Flow.gap(m, m.cells, r.position.X, r.position.Z, front))
 				end
 			end
 			for _, r in active do
@@ -452,7 +465,7 @@ function Race.Run(ctx: any): { Player }
 			if now >= statusAt then
 				statusAt = now + 0.2
 				if now >= 1 then
-					ctx.SetStatus("Maze Race | " .. #active .. " racers left")
+					ctx.SetStatus("Maze Race | " .. #active .. (if #active == 1 then " racer left" else " racers left"))
 				end
 			end
 			task.wait(0.05)
