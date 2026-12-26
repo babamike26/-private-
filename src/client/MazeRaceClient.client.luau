@@ -14,6 +14,13 @@ local pink = rgb(255, 116, 145)
 local dark = rgb(59, 18, 48)
 local action = "MazeRaceUse"
 
+local function guardedCameraZ(cameraZ: number, wallZ: number, headZ: number): number
+	if headZ < wallZ or cameraZ >= wallZ + 5 then
+		return cameraZ
+	end
+	return math.max(cameraZ, math.min(wallZ + 5, headZ))
+end
+
 local function nearCamera(p: BasePart, camera: Vector3?): boolean
 	if not camera then
 		return false
@@ -338,9 +345,10 @@ local function watch(remote: Instance)
 			local head = character and character:FindFirstChild("Head")
 			if camera and head and head:IsA("BasePart") then
 				local cf = camera.CFrame
-				local limit = math.min(z + 5, head.Position.Z)
-				local newZ = math.clamp(cf.Position.Z, limit, head.Position.Z)
-				camera.CFrame = cf + V(0, 0, newZ - cf.Position.Z)
+				local newZ = guardedCameraZ(cf.Position.Z, z, head.Position.Z)
+				if newZ > cf.Position.Z then
+					camera.CFrame = cf + V(0, 0, newZ - cf.Position.Z)
+				end
 			end
 			draw(t, z, if camera then camera.CFrame.Position else nil)
 			local root = hum.RootPart
