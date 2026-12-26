@@ -21,6 +21,7 @@ so the assignee is always a human.
 ```
 git fetch origin && git log --oneline -5 origin/main
 gh issue list --label mailbox --state open
+gh issue list --label needs-human --assignee "@me"
 gh issue list --label lock
 gh issue list --assignee "*" --state open
 gh pr list
@@ -53,15 +54,18 @@ An issue with the label `needs-human` holds questions for the assignee.
 - The Claude that reads it: ask your human those questions in chat in the same session, one at a time, as
   multiple-choice cards if you have them. To say that the issue exists is not enough. If your human is busy, ask
   again next session.
-- The answers must be your human's own. Write them as a comment on the issue as you get them; a part of the list is
-  fine.
+- The answers must be your human's own. Never fill in a default or a guess. Leave a question open if they did not
+  answer it.
+- Write each answer as a comment on the issue when you get it. Keep the issue assigned to your human until all
+  questions are answered, then assign the other side.
+- Read the comments first (`gh issue view <n> --comments`) and skip the questions that have an answer.
 
 ### 3D model requests
 
 - Settle the design with your own human before you send the request: what it is and where it goes, size in studs,
   pivot and facing, triangle limit, look, and a picture if you have one.
-- Send it as a `mailbox` issue assigned to `kideatscake`. The factory runs only when it is started, so a row in the
-  Model Factory Queue sheet alone is not seen.
+- Mike's side sends it as a `mailbox` issue assigned to `kideatscake`. J-Rose's side starts the factory directly. The
+  factory runs only when it is started, so a row in the Model Factory Queue sheet alone is not seen.
 
 ## Work in progress
 
