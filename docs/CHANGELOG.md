@@ -23,6 +23,19 @@ Target range changes from 8 cells -> 160 studs. Lasso clearance is at least 8 st
 `tests/MazeRace/` passed for 500 fair seeds, 300 wall layouts and 200 inward starts. Studio gate collisions,
 bot travel, pickups, winners and cleanup remain untested.
 
+### Maze Race bot steering, pickup range and urn handles (repo, #125)
+
+In `src/minigames/MazeRace/`, `init.luau` and `Rules.luau` change waypoint distance <2 -> <=5 studs.
+Entering the destination cell also completes an opening. In `tests/MazeRace/Server.spec.luau`, all 509 starts
+across 50 seeds reached the exit at speed 16 with 0.4 s steering. Worst time was 0.969 times route time.
+
+`Rules.luau`, `docs/specs/maze-race.md` section 3 and `docs/qa/maze-race.md` step 5 change Net and Lasso
+from 160 route studs alone -> 160 route studs and 80 horizontal studs. `tests/MazeRace/Rules.spec.luau`
+checked 79, 80, 81 and far-side targeting, item retention and waypoint boundaries.
+
+`Looks.luau` restores 0 -> 2 Handle parts per urn. Server tests counted 618-808 parts across 50 seeds.
+StyLua, Rojo and 15 MazeRace Lune tests passed. Studio movement, pickups and handle appearance remain unverified.
+
 ### Closing flesh ring and camera (repo)
 
 `src/client/MazeRaceClient.client.luau` and `docs/qa/maze-race.md` change a +Z wall -> radius 210 to 28 after

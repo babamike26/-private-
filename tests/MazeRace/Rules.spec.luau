@@ -36,8 +36,26 @@ return function(t: any)
 		assert(not R.take(racer(3, 0), taken, 1, 2, 6, 1))
 	end)
 
+	t.test("waypoints tolerate overshoot and entry into the destination", function()
+		assert(R.reached(5, false, 2, 3) and not R.reached(5.01, false, 3, 3))
+		assert(R.reached(6, true, 3, 3) and not R.reached(6, true, 2, 3))
+		assert(R.reached(3.2, true, 2, 3))
+	end)
+
+	t.test("net and lasso require both route and horizontal range", function()
+		for _, item in { "Net", "Lasso" } do
+			local user, far, outside, inside = racer(200, -120), racer(199, 120), racer(198, -120), racer(190, -120)
+			user.item = item
+			outside.position = v(-120, 0, 81)
+			inside.position = v(-120, 50, 79)
+			assert(not R.use(user, { far, outside }, 0) and user.item == item)
+			local used, targets = R.use(user, { far, outside, inside }, 0)
+			assert(used == item and targets[1] == inside and inside.effect == item)
+		end
+	end)
+
 	t.test("nearest eligible ahead, net, immunity and lasso chains", function()
-		local a, b, c, d = racer(200, 0), racer(180, 100), racer(40, 1), racer(39, 2)
+		local a, b, c, d = racer(200, 0), racer(180, 80), racer(40, 1), racer(39, 2)
 		local group = { a, c, d, b }
 		a.item = "Net"
 		assert(not R.use(a, group, -1))

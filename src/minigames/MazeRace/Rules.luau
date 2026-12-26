@@ -2,6 +2,8 @@
 local Rules = {
 	hold = 5,
 	walkSpeed = 16,
+	waypointRadius = 5,
+	pullRange = 80,
 	wallDepth = 8,
 	wallStart = 210,
 	exitRadius = 28,
@@ -13,6 +15,10 @@ local Rules = {
 	duration = { Lasso = 0.6, Net = 2, Mask = 3 },
 	immunity = 4,
 }
+
+function Rules.reached(distance: number, crossing: boolean, cell: number, destination: number): boolean
+	return distance <= Rules.waypointRadius or (crossing and cell == destination)
+end
 
 function Rules.wallSpeed(longest: number): number
 	return (Rules.wallStart - Rules.exitRadius) / (1.9 * longest / Rules.walkSpeed)
@@ -131,7 +137,8 @@ function Rules.targets(user: Racer, racers: { Racer }, now: number): { Racer }
 			end
 		elseif user.item == "Net" or user.item == "Lasso" then
 			local gap = user.distance - r.distance
-			if gap > 0 and gap <= 160 and gap < nearest then
+			local delta = user.position - r.position
+			if gap > 0 and gap <= 160 and gap < nearest and delta.X ^ 2 + delta.Z ^ 2 <= Rules.pullRange ^ 2 then
 				nearest = gap
 				result[1] = r
 			end

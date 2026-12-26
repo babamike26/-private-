@@ -69,7 +69,7 @@ one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`;
    shortest routes of all start spots.
    Walk over one to take it. One held at a time. An urn does not come back.
 2. Use: click, E, RT or a touch button. The server picks the target; the client sends no target.
-3. "Ahead" means a shorter route to the exit. The nearest racer ahead within 160 route studs is the target.
+3. "Ahead" means a shorter route to the exit. Net and Lasso target the nearest eligible racer ahead by route distance, within 160 route studs and 80 studs in a straight line on X/Z.
    Racers who are immune or already debuffed are skipped. No target: the item stays. Tar and mask need no target; the mask
    stays if no racer is in range.
 4. Four items (J-Rose):

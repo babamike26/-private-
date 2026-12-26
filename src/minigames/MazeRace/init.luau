@@ -302,7 +302,8 @@ function Race.Run(ctx: any): { Player }
 			if r.item and now >= r.useAt then
 				r.request = true
 			end
-			local reached = r.goal and Looks.radius(r.position - r.goal) < 2
+			local reached = r.goal
+				and Rules.reached(Looks.radius(r.position - r.goal), r.crossing, r.cell, r.destination)
 			if reached and r.crossing then
 				r.crossing = false
 				r.goal = center(r.destination) + V(0, 3, 0)

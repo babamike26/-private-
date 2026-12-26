@@ -2,9 +2,80 @@
 return function(t: any)
 	local env = t.sandbox()
 	local Maze = env.require("src/minigames/MazeRace/Maze")
+	local Rules = env.require("src/minigames/MazeRace/Rules")
 	local Looks = env.require("src/minigames/MazeRace/Looks")
 	local rb = require("@lune/roblox")
 	local v = rb.Vector3.new
+	local function walk(m: any, start: number): number
+		local x, z = Maze.center(m, start)
+		local destination = start
+		local crossing = false
+		local gx, gz = x, z
+		local routeTime = m.distance[start] / Rules.walkSpeed
+		local ticks = 0
+		while true do
+			local cell = assert(Maze.cell(m, x, z))
+			if cell == m.exit then
+				return ticks * 0.4 / routeTime
+			end
+			local distance = math.sqrt((gx - x) ^ 2 + (gz - z) ^ 2)
+			if Rules.reached(distance, crossing, cell, destination) then
+				if crossing then
+					gx, gz = Maze.center(m, destination)
+				else
+					destination = m.towards[cell]
+					gx, gz = Maze.opening(m, cell, destination)
+				end
+				crossing = not crossing
+			end
+			local dx, dz = gx - x, gz - z
+			local scale = Rules.walkSpeed * 0.4 / math.sqrt(dx ^ 2 + dz ^ 2)
+			x, z = x + dx * scale, z + dz * scale
+			ticks += 1
+			assert(ticks * 0.4 < 1.4 * routeTime, `start {start} exceeded route budget`)
+		end
+	end
+
+	t.test("all starts reach the exit at 0.4 second steering intervals", function()
+		local total, worst = 0, 0
+		assert(Rules.walkSpeed == 16)
+		for seed = 1, 50 do
+			local m = Maze.generate(seed)
+			for _, start in m.starts do
+				local ratio = walk(m, start)
+				worst = math.max(worst, ratio)
+				total += 1
+			end
+		end
+		print("50 seeds, walkers", total, "maximum time ratio", worst)
+	end)
+
+	t.test("each urn has two handles within the maze part budget", function()
+		for seed = 1, 50 do
+			local folder = rb.Instance.new("Folder")
+			local m = Maze.generate(seed)
+			local _, _, urns = Looks.build(folder, m, 7)
+			local count = 0
+			for _, p in folder:GetDescendants() do
+				if p:IsA("BasePart") then
+					count += 1
+				end
+			end
+			assert(count < 1000)
+			for _, id in m.urns do
+				local handles = 0
+				for _, child in urns[id]:GetChildren() do
+					if child:IsA("Part") and child.Name == "Handle" then
+						handles += 1
+					end
+				end
+				assert(handles == 2)
+			end
+			print("seed", seed, "starts", #m.starts, "parts", count, "urns", #m.urns)
+			folder:Destroy()
+		end
+	end)
+
 	t.test("starts spread over fair cells and face the centre", function()
 		for seed = 1, 10 do
 			local m = Maze.generate(seed)

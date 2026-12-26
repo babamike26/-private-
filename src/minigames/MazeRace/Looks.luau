@@ -194,6 +194,10 @@ function Looks.build(folder: Folder, m: any, y: number)
 		end
 		ring("Neck", 1.1, 1.25, 3.8)
 		ring("Lip", 0.3, 1.85, 4.35)
+		for side = -1, 1, 2 do
+			local handle = part("Handle", V(0.4, 1.8, 0.4), pos + V(side * 1.35, 2.9, 0), M.Metal, gold, false, pot)
+			handle.Orientation = V(0, 0, side * 25)
+		end
 		local glow = Instance.new("PointLight")
 		glow.Color = gold
 		glow.Range = 8
