@@ -12,42 +12,26 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
-## Dec 26, 2026 (11:45 PT) - J-Rose + Codex
+## Dec 26, 2026 (12:35 PT) - J-Rose + Claude + Codex
 
-### Maze Race bends and faces (repo, #129)
+### Maze Race: the flesh starts behind the racers and fills the maze (repo, #129)
 
-`src/client/MazeSludge.luau` now extends each cell's own path behind its entry instead of walking into the source. Teeth offset -0.65 -> -1.05 studs, lid offset 0 -> -0.4. Source boxes went from uncapped at exits to the lowest H(p + q) - 1.2 for p = 0 through 18. `src/client/MazeRaceClient.client.luau` hides boxes below 0.5 studs. `tests/MazeRace/Sludge.spec.luau` passed 29,930 facing and 10,621 height checks. Studio appearance unseen.
+Replaces the closing ring. Changes `src/minigames/MazeRace/`, `src/client/MazeRaceClient.client.luau`, `tests/MazeRace/`,
+`docs/specs/maze-race.md` and `docs/qa/maze-race.md`. New: `src/shared/MazeFlow.luau`, `src/client/MazeSludge.luau`.
 
-### Maze Race dead ends (repo, #129)
+- Course: starts spread around the edge and exit in the centre -> one start room at the edge and an exit on the far side,
+  550 to 950 studs apart. The centre room is now a crossroad. The start room is at least 20 degrees from the arena gates.
+- Flesh: closing ring -> sludge that waits behind the start room for 10 s, then flows through every corridor and dead end. The
+  walls stay. It reaches the exit in 1.9 times the shortest walk. The round ends there.
+- Catch: ring radius -> 2 studs inside the front of the racer's own corridor. A wrong turn can trap a racer.
+- Look: round folds that creep down a slope, bubbles, up to 10 faces. At most 1,300 client parts.
+- A gate that the flesh reaches stays open. Covered urns and tar go away. The lasso keeps 1.5 s of distance to the flesh.
+- Remote `MazeRace`, `Wall` arguments: 6 -> 5 (start time, speed, ring count, flow cells, floor height).
+- GameLoop, ctx, BotKit, TestBots, the arena floor and the map are unchanged.
 
-In the same two client files, tail duration 0 -> 18 studs. The core meets the wall while the body covers the last 13 studs. Nearby live fronts draw before nearby tails, then distant poses, within the unchanged 1,300 parts. The same spec checked 10,300 dead-end pieces with gap and overrun below 0.001 studs. Sludge Lune 6/6, StyLua and Rojo passed. Selene could not load its Roblox library offline. Studio performance and gameplay untested.
-
-## Dec 26, 2026 (11:35 PT) - J-Rose + Codex
-
-### Maze Race flow path (repo, #129)
-
-Moved `src/shared/MazeRace/Flow.luau` -> `src/shared/MazeFlow.luau` to free the RemoteEvent name. Cell values 3 -> 4 with source ID (0 for starts). Updated `src/minigames/MazeRace/{Maze,init}.luau`, both client files below and `tests/MazeRace/{Maze,Flow,Sludge}.spec.luau`. Removed the unused MazeRaceWall type in `src/shared/Net/Remotes.luau`. MazeRace 20/20 and Net 13/13 passed. No Studio sync tested. Remove any stale ReplicatedStorage.MazeRace folder in Studio.
-
-### Rounded sludge and anchored faces (repo, #129)
-
-In `src/client/{MazeSludge,MazeRaceClient.client}.luau`, `docs/specs/maze-race.md` and `docs/qa/maze-race.md`, box setback 0 -> 13 studs, slope 16 -> 18, top 20 -> H - 1.2 (17.8 before waves), waiting visual radius 208-218 -> 208-232. Five blob tiers -> 28 ellipsoids plus 16 face parts for the nearest 10 fronts and 8 ellipsoids elsewhere. Scaled mouth and eye offsets (3.5, 7) and (6, 12) -> fixed (4.2, 7) and (7.6, 14). Client cap 1,000 -> 1,300. Sludge rerun 4/4 passed with 13,228 box corners and 342,144 piece bounds. StyLua and Rojo passed. Visibility, performance and gameplay unseen in Studio.
-
-## Dec 26, 2026 (10:44 PT) - J-Rose + Codex
-
-### Maze Race course and timing (repo, #129)
-
-In `src/minigames/MazeRace/Maze.luau`, `Rules.luau` and new `src/shared/MazeRace/Flow.luau`, scattered starts -> 4 joined outer cells with 2 or 3 openings. Centre exit -> radius-28 crossroad and 2 joined exit cells within 30 degrees of opposite the start. Route spread within 8% -> shortest closed-gate route of 550 to 950 studs. After the same 10 s wait, 1.9 times the longest start walk -> 1.9 times the shortest walk at 16 studs/s until first exit fill.
-Lune covered 500 fairness seeds, 300 wall layouts, 200 flow seeds and 200 walkers at 0.4 s intervals. No Studio run.
-
-### Corridor catches and round cleanup (repo)
-
-In `src/minigames/MazeRace/init.luau`, `Looks.luau` and `src/shared/Net/Remotes.luau`, 6 Wall arguments -> 5 (start time, speed, ring count, cells and floor height). Radius catches -> cell fronts. Spawns use rows behind a transparent boundary and the beam moves to the far exit. Walls that disappeared -> standing walls, permanently open reached gates and removal of covered urns and tar. Lasso clearance 8 studs -> 1.5 s.
-MazeRace and Net Lune tests passed. Live catches, gate timing and replication need Studio.
-
-### Sludge and camera (repo)
-
-In `src/client/MazeRaceClient.client.luau` and new `MazeSludge.luau`, 64 closing segments at radii 210 -> 28 and 24/12/6 faces -> waiting mass at 208 to 218, a 4-stud lip rising over 16 studs to 20, rolling blobs, waves, bubbles and up to 10 faces. Camera clearance 5 radial studs -> 1 stud along the head ray. Updated `tests/MazeRace/` and `docs/qa/maze-race.md`.
-MazeRace Lune passed 19/19 including 117,600 body poses, 272,646 lip samples and camera checks. Peak 652 body parts and 1,000 total. StyLua and Rojo passed. Studio visuals, performance and human play remain unchecked.
+Studio bot tests: 14 rounds on the first version and 5 on the new look, 0 log errors, about 44 to 51 fps in Studio. After the last
+run, only the 2-stud catch depth and the "1 racer left" text changed. Not tested: two real players, gamepad, touch, a phone.
+Winning bots finish long before the flesh reaches them, so its speed is a guess until a playtest.
 
 ## Dec 25, 2026 (22:55 PT) - J-Rose + Claude + Codex
 

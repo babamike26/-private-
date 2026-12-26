@@ -73,11 +73,11 @@ one entry each in `src/shared/Net/Remotes.luau` and `tools/playtest-modes.json`;
    route at 16 studs/s. It counts after the 10 s wait. The round ends when that exit cell starts to fill. The distance at a time t is
    a plain formula. `Wall` sends each client the start time, the speed, the ring count and, for each cell, its entry side, start,
    end and source ID, in one compact table, once. The client draws all flesh from that.
-   A racer inside the flesh is out at once and goes to the Emperor's Box (J-Rose). No second chance. A wrong turn can trap a racer: that is meant.
+   A racer 2 studs inside the flesh, so that it visibly touches them, is out at once and goes to the Emperor's Box (J-Rose). No second chance. A wrong turn can trap a racer: that is meant.
 4. Look (J-Rose): cartoon monster. Pink pulsing flesh, big rolling eyes that follow racers, chomping mouths, reaching arms.
    Creepy and funny. No blood, gore or realistic organs. Plain parts first; `Looks` can swap in meshes later.
 5. Sludge look (J-Rose), drawn by the client:
-   - At b studs behind the catch line, s = min(1, b/18) and H = 2.6 sqrt(min(b, 2.5)/2.5) + 16.4 s? (3 - 2s).
+   - At b studs behind the catch line, s = min(1, b/18) and H = 2.6 sqrt(min(b, 2.5)/2.5) + 16.4 s^2 (3 - 2s).
      Pitch ellipsoids along this slope at their own path points, following source cells around turns. During the wait
      each start cell has a front at radius 208. Nothing extends ahead of the catch line.
    - Four cores at b = 7, 10.8, 14.6 and 18.4, a lip at 4.6, three tongues, six descending folds, eight side lobes and

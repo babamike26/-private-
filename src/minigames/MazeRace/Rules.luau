@@ -6,6 +6,7 @@ local Rules = {
 	pullRange = 80,
 	outerRadius = 208,
 	wallDelay = 10,
+	catchDepth = 2,
 	tarRadius = 5,
 	tarLifetime = 12,
 	tarSpeed = 0.5,

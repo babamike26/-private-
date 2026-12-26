@@ -357,7 +357,7 @@ function Race.Run(ctx: any): { Player }
 				r.cell = id
 				r.distance = m.distance[id]
 			end
-			if covered(r.position) then
+			if Flow.inside(m, m.cells, r.position.X, r.position.Z, front - Rules.catchDepth) then
 				leave(r)
 			elseif table.find(m.exits, r.cell) then
 				if Rules.finish(r, r.cell, m.exits, limit - #winners) then
@@ -465,7 +465,7 @@ function Race.Run(ctx: any): { Player }
 			if now >= statusAt then
 				statusAt = now + 0.2
 				if now >= 1 then
-					ctx.SetStatus("Maze Race | " .. #active .. " racers left")
+					ctx.SetStatus("Maze Race | " .. #active .. (if #active == 1 then " racer left" else " racers left"))
 				end
 			end
 			task.wait(0.05)
