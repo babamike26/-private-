@@ -12,6 +12,20 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 25, 2026 (17:26 PT) - J-Rose + Codex
+
+### Maze Race generation and rules (repo)
+
+`src/minigames/MazeRace/{Maze,Rules}.luau` and `tests/MazeRace/*.spec.luau` went from absent -> 20-stud cells, 6–8 columns, 16–18 rows, 4 algorithms, 5 themes and 22–46 route cells. Lune passed 8/8 including 500 seeds twice in 1.09 s. Layouts unseen in Studio.
+
+### Race server and items (repo)
+
+`src/minigames/MazeRace/{init,Looks}.luau` and `src/shared/Net/Remotes.luau` went from no mode -> 5 s hold, 10 s wall delay, 2 s shut / 4 s open gates, fill to 6, 1 winner through 5 players and 3 above. Added Use with 0 arguments and a 0.2 s gap, 0.6 s lasso, 2 s net, 12 s tar, 3 s mask and 4 s immunity. Lune Remotes passed 8/8. Bots, rewards, gates and prop restoration await Studio.
+
+### Race client and playtest (repo)
+
+`src/client/MazeRaceClient.client.luau`, `tools/playtest-modes.json` and `docs/qa/maze-race.md` went from absent mode -> mazerace with animated wall, proximity effects, HUD, click/E/RT/touch and max zoom previous value -> 14 -> previous value. StyLua, Rojo, mode JSON and fallback Luau lint passed. Selene could not load the Roblox library offline. Visuals, sound, controls and teardown unseen in Studio.
+
 ## Dec 23, 2026 (18:38 PT) - J-Rose + Codex
 
 ### Statue Hide shoulder swing (repo)
