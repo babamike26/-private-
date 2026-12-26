@@ -1,12 +1,12 @@
 --!strict
 local Rules = require(script.Parent.Rules)
-local Maze = { cellSize = 20, thickness = 3, height = 24 }
+local Maze = { thickness = 3, height = 24 }
 local algorithms = { "Backtracker", "Kruskal", "Prim", "Mix" }
 local themes = { "Hedge Garden", "Catacomb", "White Marble Palace", "Sandstone Ruins", "Bronze Labyrinth" }
 type Graph = { { number } }
 type Edge = { a: number, b: number, phase: number? }
 type Roll = (number) -> number
-type Wall = { x: number, z: number, sizeX: number, sizeZ: number }
+type Wall = { x: number, z: number, sizeX: number, sizeZ: number, yaw: number, outer: boolean? }
 
 local function random(seed: number): Roll
 	local state = seed % 2147483646 + 1
@@ -31,30 +31,24 @@ local function link(graph: Graph, a: number, b: number)
 	table.insert(graph[b], a)
 end
 
-local function carve(w: number, n: number, algorithm: string, roll: Roll): Graph
+local function carve(grid: Graph, algorithm: string, roll: Roll): Graph
+	local n = #grid
 	local graph: Graph = {}
-	local grid: Graph = {}
 	local edges: { Edge } = {}
 	for i = 1, n do
 		graph[i] = {}
-		grid[i] = {}
-		if (i - 1) % w ~= 0 then
-			link(grid, i - 1, i)
-			if i <= w then
-				link(graph, i - 1, i)
-			else
-				table.insert(edges, { a = i - 1, b = i })
+		if algorithm == "Kruskal" then
+			for _, j in grid[i] do
+				if j > i then
+					table.insert(edges, { a = i, b = j })
+				end
 			end
-		end
-		if i > w then
-			link(grid, i - w, i)
-			table.insert(edges, { a = i - w, b = i })
 		end
 	end
 	if algorithm == "Kruskal" then
 		local parent: { number } = {}
 		for i = 1, n do
-			parent[i] = if i <= w then 1 else i
+			parent[i] = i
 		end
 		local function root(i: number): number
 			while parent[i] ~= i do
@@ -74,11 +68,9 @@ local function carve(w: number, n: number, algorithm: string, roll: Roll): Graph
 	else
 		local active: { number } = {}
 		local seen: { boolean } = {}
-		for i = 1, w do
-			table.insert(active, i)
-			seen[i] = true
-		end
-		shuffle(active, roll)
+		local first = 1 + roll(n - 1)
+		active[1] = first
+		seen[first] = true
 		while #active > 0 do
 			local idx = if algorithm == "Prim" or (algorithm == "Mix" and roll(4) == 1) then roll(#active) else #active
 			local cell = active[idx]
@@ -102,7 +94,7 @@ local function carve(w: number, n: number, algorithm: string, roll: Roll): Graph
 		end
 	end
 	local dead = {}
-	for i = w + 1, n do
+	for i = 2, n do
 		if #graph[i] == 1 then
 			table.insert(dead, i)
 		end
@@ -120,9 +112,10 @@ local function carve(w: number, n: number, algorithm: string, roll: Roll): Graph
 		if #graph[i] > 1 then
 			continue
 		end
-		shuffle(grid[i], roll)
-		for _, j in grid[i] do
-			local opened = if j > w and #graph[j] == 1 then 2 else 1
+		local choices = table.clone(grid[i])
+		shuffle(choices, roll)
+		for _, j in choices do
+			local opened = if #graph[j] == 1 then 2 else 1
 			if opened <= goal and not table.find(graph[i], j) then
 				goal -= opened
 				link(graph, i, j)
@@ -131,18 +124,6 @@ local function carve(w: number, n: number, algorithm: string, roll: Roll): Graph
 		end
 	end
 	return if goal == 0 then graph else {}
-end
-
-function Maze.center(w: number, h: number, id: number): (number, number)
-	return ((id - 1) % w - (w - 1) / 2) * 20, (math.floor((id - 1) / w) - (h - 1) / 2) * 20
-end
-
-function Maze.cell(w: number, h: number, x: number, z: number): number?
-	local col, row = math.floor(x / 20 + w / 2), math.floor(z / 20 + h / 2)
-	if col >= 0 and col < w and row >= 0 and row < h then
-		return row * w + col + 1
-	end
-	return nil
 end
 
 function Maze.validMove(graph: Graph, from: number, to: number, lasso: boolean): boolean
@@ -165,123 +146,270 @@ function Maze.validMove(graph: Graph, from: number, to: number, lasso: boolean):
 	return false
 end
 
-local function routes(graph: Graph, exit: number)
-	local queue = { exit }
-	local dist: { number } = { [exit] = 0 }
-	local towards: { number } = {}
-	local head = 1
-	while head <= #queue do
-		local a = queue[head]
-		head += 1
-		for _, b in graph[a] do
-			if not dist[b] then
-				dist[b] = dist[a] + 1
-				towards[b] = a
-				table.insert(queue, b)
-			end
-		end
-	end
-	return dist, towards, #queue
+local tau = 2 * math.pi
+type Ring = { first: number, count: number, inner: number, mid: number, step: number }
+type Layout = { rings: { Ring }, width: number, ringOf: { number } }
+local function at(r: Ring, k: number): number
+	return r.first + k % r.count
 end
 
-local function walls(graph: Graph, w: number, h: number, exit: number): { Wall }
-	local result: { Wall } = {}
-	for _, horizontal in { true, false } do
-		local length, lines = if horizontal then w else h, if horizontal then h else w
-		for line = 0, lines do
-			local run = 0
-			for i = 1, length + 1 do
-				local id = if horizontal then (line - 1) * w + i else (i - 1) * w + line
-				local solid = i <= length
-					and (
-						line == 0
-						or (line == lines and (not horizontal or id ~= exit))
-						or (line < lines and not table.find(graph[id], id + (if horizontal then w else 1)))
-					)
-				if solid then
-					run += 1
-				elseif run > 0 then
-					local mid = (i - 1 - run / 2 - length / 2) * 20
-					local cross = (line - lines / 2) * 20
-					local size = run * 20 + Maze.thickness
-					table.insert(result, {
-						x = if horizontal then mid else cross,
-						z = if horizontal then cross else mid,
-						sizeX = if horizontal then size else Maze.thickness,
-						sizeZ = if horizontal then Maze.thickness else size,
-					})
-					run = 0
-				end
+local function layout(count: number)
+	local width = (Rules.outerRadius - Rules.exitRadius) / count
+	local rings: { Ring } = {}
+	local grid: Graph = { {} }
+	local ringOf = { 0 }
+	local size = 8
+	for i = 1, count do
+		local inner = Rules.exitRadius + (i - 1) * width
+		if inner * tau / size > 32 then
+			size *= 2
+		end
+		local r = { first = #grid + 1, count = size, inner = inner, mid = inner + width / 2, step = tau / size }
+		rings[i] = r
+		for k = 0, size - 1 do
+			grid[r.first + k] = {}
+			ringOf[r.first + k] = i
+		end
+		for k = 0, size - 1 do
+			local id = r.first + k
+			link(grid, id, at(r, k + 1))
+			if i > 1 then
+				local prev = rings[i - 1]
+				link(grid, id, at(prev, math.floor(k * prev.count / size)))
 			end
 		end
 	end
+	return { rings = rings, width = width, ringOf = ringOf }, grid
+end
+
+local function polar(radius: number, angle: number): (number, number)
+	return radius * math.cos(angle), radius * math.sin(angle)
+end
+
+function Maze.center(m: Layout, id: number): (number, number)
+	if id == 1 then
+		return 0, 0
+	end
+	local r = m.rings[m.ringOf[id]]
+	return polar(r.mid, (id - r.first + 0.5) * r.step)
+end
+
+function Maze.cell(m: Layout, x: number, z: number): number?
+	local radius = math.sqrt(x * x + z * z)
+	if radius > Rules.outerRadius then
+		return nil
+	end
+	if radius <= Rules.exitRadius then
+		return 1
+	end
+	local r = m.rings[math.min(#m.rings, 1 + math.floor((radius - Rules.exitRadius) / m.width))]
+	return at(r, math.floor((math.atan2(z, x) % tau) / r.step))
+end
+
+function Maze.opening(m: Layout, a: number, b: number): (number, number)
+	local outer, inner = math.max(a, b), math.min(a, b)
+	local r = m.rings[m.ringOf[outer]]
+	if m.ringOf[inner] == m.ringOf[outer] then
+		return polar(r.mid, if outer - inner == 1 then (outer - r.first) * r.step else 0)
+	end
+	return polar(r.inner, (outer - r.first + 0.5) * r.step)
+end
+
+function Maze.cost(m: Layout, a: number, b: number): number
+	local i, j = m.ringOf[a], m.ringOf[b]
+	if i == 0 or j == 0 then
+		return m.width / 2
+	end
+	local r = m.rings[math.min(i, j)]
+	if i == j then
+		return r.mid * r.step
+	end
+	return m.width + (if m.rings[math.max(i, j)].count > r.count then r.mid * r.step / 4 else 0)
+end
+
+local function routes(m: Layout, graph: Graph)
+	local queue = { 1 }
+	local dist: { number } = { 0 }
+	local towards: { number } = {}
+	while #queue > 0 do
+		local a = queue[#queue]
+		queue[#queue] = nil
+		for _, b in graph[a] do
+			local d = dist[a] + Maze.cost(m, a, b)
+			if not dist[b] or d < dist[b] then
+				if dist[b] then
+					table.remove(queue, assert(table.find(queue, b)))
+				end
+				dist[b] = d
+				towards[b] = a
+				local j = #queue
+				while j > 0 and dist[queue[j]] < d do
+					j -= 1
+				end
+				table.insert(queue, j + 1, b)
+			end
+		end
+	end
+	return dist, towards
+end
+
+local function startsFor(r: Ring, d: { number })
+	local spots: { number } = {}
+	for id = r.first, r.first + r.count - 1 do
+		if d[id] >= 380 and d[id] <= 900 then
+			table.insert(spots, id)
+		end
+	end
+	table.sort(spots, function(a, b)
+		return d[a] < d[b]
+	end)
+	local best, longest = {}, 0
+	for i, id in spots do
+		if #spots - i + 1 < math.max(5, #best) then
+			break
+		end
+		local mask = 0
+		local last = i
+		for j = i, #spots do
+			local other = spots[j]
+			if d[other] > d[id] * 1.08 then
+				break
+			end
+			mask = bit32.bor(mask, bit32.lshift(1, math.floor((other - r.first) * 4 / r.count)))
+			last = j
+		end
+		if last - i + 1 >= math.max(5, #best) and (mask == 7 or mask == 11 or mask == 13 or mask >= 14) then
+			best = table.move(spots, i, last, 1, {})
+			longest = d[spots[last]]
+		end
+	end
+	table.sort(best)
+	return best, longest
+end
+
+local function safe(m: Layout, starts: { number }, towards: { number }, speed: number)
+	local onRoute: { [number]: boolean } = {}
+	for _, start in starts do
+		local id = start
+		local length = 0
+		while id ~= 1 do
+			onRoute[id] = true
+			local nextId = towards[id]
+			local r = m.rings[m.ringOf[id]]
+			local cost = Maze.cost(m, id, nextId)
+			local inward = m.ringOf[id] > m.ringOf[nextId]
+			local arc = if inward then 0 elseif m.ringOf[id] == m.ringOf[nextId] then cost else cost - m.width
+			if Rules.caught(r.mid, Rules.wallRadius(speed, (length + arc) * 1.25 / Rules.walkSpeed)) then
+				return nil
+			end
+			length += cost
+			id = nextId
+		end
+	end
+	return onRoute
+end
+
+local function walls(m: Layout, graph: Graph)
+	local result: { Wall } = {}
+	local function arc(radius: number, start: number, span: number, outer: boolean)
+		local pieces = math.ceil(span / math.min(math.rad(8), 2 * math.acos(1 - 0.5 / radius)))
+		local half = span / (2 * pieces)
+		local offset = radius * math.cos(half)
+		local length = 2 * (offset + Maze.thickness / 2) * math.tan(half) + 0.02
+		for k = 1, pieces do
+			local angle = start + (2 * k - 1) * half
+			local x, z = polar(offset, angle)
+			table.insert(result, { x = x, z = z, sizeX = Maze.thickness, sizeZ = length, yaw = -angle, outer = outer })
+		end
+	end
+	local runs: { [number]: number } = {}
+	local last = m.rings[#m.rings]
+	for i, r in m.rings do
+		local run = 0
+		for k = 0, r.count do
+			local id = r.first + k
+			local prev = m.rings[i - 1]
+			local parent = if prev then at(prev, math.floor(k * prev.count / r.count)) else 1
+			if k < r.count and not table.find(graph[id], parent) then
+				run += 1
+			elseif run > 0 then
+				arc(r.inner, (k - run) * r.step, run * r.step, false)
+				run = 0
+			end
+			if k == r.count then
+				break
+			end
+			local key = k * last.count / r.count
+			local solid = not table.find(graph[id], at(r, k - 1))
+			if solid and not runs[key] then
+				runs[key] = r.inner
+			end
+			if runs[key] and (not solid or r == last) then
+				local finish = if solid then Rules.outerRadius else r.inner
+				local angle = k * r.step
+				local x, z = polar((runs[key] + finish) / 2, angle)
+				table.insert(
+					result,
+					{ x = x, z = z, sizeX = finish - runs[key] + 1, sizeZ = Maze.thickness, yaw = -angle }
+				)
+				runs[key] = nil
+			end
+		end
+	end
+	arc(Rules.outerRadius, 0, tau, true)
 	return result
 end
-
-local function attempt(seed: number)
+local function attempt(m: Layout, grid: Graph, algorithm: string, theme: string, seed: number)
 	local roll = random(seed)
-	local w, h = 5 + roll(3), 15 + roll(3)
-	local n = w * h
-	local algorithm, theme = algorithms[roll(4)], themes[roll(5)]
-	local graph = carve(w, n, algorithm, roll)
+	local graph = carve(grid, algorithm, roll)
 	if #graph == 0 then
 		return nil
 	end
+	local rings = m.rings
 	local rooms = {}
 	for _ = 1, roll(5) - 1 do
-		local shape = roll(3)
-		local width, depth = if shape == 2 then 3 else 2, if shape == 3 then 3 else 2
-		local first = roll(h - depth) * w + roll(w - width + 1)
-		table.insert(rooms, { first = first, width = width, depth = depth })
-		for y = 0, depth - 1 do
-			for x = 0, width - 1 do
-				local id = first + y * w + x
-				if x > 0 then
-					link(graph, id - 1, id)
-				end
-				if y > 0 then
-					link(graph, id - w, id)
-				end
+		local i = roll(#rings - 1)
+		local r, s = rings[i], rings[i + 1]
+		local first, count = roll(r.count) - 1, 1 + roll(2)
+		local scale = s.count / r.count
+		table.insert(rooms, { first = at(r, first), count = count })
+		for k = 0, count * scale - 1 do
+			local child = at(s, first * scale + k)
+			local parent = at(r, first + math.floor(k / scale))
+			link(graph, parent, child)
+			if k > 0 then
+				link(graph, child, at(s, first * scale + k - 1))
+			end
+			if k >= scale then
+				link(graph, parent, at(r, first + math.floor(k / scale) - 1))
 			end
 		end
 	end
-	local exit = n - w + roll(w)
-	local dist, towards, count = routes(graph, exit)
-	if count ~= n then
+	local doors = { 2, 3, 4, 5, 6, 7, 8, 9 }
+	shuffle(doors, roll)
+	for k = 1, roll(3) do
+		link(graph, 1, doors[k])
+	end
+	local dist, towards = routes(m, graph)
+	local starts, longest = startsFor(rings[#rings], dist)
+	if #starts == 0 then
 		return nil
 	end
-	local start = 1
-	for i = 2, w do
-		if dist[i] < dist[start] then
-			start = i
-		end
-	end
-	local steps = dist[start]
-	if steps + 1 < 22 or steps + 1 > 46 then
+	local speed = Rules.wallSpeed(longest)
+	local onRoute = safe(m, starts, towards, speed)
+	if not onRoute then
 		return nil
-	end
-	local startZ, exitZ = -(h - 1) * 10, (h - 1) * 10
-	local speed = Rules.wallSpeed(startZ, exitZ, steps)
-	local route: { number } = {}
-	local onRoute: { [number]: boolean } = {}
-	local id = start
-	for step = 0, steps do
-		local _, z = Maze.center(w, h, id)
-		if Rules.caught(z, Rules.wallZ(startZ, speed, step * 20 / Rules.walkSpeed * 1.25)) then
-			return nil
-		end
-		table.insert(route, id)
-		onRoute[id] = true
-		if id ~= exit then
-			id = towards[id]
-		end
 	end
 	local gates: { Edge } = {}
-	for a = w + 1, n do
+	local off, along = {}, {}
+	for a = 2, #graph do
 		for _, b in graph[a] do
 			if a < b and towards[a] ~= b and towards[b] ~= a then
 				table.insert(gates, { a = a, b = b })
 			end
+		end
+		if m.ringOf[a] > 2 and not table.find(starts, a) then
+			table.insert(if onRoute[a] then along else off, a)
 		end
 	end
 	local num = 1 + roll(4)
@@ -292,52 +420,59 @@ local function attempt(seed: number)
 	while #gates > num do
 		table.remove(gates)
 	end
-	local off, along = {}, {}
-	for i = w + 1, n - 2 * w do
-		table.insert(if onRoute[i] then along else off, i)
+	local offset = roll(6000) / 1000
+	for i, gate in gates do
+		gate.phase = (offset + (i - 1) * 6 / num) % 6
 	end
 	shuffle(off, roll)
 	shuffle(along, roll)
 	local urns = {}
-	local total = math.round(n / 7)
-	for i = 1, total do
-		table.insert(urns, table.remove(if i <= math.round(total * 0.7) then off else along))
+	local total = math.round((#graph - 1) / 7)
+	local away = math.round(total * 0.7)
+	if #off < away or #along < total - away then
+		return nil
 	end
-	local offset = roll(6000) / 1000
-	for i, gate in gates do
-		gate.phase = (offset + (i - 1) * 6 / #gates) % 6
+	for i = 1, total do
+		table.insert(urns, if i <= away then off[i] else along[i - away])
 	end
 	return {
 		seed = seed,
-		cols = w,
-		rows = h,
+		rings = rings,
+		width = m.width,
+		ringOf = m.ringOf,
 		algorithm = algorithm,
 		theme = theme,
 		rooms = rooms,
 		graph = graph,
 		gates = gates,
-		walls = walls(graph, w, h, exit),
+		walls = walls(m, graph),
 		urns = urns,
-		exit = exit,
-		route = route,
+		exit = 1,
+		starts = starts,
+		longest = longest,
 		distance = dist,
 		towards = towards,
-		startZ = startZ,
-		exitZ = exitZ,
 		speed = speed,
 	}
 end
 
-function Maze.generate(seed: number)
-	local nextSeed = random(seed)
-	for _ = 1, 60 do
-		local result = attempt(seed)
+local function generate(seed: number)
+	local roll = random(seed)
+	local m, grid = layout(7 + roll(3))
+	local algorithm, theme = algorithms[roll(4)], themes[roll(5)]
+	for i = 1, 200 do
+		local result = attempt(m, grid, algorithm, theme, roll(2147483646))
 		if result then
+			result.seed = seed
+			result.tries = i
 			return result
 		end
-		seed = nextSeed(2147483646)
 	end
-	return assert(attempt(1))
+	return nil
+end
+
+function Maze.generate(seed: number)
+	return generate(seed) or assert(generate(1))
 end
 
 return Maze

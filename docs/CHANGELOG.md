@@ -12,6 +12,24 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 25, 2026 (22:55 PT) - J-Rose + Claude + Codex
+
+### Maze Race is now round and fills the arena (repo, #125)
+
+Changes `src/minigames/MazeRace/`, `src/client/MazeRaceClient.client.luau`, `tests/MazeRace/`, `docs/specs/maze-race.md`
+and `docs/qa/maze-race.md`.
+
+- Maze: 6 to 8 by 16 to 18 square cells -> 8 to 10 rings between radius 28 and 208. Racers start at the outer edge. The
+  exit is the centre room, marked by a beam of light. Start spots differ by at most 8 percent in route length.
+- Flesh wall: one flat wall -> a ring that closes from radius 210 to 28. Still a 10 s wait, then 1.9 times the longest
+  start route at walk speed. 64 body pieces; 24 faces that thin to 12 and 6.
+- Net and lasso range: 8 cells -> 160 studs along the route and 80 studs in a straight line.
+- Test bots count a waypoint as reached within 5 studs.
+- GameLoop, ctx, BotKit, TestBots, the arena floor and the map are unchanged.
+
+Studio bot test, 8 rounds with the last code change except the urn handles: 68 of 70 test bots were not caught, 618 to 796
+parts, 0 log errors. Not tested: two real players, gamepad, touch, a phone. The ring speed is a guess until a playtest.
+
 ## Dec 25, 2026 (19:05 PT) - J-Rose + Claude + Codex
 
 ### New mini game: Maze Race (repo)
