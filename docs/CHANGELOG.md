@@ -12,6 +12,34 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 25, 2026 (18:04 PT) - J-Rose + Codex
+
+### Maze Race monster and urns (repo)
+
+MazeRaceClient.client.luau and Looks.luau changed rounded Ball parts -> Blocks with Sphere SpecialMeshes. Mouth and arm Size animations remain. Urns retain 3 x 3.6 x 3 dimensions.
+
+### HUD separators
+
+MazeRaceClient.client.luau changed garbled bullets -> " | " and the garbled middle dot -> " - ". The byte scan found zero non-ASCII bytes in Maze Race code, tests and QA.
+
+### Arena floor
+
+Looks.luau changed the floor from non-solid to solid, thickness 0.1 -> 1 stud, center y -> y - 0.4 and top y + 0.05 -> y + 0.1. Urn and lip offsets changed 1.8 -> 1.9 and 3.4 -> 3.5. MazeRace/init.luau changed start, tar and minimum tracking offsets from 3.5 -> 3.6, 0.15 -> 0.175 and 0 -> 0.1 studs.
+
+### Disconnect cleanup
+
+MazeRace/init.luau changed send from checking only player presence -> also requiring a parent before sending Clear or other messages.
+
+### AI item timing
+
+MazeRace/init.luau changed first use from the next steering tick -> a random 1.5 to 4 seconds after each pickup for bots and TestBots.
+
+### Net momentum
+
+MazeRace/init.luau changed anchoring alone -> setting both assembly velocities to zero before anchoring. Updated affected steps in docs/qa/maze-race.md.
+
+For all six changes, StyLua passed after formatting, Rojo built check.rbxl and MazeRace Lune passed 8/8. Studio visuals, floor collision, disconnects, AI timing and release physics remain unverified.
+
 ## Dec 25, 2026 (17:26 PT) - J-Rose + Codex
 
 ### Maze Race generation and rules (repo)

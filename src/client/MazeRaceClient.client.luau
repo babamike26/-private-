@@ -23,7 +23,12 @@ local function monster(folder: Folder, width: number, floorY: number)
 		p.CanTouch = false
 		p.CastShadow = false
 		p.Material = Enum.Material.SmoothPlastic
-		p.Shape = if round then Enum.PartType.Ball else Enum.PartType.Block
+		p.Shape = Enum.PartType.Block
+		if round then
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Parent = p
+		end
 		p.Size = size
 		p.Color = color
 		p.Parent = folder
@@ -267,19 +272,12 @@ local function watch(remote: Instance)
 			elseif not active then
 				return
 			elseif kind == "State" then
-				status.Text = string.format(
-					"#%d    â€¢    %d left    â€¢    Wall %d studs",
-					a,
-					b,
-					math.max(0, math.round(c))
-				)
+				status.Text = string.format("#%d | %d left | Wall %d studs", a, b, math.max(0, math.round(c)))
 			elseif kind == "Item" then
 				held = a ~= nil
 				button.Visible = held
 				button.Text = if held
-					then "Use "
-						.. (if a == "Mask" then "Medusa mask" elseif a == "Tar" then "Tar pot" else a)
-						.. "  Â·  E / RT"
+					then "Use " .. (if a == "Mask" then "Medusa mask" elseif a == "Tar" then "Tar pot" else a) .. " - E / RT"
 					else ""
 			elseif kind == "Rope" and a and b then
 				strand(a, b, Vector3.zero, Vector3.zero, c)

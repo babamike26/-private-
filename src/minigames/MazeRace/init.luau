@@ -24,7 +24,7 @@ function Race.Run(ctx: any): { Player }
 	local hidden: { () -> () } = {}
 	local winners: { Player } = {}
 	local function send(r: any, kind: string, ...: any)
-		if r.player then
+		if r.player and r.player.Parent then
 			TestBots.fireClient(remote, r.player, kind, ...)
 		end
 	end
@@ -126,7 +126,7 @@ function Race.Run(ctx: any): { Player }
 		local columns = math.min(#racers, m.cols * 3)
 		for i, r in racers do
 			local slot = (i - 1) % columns
-			local pos = V((slot - (columns - 1) / 2) * 6, y + 3.5, m.startZ + math.floor((i - 1) / columns) * 5)
+			local pos = V((slot - (columns - 1) / 2) * 6, y + 3.6, m.startZ + math.floor((i - 1) / columns) * 5)
 			place(r, pos, assert(cell(pos)))
 			send(r, "Wall", go, m.startZ, m.speed, m.cols * 20, y, m.exitZ)
 		end
@@ -207,7 +207,7 @@ function Race.Run(ctx: any): { Player }
 			if item == "Tar" or item == "Lasso" then
 				local pos = Rules.landing(r.position, r.history, if item == "Tar" then front - 8 else front, clear)
 				if item == "Tar" then
-					local p = Looks.tar(folder, V(pos.X, y + 0.15, pos.Z))
+					local p = Looks.tar(folder, V(pos.X, y + 0.175, pos.Z))
 					table.insert(puddles, { owner = r, part = p, time = now })
 				else
 					local target: any = targets[1]
@@ -218,11 +218,17 @@ function Race.Run(ctx: any): { Player }
 			for _, target in targets do
 				send(target, "Debuff", item, (Rules.duration :: any)[item])
 				if item == "Net" then
-					(target :: any).root.Anchored = true
+					local root = (target :: any).root
+					root.AssemblyLinearVelocity = Vector3.zero
+					root.AssemblyAngularVelocity = Vector3.zero
+					root.Anchored = true
 				end
 			end
 		end
 		local function drive(r: any, now: number)
+			if r.item and now >= r.useAt then
+				r.request = true
+			end
 			if now < r.think then
 				return
 			end
@@ -250,16 +256,13 @@ function Race.Run(ctx: any): { Player }
 			if r.bot then
 				r.hum:MoveTo(r.goal)
 			end
-			if r.item then
-				r.request = true
-			end
 		end
 
 		local taken: { [number]: boolean } = {}
 		local function track(r: any)
 			local pos = r.root.Position
 			local id = cell(pos)
-			if not id or pos.Y < y or pos.Y > y + 20 or not Maze.validMove(graph, r.cell, id, false) then
+			if not id or pos.Y < y + 0.1 or pos.Y > y + 20 or not Maze.validMove(graph, r.cell, id, false) then
 				place(r, r.position, r.cell)
 			else
 				if (pos - r.history[#r.history]).Magnitude > 0.1 then
@@ -353,6 +356,9 @@ function Race.Run(ctx: any): { Player }
 					and Rules.take(r, taken, r.cell, rank, #active, math.random(100))
 				then
 					urn:Destroy()
+					if r.ai then
+						r.useAt = now + math.random(1500, 4000) / 1000
+					end
 					send(r, "Item", r.item)
 				end
 				if r.ai then

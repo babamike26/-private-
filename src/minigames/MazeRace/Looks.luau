@@ -87,7 +87,7 @@ function Looks.build(folder: Folder, m: any, y: number)
 		local x, z = Maze.center(m.cols, m.rows, id)
 		return V(x, y, z)
 	end
-	part("Floor", V(m.cols * 20, 0.1, m.rows * 20), V(0, y, 0), theme[3], theme[4], false)
+	part("Floor", V(m.cols * 20, 1, m.rows * 20), V(0, y - 0.4, 0), theme[3], theme[4], true)
 	for i, b in m.walls do
 		local base = V(b.x, y, b.z)
 		part("Wall", V(b.sizeX, 24, b.sizeZ), base + V(0, 12, 0), theme[1], theme[2], true)
@@ -122,9 +122,12 @@ function Looks.build(folder: Folder, m: any, y: number)
 	local urns: { [number]: Part } = {}
 	for _, id in m.urns do
 		local pos = center(id)
-		local pot = part("Urn", V(3, 3.6, 3), pos + V(0, 1.8, 0), M.SmoothPlastic, theme[5], false)
-		pot.Shape = Enum.PartType.Ball
-		local rim = part("Lip", V(2.3, 0.6, 2.3), pos + V(0, 3.4, 0), M.Neon, rgb(255, 222, 95), false)
+		local pot = part("Urn", V(3, 3.6, 3), pos + V(0, 1.9, 0), M.SmoothPlastic, theme[5], false)
+		pot.Shape = Enum.PartType.Block
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = pot
+		local rim = part("Lip", V(2.3, 0.6, 2.3), pos + V(0, 3.5, 0), M.Neon, rgb(255, 222, 95), false)
 		rim.Parent = pot
 		urns[id] = pot
 	end
