@@ -10,6 +10,7 @@ local AdminRules = require(script.Parent:WaitForChild("AdminRules"))
 -- A user owner is an admin. Under group ownership, only the listed names are admins.
 local ADMIN_NAMES = {
 	"ohBabamiki",
+	"MakeNoMistakesPlease",
 }
 
 local remote = ReplicatedStorage:WaitForChild("AdminRemote")
