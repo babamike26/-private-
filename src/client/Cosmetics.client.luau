@@ -124,8 +124,9 @@ local function draw(item: Catalog.Item, anchor: BasePart): Drawing?
 		local part = template:Clone()
 		if slot == "Pet" then
 			part.Anchored = true
-			update = follow(part, anchor, center)
-			update(0)
+			local step = follow(part, anchor, center)
+			step(0)
+			update = step
 		else
 			local hat = slot == "Hat"
 			local scale = anchor.Size.X / (if hat then 1.2 else 2)
