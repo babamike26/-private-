@@ -12,6 +12,14 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (12:00 PT) - J-Rose + Claude
+
+### Item list for the coin shop (repo, #137)
+
+Added src/shared/Cosmetics/Catalog.luau: 57 items in 7 slots (Hat 11, Back 9, Pet 9, Trail 7, KoEffect 5, WinPose 5, Title 11). Coin prices 40, 100, 250 and 600 by rarity; 6 Legendary items are earned, 5 are the Senator VIP set, 3 are for members. Data only: nothing reads it yet, so nothing changes in the game.
+
+Added docs/specs/cosmetics.md (decisions, defaults, where items hide), one exception line in docs/art-bible.md and tests/Cosmetics/Catalog.spec.luau.
+
 ## Dec 27, 2026 (09:12 PT) - J-Rose + Codex
 
 ### Save Coins and Wins between sessions (repo, #132)
