@@ -26,8 +26,8 @@ Each rule has a tag:
 Exception: the wall of flesh in Maze Race is a cartoon monster on purpose (pink, big rolling eyes, creepy and
 funny). J-Rose chose it. Do not copy that look to other modes. [Decided]
 
-Exception: coin shop items are "Silly Roman", Roman things with a joke, and may be cute (J-Rose, Dec 27, 2026). Do not copy
-that look to the modes. See [cosmetics](specs/cosmetics.md). [Decided]
+Exception: shop items are "Silly Roman", Roman things with a joke, and may be cute (J-Rose, Dec 27, 2026). Do not
+copy that look to the modes. See [cosmetics](specs/cosmetics.md). [Decided]
 
 ## Yes and no
 
