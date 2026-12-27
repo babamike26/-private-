@@ -41,19 +41,40 @@ Each client draws the items of all players near it. The server only says who wea
 
 - `GameLoop` sets the ReplicatedStorage attribute `RoundMode` to the module name while a round runs, else "". It sets
   the Player attribute `RoundState`: "in" at the start, "out" when knocked out or dead, "won" for a winner after
-  the round, and nil when the next countdown starts.
+  the round, and nil when the next countdown starts. Test bots mirror these changes on their character models.
 - `src/shared/Cosmetics/Rules.luau` (pure): `Rules.shows(item, mode)` from the table above.
-- `src/shared/Cosmetics/Looks.luau` (data): for each mesh item its anchor, offset and mesh name in
-  `ModelAssets.cosmetics_v01`. No mesh in ModelAssets = the item draws nothing, without an error.
+- Read `ModelAssets.cosmetics_v01[item.id]` directly. Each entry has `mesh`, `texture`, `size` and `center`.
+  The vector `center` runs from the anchor to the mesh middle. Anchor hats at the top of the head, backs at the
+  middle of the torso's back face and pets at floor level. After applying the offset, turn the mesh half a turn
+  about Y to undo the import rotation as Statue Hide does. Missing meshes draw nothing without an error.
+  The set is empty until upload. Prop keys are `prop_duckling`, `prop_scroll`, `prop_coin`, `prop_pigeon`,
+  `prop_pot`, `prop_thumb`, `prop_lyre`, `prop_horse`, `prop_couch`, `prop_grapes`, `prop_lectern`, `prop_stand`, `prop_trophy`.
 - Hat: welded to the Head, scaled with head width / 1.2. Back: welded to the UpperTorso (Torso on R6), scaled with
   torso width / 2. Avatars keep their own accessories.
+- Each frame, Hat and Back use the greater of their anchor's Transparency and LocalTransparencyModifier. Title hides while Head.Transparency >= 1.
 - Pet: follows 4 studs behind and to the right, hops while it moves, snaps to the player past 40 studs. Not a physics
   object.
-- All drawn parts: `Massless`, `CanCollide`, `CanTouch` and `CanQuery` off, no shadow for trails. An item can never
+- All drawn parts have `Massless` on and `CanCollide`, `CanTouch` and `CanQuery` off. Trails cast no shadow. An item can never
   change a hit, a raycast or a jump.
-- Limits: draw within 150 studs of the camera, at most 20 trail pieces for each player and one knock-out effect for
+- Limits: draw knock-outs within 350 studs of the camera and other effects within 150. Allow at most 20 trail pieces for each player and one knock-out effect for
   each player at a time. Remove everything when the player leaves, dies, or takes the item off.
-- Knock-out effect: plays for 2.5 s at the last place where the player was still "in", because the loop moves them to
-  the Emperor's Box at once.
+- With a trail or knock-out equipped, cast down from the root to 1.5 studs below the feet, excluding the character
+  and respecting CanCollide. Keep the feet orientation and use the hit height for the ground frame.
+  Ignore everything under Workspace.Lobby.Colosseum.Floor.LavaPit for trail stamps and knock-out ground positions.
+- Following trails stay at the feet. Other trails stamp only on ground hits. Each rose stamp drops two petals
+  that lie flat by 0.4 s.
+- Knock-outs play for 2.5 s at the last grounded frame while "in". Use the last feet frame if the player
+  never touched ground that round. Clear both saved frames on leaving "in".
 - Win pose: plays for 5 s around the winner after the round. It never moves or anchors the character.
 - Title: a BillboardGui over the head, GothamBold, pale gold text with a dark outline, at most 60 studs away.
+
+## Studio preview
+
+In Studio Play, set the Workspace string attribute `CosmeticPreview` to comma-separated catalog IDs such as
+`senator,rose_petals,stick_horse`. All players and test bots wear those items locally. The last valid ID per
+slot wins. Other slots keep their equipped items. Clear or remove the attribute to restore normal equipment.
+Published games ignore it. Normal visibility limits apply. Knockouts trigger on elimination and poses trigger
+on a win. Changing a pose during the five seconds uses the remaining time.
+
+All 57 items have drawing paths across seven slots. Until the mesh set is uploaded, try the title and petal
+trail above. Mesh props, including the stick horse, stay invisible.

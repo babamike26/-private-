@@ -12,6 +12,90 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (13:25 PT) - J-Rose + Codex
+
+### Falling Tiles ground detection (repo, #137)
+
+src/client/CosmeticEffects.luau and docs/specs/cosmetics.md. Raycast exclusions went from character only
+to character plus Workspace.Lobby.Colosseum.Floor.LavaPit when present. LavaBed can no longer replace
+the last tile for knock-outs or receive trail stamps. Lune passed 131/131, StyLua passed on the changed
+file and Rojo built successfully. Knock-out positions and trail stamps were not checked in Studio.
+
+### Grounded trails and knock-outs (repo, #137)
+
+src/client/CosmeticEffects.luau and src/shared/Cosmetics/EffectState.luau. Fixed trail stamps went from feet
+to collidable ground hits down to 1.5 studs below feet, excluding the character. Following trails still use feet.
+KO origin went from last feet to last ground this round, falling back to feet. tests/Cosmetics/Effects.spec.luau
+passed the 30-stud fall, round reset and airborne oil checks. Live raycasts were unseen in Studio.
+
+### Knock-out range (repo, #137)
+
+src/shared/Cosmetics/EffectState.luau. KO camera range 150 -> 350 studs. Other effects stayed at 150.
+tests/Cosmetics/Effects.spec.luau passed at 234 and 350 visible, 351 hidden. Emperor's Box view unseen in Studio.
+
+### Rose petal landing (repo, #137)
+
+src/shared/Cosmetics/Effects/rose_petals.luau. Petals per stamp 3 -> 2, landing time 1/1.4 s -> 0.4 s,
+cap unchanged at 20 pieces. tests/Cosmetics/Effects.spec.luau verified both petals stayed flat and the cap held.
+Updated docs/specs/cosmetics.md for all three changes. Lune Cosmetics passed 39/39, scoped StyLua and Rojo build
+passed. Movement at 16 studs/s was unseen in Studio.
+
+## Dec 27, 2026 (12:34 PT) - J-Rose + Codex
+
+### Flat cosmetic effects (repo, #137)
+
+In src/shared/Cosmetics/Effects/, Ball -> Block with a Sphere SpecialMesh. Sizes stayed the same in
+rose_petals.luau (0.28, 0.06, 0.45), olive_oil.luau (1.7, 0.06, 2.4), jupiter_says_no.luau
+(piece 8, 3, 0.08, 3) and jupiter_storm.luau (pieces 1-3, 1.65, 1.1, 1.5).
+tests/Cosmetics/Effects.spec.luau now rejects unequal-axis Balls and checks those meshes.
+Lune Cosmetics passed 36/36. Rendering was unseen in Studio.
+
+### First-person visibility (repo, #137)
+
+src/client/Cosmetics.client.luau and docs/specs/cosmetics.md. Hat and Back went from fixed transparency
+to max(anchor.Transparency, anchor.LocalTransparencyModifier) each frame. Title went from always enabled
+to enabled only when Head.Transparency < 1. Lune mocks passed. Camera behavior was unseen in Studio.
+
+### Mesh retries (repo, #137)
+
+src/client/Cosmetics.client.luau went from 1 silent attempt to at most 3 per id, 5 seconds apart,
+with 1 warning on final failure. Lune mocked failure and recovery passed. Live loading was unseen in Studio.
+
+### Context comment (repo, #137)
+
+src/server/GameLoop.server.luau moved the toolbox comment from above setRoundState to above makeContext.
+Rojo build and scoped cosmetics StyLua passed. No Studio playtest.
+
+## Dec 27, 2026 (12:07 PT) - J-Rose + Codex
+
+### Winner poses (repo, #137 part 3)
+
+In src/client/CosmeticEffects.luau, src/shared/Cosmetics/EffectState.luau and src/shared/Cosmetics/Effects/{lyre_solo,stick_horse,grape_break,own_statue,senator_speech}.luau, 0 -> 5 poses. Props follow winners for 0 -> 5 s within 150 studs. Only props move. Tests in tests/Cosmetics/WinPose.spec.luau cover prop selection, timing, range, swaps and cleanup. Studio alignment and particles await mesh upload.
+
+### Studio cosmetic preview (repo, #137 part 3)
+
+In src/client/Cosmetics.client.luau, src/shared/Cosmetics/Rules.luau and docs/specs/cosmetics.md, no preview -> Workspace.CosmeticPreview overrides listed slots on players and test bots in Studio. WinPose.spec.luau checks parsing and catalog IDs. Lune Cosmetics passed 36/36, scoped StyLua and Rojo build passed. Static check found drawing paths for 57/57 items across 7/7 slots. Studio bot replication and gameplay remain untested.
+
+## Dec 27, 2026 (12:04 PT) - J-Rose + Codex
+
+### Trails (repo, #137 part 2)
+
+In src/client/Cosmetics.client.luau, src/client/CosmeticEffects.luau, src/shared/Cosmetics/EffectState.luau and src/shared/Cosmetics/Effects/*.luau, 0 -> 7 trails within 150 studs. Up to 20 shadowless parts per player. Marks drop every 1.5 studs and fade out by 1.5 s. Four ducklings or a storm cloud follow the wearer. Tests in tests/Cosmetics/Effects.spec.luau cover item poses, the cap, range, expiry and cleanup. Studio movement and prop alignment remain unseen.
+
+### Knockouts (repo, #137 part 2)
+
+The same files add 0 -> 5 knockout effects, limited to 1 per player for 2.5 s at the last in-round position. Missing props stay invisible. Lune Cosmetics passed 29/29 including teleport, timing and unequip checks. Scoped StyLua and Rojo build passed. Studio replication, particles and gameplay remain untested.
+
+## Dec 27, 2026 (12:00 PT) - J-Rose + Codex
+
+### Cosmetic visibility and round state (repo, #137 part 1)
+
+Added src/shared/Cosmetics/Rules.luau and tests/Cosmetics/Rules.spec.luau. No visibility checks -> the hide table in docs/specs/cosmetics.md for all 57 items. In src/server/GameLoop.server.luau, RoundMode goes from absent -> "" -> module name during Run -> "". RoundState goes from nil -> "in" at start, "out" on elimination or death, "won" for winners, then nil at countdown. Bots mirror changes on their characters. No ctx or reward changes. Lune Cosmetics passed 15/15. Studio round transitions and bot replication remain untested.
+
+### Hats, backs, pets and titles (repo, #137 part 1)
+
+Added src/client/Cosmetics.client.luau. No rendering -> 150-stud range, hats scaled by head width / 1.2, backs by torso width / 2, pets 4 studs behind and 2 right with a 40-stud snap, titles up to 60 studs. In src/shared/ModelAssets.luau, cosmetics_v01 absent -> {} and center absent -> optional Vector3. Updated docs/specs/cosmetics.md from a separate lookup to direct item IDs. Missing meshes stay invisible. Lune ModelAssets passed 3/3, StyLua passed on new files and Rojo built. Selene could not load the Roblox API dump offline. No Studio or gameplay checks of placement, hiding or cleanup. Meshes await upload.
+
 ## Dec 27, 2026 (12:00 PT) - J-Rose + Claude
 
 ### Item list for the coin shop (repo, #137)
