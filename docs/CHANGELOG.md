@@ -12,6 +12,32 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (12:34 PT) - J-Rose + Codex
+
+### Flat cosmetic effects (repo, #137)
+
+In src/shared/Cosmetics/Effects/, Ball -> Block with a Sphere SpecialMesh. Sizes stayed the same in
+rose_petals.luau (0.28, 0.06, 0.45), olive_oil.luau (1.7, 0.06, 2.4), jupiter_says_no.luau
+(piece 8, 3, 0.08, 3) and jupiter_storm.luau (pieces 1-3, 1.65, 1.1, 1.5).
+tests/Cosmetics/Effects.spec.luau now rejects unequal-axis Balls and checks those meshes.
+Lune Cosmetics passed 36/36. Rendering was unseen in Studio.
+
+### First-person visibility (repo, #137)
+
+src/client/Cosmetics.client.luau and docs/specs/cosmetics.md. Hat and Back went from fixed transparency
+to max(anchor.Transparency, anchor.LocalTransparencyModifier) each frame. Title went from always enabled
+to enabled only when Head.Transparency < 1. Lune mocks passed. Camera behavior was unseen in Studio.
+
+### Mesh retries (repo, #137)
+
+src/client/Cosmetics.client.luau went from 1 silent attempt to at most 3 per id, 5 seconds apart,
+with 1 warning on final failure. Lune mocked failure and recovery passed. Live loading was unseen in Studio.
+
+### Context comment (repo, #137)
+
+src/server/GameLoop.server.luau moved the toolbox comment from above setRoundState to above makeContext.
+Rojo build and scoped cosmetics StyLua passed. No Studio playtest.
+
 ## Dec 27, 2026 (12:07 PT) - J-Rose + Codex
 
 ### Winner poses (repo, #137 part 3)

@@ -35,6 +35,19 @@ return function(t)
 					local part = roblox.Instance.new("Part")
 					effect.setup(part, i)
 					t.expect(part.Size.X > 0).toBeTruthy()
+					local size = part.Size
+					if size.X ~= size.Y or size.Y ~= size.Z then
+						t.expect(part.Shape == roblox.Enum.PartType.Ball).toBe(false)
+					end
+					if
+						item.id == "rose_petals"
+						or item.id == "olive_oil"
+						or (item.id == "jupiter_says_no" and i == 8)
+						or (item.id == "jupiter_storm" and i ~= 4)
+					then
+						t.expect(part.Shape).toBe(roblox.Enum.PartType.Block)
+						t.expect(part:FindFirstChildOfClass("SpecialMesh").MeshType).toBe(roblox.Enum.MeshType.Sphere)
+					end
 				end
 				for _, age in { 0, 0.5, 1.4, 2.49 } do
 					local pose, alpha = effect.pose(age, i, 1)

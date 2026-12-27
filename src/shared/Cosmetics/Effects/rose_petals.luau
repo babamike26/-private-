@@ -2,7 +2,9 @@
 return {
 	count = 3,
 	setup = function(p: Part, i: number)
-		p.Shape = Enum.PartType.Ball
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = p
 		p.Size = Vector3.new(0.28, 0.06, 0.45)
 		p.Color = if i == 2 then Color3.fromRGB(150, 52, 40) else Color3.fromRGB(140, 22, 22)
 	end,

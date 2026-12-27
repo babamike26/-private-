@@ -2,7 +2,9 @@
 return {
 	count = 1,
 	setup = function(p: Part)
-		p.Shape = Enum.PartType.Ball
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = p
 		p.Size = Vector3.new(1.7, 0.06, 2.4)
 		p.Color = Color3.fromRGB(90, 120, 52)
 		p.Reflectance = 0.25

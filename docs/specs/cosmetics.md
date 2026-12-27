@@ -51,6 +51,7 @@ Each client draws the items of all players near it. The server only says who wea
   `prop_pot`, `prop_thumb`, `prop_lyre`, `prop_horse`, `prop_couch`, `prop_grapes`, `prop_lectern`, `prop_stand`, `prop_trophy`.
 - Hat: welded to the Head, scaled with head width / 1.2. Back: welded to the UpperTorso (Torso on R6), scaled with
   torso width / 2. Avatars keep their own accessories.
+- Each frame, Hat and Back use the greater of their anchor's Transparency and LocalTransparencyModifier. Title hides while Head.Transparency >= 1.
 - Pet: follows 4 studs behind and to the right, hops while it moves, snaps to the player past 40 studs. Not a physics
   object.
 - All drawn parts have `Massless` on and `CanCollide`, `CanTouch` and `CanQuery` off. Trails cast no shadow. An item can never

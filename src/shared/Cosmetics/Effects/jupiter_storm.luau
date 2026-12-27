@@ -8,7 +8,9 @@ return {
 			p.Color = Color3.fromRGB(120, 220, 255)
 			p.Material = Enum.Material.Neon
 		else
-			p.Shape = Enum.PartType.Ball
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Parent = p
 			p.Size = Vector3.new(1.65, 1.1, 1.5)
 			p.Color = Color3.fromRGB(45, 45, 50)
 		end

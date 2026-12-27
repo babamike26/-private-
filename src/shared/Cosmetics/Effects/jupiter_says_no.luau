@@ -3,7 +3,9 @@ return {
 	count = 8,
 	setup = function(p: Part, i: number)
 		if i == 8 then
-			p.Shape = Enum.PartType.Ball
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Parent = p
 			p.Size = Vector3.new(3, 0.08, 3)
 			p.Color = Color3.fromRGB(48, 38, 34)
 		else

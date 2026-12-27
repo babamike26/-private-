@@ -66,7 +66,6 @@ local function sendToViewerBox(player)
 	end
 end
 
--- The "context" is a toolbox every mini game gets: who is playing, who is still in, and helpers.
 local function setRoundState(player, state)
 	player:SetAttribute("RoundState", state)
 	-- Bot attributes live in a server-only table.
@@ -75,6 +74,7 @@ local function setRoundState(player, state)
 	end
 end
 
+-- The "context" is a toolbox every mini game gets: who is playing, who is still in, and helpers.
 local function makeContext(participants)
 	local ctx = {}
 	local alive = {}

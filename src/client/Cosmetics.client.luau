@@ -21,9 +21,19 @@ local function getTemplate(id: string): MeshPart?
 	if not requested[id] then
 		requested[id] = true
 		task.spawn(function()
-			local ok, part = pcall(function()
-				local mesh =
-					AssetService:CreateMeshPartAsync(asset.mesh, { CollisionFidelity = Enum.CollisionFidelity.Box })
+			for attempt = 1, 3 do
+				if attempt > 1 then
+					task.wait(5)
+				end
+				local ok, mesh = pcall(function()
+					return AssetService:CreateMeshPartAsync(
+						asset.mesh,
+						{ CollisionFidelity = Enum.CollisionFidelity.Box }
+					)
+				end)
+				if not ok then
+					continue
+				end
 				mesh.Name = id
 				mesh.Size = asset.size
 				mesh.Massless = true
@@ -33,11 +43,10 @@ local function getTemplate(id: string): MeshPart?
 				if asset.texture then
 					mesh.TextureID = asset.texture
 				end
-				return mesh
-			end)
-			if ok then
-				templates[id] = part
+				templates[id] = mesh
+				return
 			end
+			warn("Failed to load cosmetic mesh after 3 attempts: " .. id)
 		end)
 	end
 	return templates[id]
@@ -101,7 +110,11 @@ local function draw(item: Catalog.Item, anchor: BasePart): Drawing?
 	local object: Instance
 	local update: ((number) -> ())? = nil
 	if slot == "Title" then
-		object = title(anchor, item.name)
+		local gui = title(anchor, item.name)
+		object = gui
+		update = function()
+			gui.Enabled = anchor.Transparency < 1
+		end
 	else
 		local template = getTemplate(item.id)
 		if not template then
@@ -124,6 +137,9 @@ local function draw(item: Catalog.Item, anchor: BasePart): Drawing?
 			weld.Part0 = anchor
 			weld.Part1 = part
 			weld.Parent = part
+			update = function()
+				part.Transparency = math.max(anchor.Transparency, anchor.LocalTransparencyModifier)
+			end
 		end
 		part.Parent = workspace
 		object = part
@@ -240,9 +256,10 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 	for _, drawings in active do
-		local pet = drawings.Pet
-		if pet and pet.update then
-			pet.update(dt)
+		for _, drawing in drawings do
+			if drawing.update then
+				drawing.update(dt)
+			end
 		end
 	end
 end)
