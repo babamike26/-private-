@@ -1,5 +1,6 @@
 --!strict
-local Rules = {}
+local Shop = require(script.Parent.ShopRules)
+local Rules = { shop = Shop }
 
 function Rules.count(value: any): number
 	if type(value) ~= "number" or not (value >= 0 and value < math.huge) then
@@ -13,9 +14,16 @@ function Rules.repair(raw: any): any
 	data.version = math.max(1, Rules.count(data.version))
 	data.coins = Rules.count(data.coins)
 	data.wins = Rules.count(data.wins)
-	for _, field in { "owned", "equipped", "receipts" } do
-		if type(data[field]) ~= "table" then
-			data[field] = {}
+	data.streak = Rules.count(data.streak)
+	for _, field in { "owned", "equipped", "receipts", "modeWins" } do
+		data[field] = if type(data[field]) == "table" then table.clone(data[field]) else {}
+	end
+	for mode, count in data.modeWins do
+		data.modeWins[mode] = if type(mode) == "string" then Rules.count(count) else nil
+	end
+	for slot, id in data.equipped do
+		if type(id) ~= "string" or not Shop.equip(data, slot, id) then
+			data.equipped[slot] = nil
 		end
 	end
 	return data

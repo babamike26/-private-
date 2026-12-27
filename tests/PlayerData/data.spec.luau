@@ -41,6 +41,111 @@ return function(t: any)
 		return api, db, rules
 	end
 
+	t.test("coin purchases refuse unloaded, unknown, non-coin, unaffordable and duplicate items", function()
+		local api, db = setup()
+		local p = player(1)
+		db.failures = 3
+		api.join(p)
+		api.addCoins(p, 80)
+		expect(api.buy(p, "pigeon_nest")).toBe(false)
+		expect(api.equip(p, "Hat", "")).toBe(false)
+		task.spawn(db.waiter)
+		for _, id in { "missing", "senator", "sundial", "crowd_favorite", "duck_legionary" } do
+			expect(api.buy(p, id)).toBe(false)
+			expect(api.get(p).owned[id]).toBeNil()
+		end
+		expect(api.get(p).coins).toBe(80)
+		expect(api.buy(p, "pigeon_nest")).toBe(true)
+		expect(api.buy(p, "pigeon_nest")).toBe(false)
+		expect(p.leaderstats.Coins.Value).toBe(40)
+		expect(api.buy(p, "scrub_centurion")).toBe(true)
+		expect(api.get(p).coins).toBe(0)
+	end)
+
+	t.test("old saves grant total wins, validate equipment and restore attributes", function()
+		local api, db = setup()
+		local p = player(1)
+		db.rows["1"] = { wins = 100, coins = 40 }
+		api.join(p)
+		local data = api.get(p)
+		expect(data.streak).toBe(0)
+		expect(next(data.modeWins)).toBeNil()
+		for _, id in { "tiny_colosseum", "thumbs_down", "crowd_favorite" } do
+			expect(data.owned[id]).toBe(true)
+		end
+		for _, slot in { "Hat", "Back", "Pet", "Trail", "KoEffect", "WinPose", "Title" } do
+			expect(p:GetAttribute("Cosmetic_" .. slot)).toBe("")
+		end
+		expect(api.equip(p, "Hat", "pigeon_nest")).toBe(false)
+		expect(api.equip(p, "Hat", "missing")).toBe(false)
+		expect(api.equip(p, "Fake", "")).toBe(false)
+		expect(api.buy(p, "pigeon_nest")).toBe(true)
+		expect(api.equip(p, "Back", "pigeon_nest")).toBe(false)
+		expect(api.equip(p, "Hat", "pigeon_nest")).toBe(true)
+		expect(p:GetAttribute("Cosmetic_Hat")).toBe("pigeon_nest")
+		api.leave(p)
+		api.join(p)
+		expect(p:GetAttribute("Cosmetic_Hat")).toBe("pigeon_nest")
+		expect(api.get(p).owned.pigeon_nest).toBe(true)
+		expect(api.equip(p, "Hat", "")).toBe(true)
+		expect(p:GetAttribute("Cosmetic_Hat")).toBe("")
+		expect(api.get(p).equipped.Hat).toBeNil()
+	end)
+
+	t.test("distinct modes count positive wins only and total wins stay separate", function()
+		local api, db = setup()
+		local p = player(1)
+		db.rows["1"] = { wins = 24, modeWins = { Other = 0 } }
+		api.join(p)
+		local data = api.get(p)
+		for i = 1, 9 do
+			api.finishRound(p, tostring(i), true)
+		end
+		api.finishRound(p, "9", true)
+		expect(data.owned.jupiter_storm).toBeNil()
+		expect(data.owned.crowd_favorite).toBeNil()
+		api.addWin(p)
+		api.finishRound(p, "10", true)
+		expect(data.owned.jupiter_storm).toBe(true)
+		expect(data.owned.crowd_favorite).toBe(true)
+		expect(data.wins).toBe(25)
+	end)
+
+	t.test("retry replays pre-claim rounds once and preserves grants across a loss", function()
+		local api, db = setup()
+		local p = player(1)
+		db.rows["1"] = { streak = 2, modeWins = { NavalBattle = 9 } }
+		db.failures = 4
+		api.join(p)
+		api.finishRound(p, "NavalBattle", true)
+		task.spawn(db.waiter)
+		api.finishRound(p, "NavalBattle", false)
+		expect(api.get(p).streak).toBe(0)
+		api.finishRound(p, "Duels", true)
+		task.spawn(db.waiter)
+		api.autosave()
+		api.finishRound(p, "Duels", true)
+		expect(db.rows["1"].modeWins.Duels).toBe(1)
+		api.leave(p)
+		api.join(p)
+		local data = api.get(p)
+		expect(data.owned.cerberus_pup).toBe(true)
+		expect(data.owned.kraken_hug).toBe(true)
+		expect(data.modeWins.NavalBattle).toBe(10)
+		expect(data.modeWins.Duels).toBe(2)
+		expect(data.streak).toBe(2)
+	end)
+
+	t.test("bots have no shop or round state", function()
+		local api = setup(true)
+		local bot = {}
+		api.join(bot)
+		api.finishRound(bot, "Duels", true)
+		expect(api.buy(bot, "pigeon_nest")).toBe(false)
+		expect(api.equip(bot, "Hat", "")).toBe(false)
+		expect(api.get(bot)).toBeNil()
+	end)
+
 	t.test("repair keeps unknown fields and allocates independent defaults", function()
 		local _, _, rules = setup()
 		local d = rules.repair({ version = 0, coins = 4.9, wins = -1, owned = false, extra = 7 })

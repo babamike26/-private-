@@ -5,8 +5,9 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
+local AdminRules = require(script.Parent:WaitForChild("AdminRules"))
 
--- The place owner is always an admin. Add more Roblox usernames here to make them admins too.
+-- A user owner is an admin. Under group ownership, only the listed names are admins.
 local ADMIN_NAMES = {
 	"ohBabamiki",
 }
@@ -15,15 +16,13 @@ local remote = ReplicatedStorage:WaitForChild("AdminRemote")
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots")) -- Studio-only fake test players
 
 local function isAdmin(player)
-	if player.UserId == game.CreatorId then
-		return true
-	end
-	for _, name in ipairs(ADMIN_NAMES) do
-		if string.lower(name) == string.lower(player.Name) then
-			return true
-		end
-	end
-	return false
+	return AdminRules.isAdmin(
+		player.UserId,
+		player.Name,
+		game.CreatorId,
+		game.CreatorType == Enum.CreatorType.User,
+		ADMIN_NAMES
+	)
 end
 
 local function setup(player)

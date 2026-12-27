@@ -12,6 +12,63 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (13:48 PT) - J-Rose + Codex
+
+### Admin access under group ownership (repo, #143)
+
+In `src/server/AdminServer.server.luau` and new `src/server/AdminRules.luau`, the owner check changed from
+`player.UserId == game.CreatorId` -> `game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId`.
+The case-insensitive full-name list stays `{ "ohBabamiki" }`. Install both server files together before the group transfer (#42).
+
+Lune passed 137/137, including six new cases in `tests/Admin/AdminRules.spec.luau`. StyLua and Rojo build passed.
+Selene could not load the Roblox API dump offline. Studio and live group ownership were untested.
+
+## Dec 27, 2026 (13:42 PT) - J-Rose + Claude
+
+### Rounds count toward earned items (repo, #136)
+
+src/server/GameLoop.server.luau. After the rewards, PlayerData.finishRound(player, module name, won) runs for every participant.
+A round that ended with a script error does not count, so it cannot break a streak. ctx and the coin amounts are unchanged.
+
+## Dec 27, 2026 (12:07 PT) - J-Rose + Codex
+
+### Browse and wear cosmetics (#136, part 3)
+
+New repo files src/client/ShopClient.client.luau, src/client/ShopView.luau,
+tests/Cosmetics/ShopView.spec.luau and docs/qa/shop.md. No shop screen -> 72x44 left HUD
+button and counter access, 7 slots, 57 items, 2 to 4 grid columns and 1 server-backed action.
+Empty images -> names on rarity colours. Member and Robux items -> Coming soon.
+The screen closes when RoundState becomes "in", so
+knocked-out players can shop. Chat and the player list hide while it is open. Lune passed Cosmetics 6/6, Net 16/16
+and PlayerData 14/14. Rojo build and targeted StyLua passed. Studio layout, input,
+live saves and multiplayer were not seen.
+
+## Dec 27, 2026 (12:03 PT) - J-Rose + Codex
+
+### Serve private coin shop requests (#136, part 2)
+
+Repo files src/server/Shop.server.luau (new), src/shared/Net/Remotes.luau, tests/Net/Remotes.spec.luau
+and tests/Net/Shop.spec.luau (new). No shop remote -> ReplicatedStorage.CoinShop with per-player gaps
+of 0.2 s for Buy(id), 0.2 s for Equip(slot, id or "") and 0.5 s for Sync(). Only the sender gets
+State with loaded, coins, owned and equipped. No prompt -> "Open shop" on
+Workspace.Lobby.Colosseum.ShopHall.Fixtures.CounterTop when present. Only the triggering player gets Open.
+Lune passed Net 16/16 and PlayerData 14/14. Rojo build and targeted StyLua recheck passed.
+Studio prompt placement and live multi-client delivery remain unverified.
+
+## Dec 27, 2026 (12:01 PT) - J-Rose + Codex
+
+### Save coin purchases, equipment and round rewards (#136, part 1)
+
+Repo files src/server/PlayerData.luau, src/shared/PlayerDataRules.luau, new src/shared/ShopRules.luau,
+tests/PlayerData/data.spec.luau and docs/guide/player-data.md. Version 1 -> 1. Unused owned and equipped
+maps -> saved id-to-true and slot-to-id maps. Missing modeWins and streak -> {} and 0. Win -> +1 for the
+mode and streak, loss -> streak 0. Replay pending results once. No cosmetic attributes -> 7 Cosmetic_<Slot>
+strings (empty -> ""). New buy and equip checks use the catalog. Grants start at 25/50/100 total wins,
+10 NavalBattle wins, 3 consecutive wins or 10 different modes won.
+
+PlayerData Lune 14/14, Rojo build and targeted StyLua passed. Selene could not load the Roblox API dump.
+Studio, live saves and gameplay untested.
+
 ## Dec 27, 2026 (13:25 PT) - J-Rose + Codex
 
 ### Falling Tiles ground detection (repo, #137)
