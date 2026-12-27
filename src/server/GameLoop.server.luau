@@ -26,41 +26,13 @@ local miniGamesFolder = ServerStorage:WaitForChild("MiniGames")
 local lobby = workspace:WaitForChild("Lobby")
 local lobbySpawn = lobby:WaitForChild("LobbySpawn")
 
--- Leaderboard (top-right of the screen): Wins and Coins
-local function setupLeaderstats(player)
-	if player:FindFirstChild("leaderstats") then
-		return
-	end
-	local leaderstats = Instance.new("Folder")
-	leaderstats.Name = "leaderstats"
-
-	local wins = Instance.new("IntValue")
-	wins.Name = "Wins"
-	wins.Parent = leaderstats
-
-	local coins = Instance.new("IntValue")
-	coins.Name = "Coins"
-	coins.Parent = leaderstats
-
-	leaderstats.Parent = player
-end
-Players.PlayerAdded:Connect(setupLeaderstats)
-for _, player in ipairs(Players:GetPlayers()) do
-	setupLeaderstats(player)
-end
+local PlayerData = require(script.Parent:WaitForChild("PlayerData"))
+PlayerData.start()
 TestBots.start() -- bots bring their own leaderstats
 
 local function getHumanoid(player)
 	local character = player.Character
 	return character and character:FindFirstChildOfClass("Humanoid")
-end
-
-local function addStat(player, statName, amount)
-	local leaderstats = player:FindFirstChild("leaderstats")
-	local stat = leaderstats and leaderstats:FindFirstChild(statName)
-	if stat then
-		stat.Value += amount
-	end
 end
 
 -- Put a player back in the Emperor's Box (where everyone spawns and waits)
@@ -309,14 +281,14 @@ while true do
 	-- Rewards
 	for _, player in ipairs(participants) do
 		if player.Parent then
-			addStat(player, "Coins", PLAY_COINS)
+			PlayerData.addCoins(player, PLAY_COINS)
 		end
 	end
 	local names = {}
 	for _, player in ipairs(winners) do
 		if player.Parent then
-			addStat(player, "Wins", 1)
-			addStat(player, "Coins", WIN_COINS)
+			PlayerData.addWin(player)
+			PlayerData.addCoins(player, WIN_COINS)
 			table.insert(names, player.DisplayName)
 		end
 	end

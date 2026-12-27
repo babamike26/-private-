@@ -27,6 +27,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Remotes = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Remotes"))
+local PlayerData = require(game:GetService("ServerScriptService"):WaitForChild("PlayerData"))
 local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
 local Gatehouses = require(game:GetService("ServerScriptService"):WaitForChild("Gatehouses"))
 
@@ -1158,11 +1159,7 @@ function ChariotDodge.Run(ctx: any): { Player }
 				end
 			end)
 		end
-		local stats = player:FindFirstChild("leaderstats")
-		local coins = stats and stats:FindFirstChild("Coins")
-		if coins and coins:IsA("IntValue") then
-			coins.Value += DODGE_COINS
-		end
+		PlayerData.addCoins(player, DODGE_COINS)
 		remote:FireClient(player, "Dodge", DODGE_BOOST_TIME)
 	end
 

@@ -12,6 +12,22 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (09:12 PT) - J-Rose + Codex
+
+### Save Coins and Wins between sessions (repo, #132)
+
+src/server/PlayerData.luau and src/shared/PlayerDataRules.luau added. Session-only zeros -> version 1 per UserId with 0 coins, 0 wins and empty owned, equipped and receipts defaults. No saves -> UpdateAsync on join, every 120 s, leave and parallel shutdown. Lock takeover after >600 s, retry delays 1 s and 2 s. Studio defaults to memory. Initial load failures now follow the retry schedule below.
+
+src/server/GameLoop.server.luau and src/minigames/ChariotDodge.luau changed direct leaderstats writes -> profile rewards. Play 2 -> 2 coins, win bonus 10 -> 10 coins and 1 -> 1 win, dodge 1 -> 1 coin. Updated docs/guide/game-loop.md and added docs/guide/player-data.md and docs/qa/player-data.md.
+
+Added tests/PlayerData/data.spec.luau. Seven focused Lune tests, Rojo build and new-file StyLua passed. Selene could not initialize its Roblox library. Studio, live saves, TopBoards and human gameplay were not observed.
+
+### Recover unclaimed sessions (repo, #132 revision)
+
+src/server/PlayerData.luau, tests/PlayerData/data.spec.luau, docs/guide/player-data.md and docs/qa/player-data.md. Failed or refused claim for the whole visit -> one warning and retries after 3, 5, 10, then every 30 s. Temporary loaded and spendable -> both false until claim, except in memory. Success merges Coins and Wins once. Lost ownership -> no reclaim. Leave or shutdown while unclaimed -> one final attempt before save and release. Shutdown wait unbounded -> about 20 s maximum.
+
+Focused Lune tests 7 -> 9 passed. Rojo build and focused StyLua passed. Studio, live saves, stalled shutdown timing and gameplay were not observed.
+
 ## Dec 26, 2026 (12:35 PT) - J-Rose + Claude + Codex
 
 ### Maze Race: the flesh starts behind the racers and fills the maze (repo, #129)
