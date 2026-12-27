@@ -15,15 +15,15 @@ local TIME_LIMIT = 90
 local ORIGIN = Vector3.new(0, 56, 0) -- top layer; each layer below sits LAYER_GAP lower (56, 34, 12)
 local LAYERS = 3
 local LAYER_GAP = 22
-local TILE = 5              -- tile size in studs
-local BOARD_RADIUS = 50     -- tiles fill a circle this big (the lava pit reaches 109 from the middle)
-local FALL_DELAY = 0.6      -- seconds between stepping on a tile and it crumbling (Medium)
-local LAVA_Y = -40         -- lava surface in the pit under the arena
+local TILE = 5 -- tile size in studs
+local BOARD_RADIUS = 50 -- tiles fill a circle this big (the lava pit reaches 109 from the middle)
+local FALL_DELAY = 0.6 -- seconds between stepping on a tile and it crumbling (Medium)
+local LAVA_Y = -40 -- lava surface in the pit under the arena
 local LAVA_TOUCH = LAVA_Y + 4 -- a player's middle is this low when their feet hit the lava
-local BURN_TIME = 1.2       -- seconds spent burning in the lava before being taken out
+local BURN_TIME = 1.2 -- seconds spent burning in the lava before being taken out
 local SPLASH_SOUND = "rbxasset://sounds/splat.wav"
-local OUT_HEIGHT = 5        -- fall below this height (lava, or the sand at the edge) and you're out
-local DOOR_OPEN_TIME = 4    -- seconds for the floor to slide open
+local OUT_HEIGHT = 5 -- fall below this height (lava, or the sand at the edge) and you're out
+local DOOR_OPEN_TIME = 4 -- seconds for the floor to slide open
 local DOOR_CLOSE_TIME = 3.5
 
 local GOLD = Color3.fromRGB(212, 175, 55)
@@ -330,22 +330,26 @@ function FallingTiles.Run(ctx)
 						crumble(hit.Instance, hit.Instance.Color)
 					end
 				end
-				if not root then
-					ctx.Eliminate(player)
-				elseif burning[player] then
-					-- already in the lava; taken out when the burn finishes
-				elseif root.Position.Y < LAVA_TOUCH then
+				if root and burning[player] then
+					continue
+				end
+				if root and root.Position.Y < LAVA_TOUCH then
 					burning[player] = true
 					lavaSplash(root)
 					task.delay(BURN_TIME, function()
 						local f = root:FindFirstChild("LavaFire")
-						if f then f:Destroy() end
+						if f then
+							f:Destroy()
+						end
 						if not roundOver and ctx.IsAlive(player) then
 							ctx.Eliminate(player)
 						end
 					end)
-				elseif root.Position.Y < OUT_HEIGHT and Vector2.new(root.Position.X, root.Position.Z).Magnitude > 105 then
-					ctx.Eliminate(player) -- landed on the sand outside the pit
+				elseif
+					not root
+					or (root.Position.Y < OUT_HEIGHT and Vector2.new(root.Position.X, root.Position.Z).Magnitude > 105)
+				then
+					ctx.Eliminate(player)
 				end
 			end
 			ctx.SetStatus("Falling Tiles | " .. #ctx.GetAlive() .. " left | " .. math.ceil(timeLeft) .. "s")

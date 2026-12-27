@@ -21,7 +21,10 @@ local crusts, bubbles, lights, emitters = {}, {}, {}, {}
 for _, c in ipairs(pit:GetChildren()) do
 	if c.Name == "Crust" then
 		local dir = math.random() < 0.5 and -1 or 1
-		table.insert(crusts, { part = c, base = c.CFrame, phase = math.random() * 6.28, speed = dir * (0.006 + math.random() * 0.01) })
+		table.insert(
+			crusts,
+			{ part = c, base = c.CFrame, phase = math.random() * 6.28, speed = dir * (0.006 + math.random() * 0.01) }
+		)
 	elseif c.Name == "Bubble" then
 		local e = Instance.new("ParticleEmitter")
 		e.Texture = "rbxasset://textures/particles/sparkles_main.dds"
@@ -35,13 +38,23 @@ for _, c in ipairs(pit:GetChildren()) do
 		e.Rate = 0
 		e.Parent = c
 		c.Transparency = 1
-		table.insert(bubbles, { part = c, emitter = e, start = os.clock() - math.random() * 3, life = 2 + math.random() * 2, popped = false })
+		table.insert(bubbles, {
+			part = c,
+			emitter = e,
+			start = os.clock() - math.random() * 3,
+			life = 2 + math.random() * 2,
+			popped = false,
+		})
 	elseif c.Name == "LavaLight" then
 		local l = c:FindFirstChildOfClass("PointLight")
-		if l then table.insert(lights, l) end
+		if l then
+			table.insert(lights, l)
+		end
 	elseif c.Name == "FXEmitter" then
 		for _, e in ipairs(c:GetChildren()) do
-			if e:IsA("ParticleEmitter") or e:IsA("Fire") then table.insert(emitters, e) end
+			if e:IsA("ParticleEmitter") or e:IsA("Fire") then
+				table.insert(emitters, e)
+			end
 		end
 	end
 end
@@ -49,9 +62,13 @@ end
 local open = false
 local function setOpen(v)
 	open = v
-	for _, e in ipairs(emitters) do e.Enabled = v end
+	for _, e in ipairs(emitters) do
+		e.Enabled = v
+	end
 	if not v then
-		for _, b in ipairs(bubbles) do b.part.Transparency = 1 end
+		for _, b in ipairs(bubbles) do
+			b.part.Transparency = 1
+		end
 	end
 end
 setOpen(pit:GetAttribute("Open") == true)
@@ -68,10 +85,13 @@ local function respawn(b)
 end
 
 RunService.Heartbeat:Connect(function()
-	if not open then return end
+	if not open then
+		return
+	end
 	local t = os.clock()
 	for _, c in ipairs(crusts) do
-		c.part.CFrame = CFrame.Angles(0, t * c.speed, 0) * c.base
+		c.part.CFrame = CFrame.Angles(0, t * c.speed, 0)
+			* c.base
 			* CFrame.new(0, math.sin(t * 0.8 + c.phase) * 0.12, 0)
 			* CFrame.Angles(math.sin(t * 0.6 + c.phase) * 0.03, 0, math.cos(t * 0.5 + c.phase) * 0.03)
 	end
@@ -83,7 +103,9 @@ RunService.Heartbeat:Connect(function()
 				b.popped = true
 				b.part.Transparency = 1
 			end
-			if k >= 1.3 then respawn(b) end
+			if k >= 1.3 then
+				respawn(b)
+			end
 		else
 			local s = 0.5 + k * 4.5
 			b.part.Size = Vector3.new(s, s * 0.7, s)
@@ -92,5 +114,7 @@ RunService.Heartbeat:Connect(function()
 		end
 	end
 	local pulse = 2.6 + math.sin(t * 1.7) * 0.5 + math.sin(t * 4.3) * 0.2
-	for _, l in ipairs(lights) do l.Brightness = pulse end
+	for _, l in ipairs(lights) do
+		l.Brightness = pulse
+	end
 end)

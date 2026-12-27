@@ -86,7 +86,8 @@ local function snap(pos: Vector3, size: Vector3, grid: number, sand: number): Ve
 end
 
 local function blockSize(remote: RemoteEvent, kind: string): Vector3
-	local s: Vector3 = attr(remote, kind .. "Size", if kind == "Large" then Vector3.new(8, 4, 4) else Vector3.new(4, 4, 4))
+	local s: Vector3 =
+		attr(remote, kind .. "Size", if kind == "Large" then Vector3.new(8, 4, 4) else Vector3.new(4, 4, 4))
 	return if turned then Vector3.new(s.Z, s.Y, s.X) else s
 end
 
@@ -143,9 +144,7 @@ local function updateGhost()
 	end
 	local side = if player:GetAttribute("BBTeam") == "Red" then -1 else 1
 	local gap = attr(remote, "NetGap", 2)
-	if side < 0 and center.X + size.X / 2 > -gap then
-		ok = false
-	elseif side > 0 and center.X - size.X / 2 < gap then
+	if (side < 0 and center.X + size.X / 2 > -gap) or (side > 0 and center.X - size.X / 2 < gap) then
 		ok = false
 	end
 	local r: number = attr(remote, "BuildR", 200)
