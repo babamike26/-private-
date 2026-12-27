@@ -12,6 +12,36 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (12:07 PT) - J-Rose + Codex
+
+### Winner poses (repo, #137 part 3)
+
+In src/client/CosmeticEffects.luau, src/shared/Cosmetics/EffectState.luau and src/shared/Cosmetics/Effects/{lyre_solo,stick_horse,grape_break,own_statue,senator_speech}.luau, 0 -> 5 poses. Props follow winners for 0 -> 5 s within 150 studs. Only props move. Tests in tests/Cosmetics/WinPose.spec.luau cover prop selection, timing, range, swaps and cleanup. Studio alignment and particles await mesh upload.
+
+### Studio cosmetic preview (repo, #137 part 3)
+
+In src/client/Cosmetics.client.luau, src/shared/Cosmetics/Rules.luau and docs/specs/cosmetics.md, no preview -> Workspace.CosmeticPreview overrides listed slots on players and test bots in Studio. WinPose.spec.luau checks parsing and catalog IDs. Lune Cosmetics passed 36/36, scoped StyLua and Rojo build passed. Static check found drawing paths for 57/57 items across 7/7 slots. Studio bot replication and gameplay remain untested.
+
+## Dec 27, 2026 (12:04 PT) - J-Rose + Codex
+
+### Trails (repo, #137 part 2)
+
+In src/client/Cosmetics.client.luau, src/client/CosmeticEffects.luau, src/shared/Cosmetics/EffectState.luau and src/shared/Cosmetics/Effects/*.luau, 0 -> 7 trails within 150 studs. Up to 20 shadowless parts per player. Marks drop every 1.5 studs and fade out by 1.5 s. Four ducklings or a storm cloud follow the wearer. Tests in tests/Cosmetics/Effects.spec.luau cover item poses, the cap, range, expiry and cleanup. Studio movement and prop alignment remain unseen.
+
+### Knockouts (repo, #137 part 2)
+
+The same files add 0 -> 5 knockout effects, limited to 1 per player for 2.5 s at the last in-round position. Missing props stay invisible. Lune Cosmetics passed 29/29 including teleport, timing and unequip checks. Scoped StyLua and Rojo build passed. Studio replication, particles and gameplay remain untested.
+
+## Dec 27, 2026 (12:00 PT) - J-Rose + Codex
+
+### Cosmetic visibility and round state (repo, #137 part 1)
+
+Added src/shared/Cosmetics/Rules.luau and tests/Cosmetics/Rules.spec.luau. No visibility checks -> the hide table in docs/specs/cosmetics.md for all 57 items. In src/server/GameLoop.server.luau, RoundMode goes from absent -> "" -> module name during Run -> "". RoundState goes from nil -> "in" at start, "out" on elimination or death, "won" for winners, then nil at countdown. Bots mirror changes on their characters. No ctx or reward changes. Lune Cosmetics passed 15/15. Studio round transitions and bot replication remain untested.
+
+### Hats, backs, pets and titles (repo, #137 part 1)
+
+Added src/client/Cosmetics.client.luau. No rendering -> 150-stud range, hats scaled by head width / 1.2, backs by torso width / 2, pets 4 studs behind and 2 right with a 40-stud snap, titles up to 60 studs. In src/shared/ModelAssets.luau, cosmetics_v01 absent -> {} and center absent -> optional Vector3. Updated docs/specs/cosmetics.md from a separate lookup to direct item IDs. Missing meshes stay invisible. Lune ModelAssets passed 3/3, StyLua passed on new files and Rojo built. Selene could not load the Roblox API dump offline. No Studio or gameplay checks of placement, hiding or cleanup. Meshes await upload.
+
 ## Dec 27, 2026 (12:00 PT) - J-Rose + Claude
 
 ### Item list for the coin shop (repo, #137)

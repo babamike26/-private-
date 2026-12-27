@@ -67,6 +67,14 @@ local function sendToViewerBox(player)
 end
 
 -- The "context" is a toolbox every mini game gets: who is playing, who is still in, and helpers.
+local function setRoundState(player, state)
+	player:SetAttribute("RoundState", state)
+	-- Bot attributes live in a server-only table.
+	if typeof(player) == "table" and player.Character then
+		player.Character:SetAttribute("RoundState", state)
+	end
+end
+
 local function makeContext(participants)
 	local ctx = {}
 	local alive = {}
@@ -78,10 +86,12 @@ local function makeContext(participants)
 
 	for _, player in ipairs(participants) do
 		alive[player] = true
+		setRoundState(player, "in")
 		local humanoid = getHumanoid(player)
 		if humanoid then
 			table.insert(connections, humanoid.Died:Connect(function()
 				alive[player] = nil
+				setRoundState(player, "out")
 			end))
 		end
 	end
@@ -105,6 +115,7 @@ local function makeContext(participants)
 	function ctx.Eliminate(player)
 		if alive[player] then
 			alive[player] = nil
+			setRoundState(player, "out")
 			sendToViewerBox(player)
 		end
 	end
@@ -218,12 +229,16 @@ local function rememberGame(module: ModuleScript)
 end
 
 -- Main loop
+ReplicatedStorage:SetAttribute("RoundMode", "")
 while true do
 	while #Players:GetPlayers() < MIN_PLAYERS do
 		status.Value = "Waiting for players..."
 		task.wait(1)
 	end
 
+	for _, player in ipairs(TestBots.allPlayers()) do
+		setRoundState(player, nil)
+	end
 	for i = INTERMISSION, 1, -1 do
 		status.Value = "Next game in " .. i
 		task.wait(1)
@@ -263,9 +278,11 @@ while true do
 	status.Value = miniGame.Name .. "! " .. miniGame.Description
 	task.wait(4)
 
+	ReplicatedStorage:SetAttribute("RoundMode", chosenModule.Name)
 	local ctx = makeContext(participants)
 	TestBots.roundStarted(ctx)
 	local ok, result = pcall(miniGame.Run, ctx)
+	ReplicatedStorage:SetAttribute("RoundMode", "")
 	TestBots.roundEnded()
 	ctx.Cleanup()
 	if not ok then
@@ -287,6 +304,7 @@ while true do
 	local names = {}
 	for _, player in ipairs(winners) do
 		if player.Parent then
+			setRoundState(player, "won")
 			PlayerData.addWin(player)
 			PlayerData.addCoins(player, WIN_COINS)
 			table.insert(names, player.DisplayName)
