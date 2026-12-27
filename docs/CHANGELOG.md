@@ -12,7 +12,14 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
-## Dec 27, 2026 (12:54 PT) - J-Rose + Codex
+## Dec 27, 2026 (13:25 PT) - J-Rose + Codex
+
+### Falling Tiles ground detection (repo, #137)
+
+src/client/CosmeticEffects.luau and docs/specs/cosmetics.md. Raycast exclusions went from character only
+to character plus Workspace.Lobby.Colosseum.Floor.LavaPit when present. LavaBed can no longer replace
+the last tile for knock-outs or receive trail stamps. Lune passed 131/131, StyLua passed on the changed
+file and Rojo built successfully. Knock-out positions and trail stamps were not checked in Studio.
 
 ### Grounded trails and knock-outs (repo, #137)
 

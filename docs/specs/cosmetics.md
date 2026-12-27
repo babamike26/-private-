@@ -60,6 +60,7 @@ Each client draws the items of all players near it. The server only says who wea
   each player at a time. Remove everything when the player leaves, dies, or takes the item off.
 - With a trail or knock-out equipped, cast down from the root to 1.5 studs below the feet, excluding the character
   and respecting CanCollide. Keep the feet orientation and use the hit height for the ground frame.
+  Ignore everything under Workspace.Lobby.Colosseum.Floor.LavaPit for trail stamps and knock-out ground positions.
 - Following trails stay at the feet. Other trails stamp only on ground hits. Each rose stamp drops two petals
   that lie flat by 0.4 s.
 - Knock-outs play for 2.5 s at the last grounded frame while "in". Use the last feet frame if the player

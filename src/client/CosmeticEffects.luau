@@ -83,6 +83,18 @@ local function equipped(owner: Instance, slot: string, mode: string, preview: { 
 	return if item and item.slot == slot and Rules.shows(item, mode) then item.id else nil
 end
 
+local lavaPit: Instance? = nil
+
+local function getLavaPit(): Instance?
+	if not lavaPit or not lavaPit:IsDescendantOf(workspace) then
+		local lobby = workspace:FindFirstChild("Lobby")
+		local colosseum = lobby and lobby:FindFirstChild("Colosseum")
+		local floor = colosseum and colosseum:FindFirstChild("Floor")
+		lavaPit = floor and floor:FindFirstChild("LavaPit")
+	end
+	return lavaPit
+end
+
 function Effects.update(
 	owner: Instance,
 	character: Model?,
@@ -125,7 +137,8 @@ function Effects.update(
 		if trail or ko then
 			local params = RaycastParams.new()
 			params.FilterType = Enum.RaycastFilterType.Exclude
-			params.FilterDescendantsInstances = { character }
+			local pit = getLavaPit()
+			params.FilterDescendantsInstances = if pit then { character, pit } else { character }
 			params.RespectCanCollide = true
 			local hit = workspace:Raycast(root.Position, -Vector3.yAxis * (height + 1.5), params)
 			if hit then
