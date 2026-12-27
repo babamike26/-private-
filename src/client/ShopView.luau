@@ -29,7 +29,7 @@ function View.describe(item: Item, state: State?): (string, string, string?)
 	if item.earn then
 		return item.earn.text, item.earn.text, nil
 	end
-	local price = assert(item.price)
+	local price = assert(item.price, "Coin item without a price")
 	local cost = `◉  {price}`
 	if not state or not state.loaded then
 		return cost, "Loading…", nil
