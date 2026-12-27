@@ -12,17 +12,6 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
-## Dec 27, 2026 (13:48 PT) - J-Rose + Codex
-
-### Admin access under group ownership (repo, #143)
-
-In `src/server/AdminServer.server.luau` and new `src/server/AdminRules.luau`, the owner check changed from
-`player.UserId == game.CreatorId` -> `game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId`.
-The case-insensitive full-name list stays `{ "ohBabamiki" }`. Install both server files together before the group transfer (#42).
-
-Lune passed 137/137, including six new cases in `tests/Admin/AdminRules.spec.luau`. StyLua and Rojo build passed.
-Selene could not load the Roblox API dump offline. Studio and live group ownership were untested.
-
 ## Dec 27, 2026 (13:25 PT) - J-Rose + Codex
 
 ### Falling Tiles ground detection (repo, #137)
