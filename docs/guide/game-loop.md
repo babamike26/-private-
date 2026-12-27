@@ -11,7 +11,7 @@ folder counts as a mini game, so shared code goes in `src/shared`.
   attribute ForceGame names one.
 - Participants = players without the AdminMode attribute, plus Studio test bots (`src/shared/TestBots.luau`).
 - `require` the module and call `Run(ctx)`; it returns an array of winners.
-- Winners get `WIN_COINS` = 10 and +1 Wins; everyone who played gets `PLAY_COINS` = 2 (leaderstats, not saved yet).
+- Winners get `WIN_COINS` = 10 and +1 Wins; everyone who played gets `PLAY_COINS` = 2 via [PlayerData](player-data.md), which mirrors saved totals to leaderstats.
 - Everyone returns to the Emperor's Box.
 
 ## ctx
