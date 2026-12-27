@@ -27,7 +27,8 @@ New repo files src/client/ShopClient.client.luau, src/client/ShopView.luau,
 tests/Cosmetics/ShopView.spec.luau and docs/qa/shop.md. No shop screen -> 72x44 left HUD
 button and counter access, 7 slots, 57 items, 2 to 4 grid columns and 1 server-backed action.
 Empty images -> names on rarity colours. Member and Robux items -> Coming soon.
-The Status round announcement closes the screen. Lune passed Cosmetics 6/6, Net 16/16
+The screen closes when RoundState becomes "in", so
+knocked-out players can shop. Chat and the player list hide while it is open. Lune passed Cosmetics 6/6, Net 16/16
 and PlayerData 14/14. Rojo build and targeted StyLua passed. Studio layout, input,
 live saves and multiplayer were not seen.
 

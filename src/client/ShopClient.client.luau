@@ -2,10 +2,11 @@
 local storage = game:GetService("ReplicatedStorage")
 local gui = game:GetService("GuiService")
 local input = game:GetService("UserInputService")
+local starter = game:GetService("StarterGui")
+local player = game:GetService("Players").LocalPlayer
 local Catalog = require(storage.Cosmetics.Catalog)
 local View = require(script.Parent.ShopView)
 local remote = storage:WaitForChild("CoinShop") :: RemoteEvent
-local status = storage:WaitForChild("Status") :: StringValue
 local rgb = Color3.fromRGB
 local gold, pale, dark = rgb(212, 175, 55), rgb(255, 225, 140), rgb(56, 37, 24)
 local crimson, brown = rgb(140, 22, 22), rgb(78, 52, 33)
@@ -94,7 +95,7 @@ local screen = Instance.new("ScreenGui")
 screen.Name = "ColosseumShop"
 screen.ResetOnSpawn = false
 screen.DisplayOrder = 20
-screen.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+screen.Parent = player:WaitForChild("PlayerGui")
 local hud = button(screen, "Shop", crimson)
 hud.TextColor3 = pale
 edge(hud, gold)
@@ -129,6 +130,10 @@ decorate(balance, header, rgb(48, 10, 10))
 balance.BackgroundTransparency = 0
 balance.TextColor3 = pale
 local close = button(header, "×", dark)
+local closeSize = close:FindFirstChildOfClass("UITextSizeConstraint")
+if closeSize then
+	closeSize.MaxTextSize = 34
+end
 local preview = Instance.new("Frame")
 decorate(preview, panel, rgb(105, 71, 40))
 local selected = assert(Catalog.get("centurion_duck"))
@@ -158,6 +163,26 @@ type Card = { item: Catalog.Item, button: TextButton, stroke: UIStroke, cost: Te
 local cards: { Card } = {}
 local state: View.State? = nil
 local pending = false
+
+-- Chat and the player list sit above every ScreenGui and take its clicks.
+local covering = { Enum.CoreGuiType.Chat, Enum.CoreGuiType.PlayerList }
+local hidden: { Enum.CoreGuiType } = {}
+
+local function clearView(open: boolean)
+	if open then
+		for _, kind in covering do
+			if starter:GetCoreGuiEnabled(kind) then
+				table.insert(hidden, kind)
+				starter:SetCoreGuiEnabled(kind, false)
+			end
+		end
+	else
+		for _, kind in hidden do
+			starter:SetCoreGuiEnabled(kind, true)
+		end
+		table.clear(hidden)
+	end
+end
 
 local function refresh()
 	local data = state
@@ -287,6 +312,7 @@ local function setOpen(open: boolean)
 	local focus = gui.SelectedObject
 	shade.Visible = open
 	hud.Visible = not open
+	clearView(open)
 	if open then
 		state = nil
 		pending = false
@@ -336,8 +362,8 @@ remote.OnClientEvent:Connect(function(message: string, data: View.State?)
 		refresh()
 	end
 end)
-status.Changed:Connect(function(value: string)
-	if shade.Visible and value:find("! ", 1, true) then
+player:GetAttributeChangedSignal("RoundState"):Connect(function()
+	if shade.Visible and player:GetAttribute("RoundState") == "in" then
 		setOpen(false)
 		if gui.SelectedObject == hud then
 			gui.SelectedObject = nil
