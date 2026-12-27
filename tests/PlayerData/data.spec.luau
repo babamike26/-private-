@@ -33,6 +33,10 @@ return function(t: any)
 		end
 		api.configure(rules, if memory then nil else db, "A", function(seconds)
 			table.insert(db.delays, seconds)
+			if seconds >= 3 then
+				db.waiter = coroutine.running()
+				coroutine.yield()
+			end
 		end)
 		return api, db, rules
 	end
@@ -84,39 +88,86 @@ return function(t: any)
 		expect(api.get(nextPlayer).wins).toBe(2)
 	end)
 
-	t.test("failed or locked loads stay temporary through close", function()
-		for _, failures in { 0, 3 } do
+	t.test("offline join recovers after 3 seconds and merges once", function()
+		local api, db = setup()
+		local p = player(1)
+		db.rows["1"] = { coins = 7, wins = 2 }
+		db.failures = 3
+		api.join(p)
+		expect(api.isLoaded(p)).toBe(false)
+		expect(p.leaderstats.Coins.Value).toBe(0)
+		api.addCoins(p, 10)
+		api.addWin(p)
+		expect(api.spendCoins(p, 1)).toBe(false)
+		expect(table.concat(db.delays, ",")).toBe("1,2,3")
+		task.spawn(db.waiter)
+		expect(api.isLoaded(p)).toBe(true)
+		expect(p.leaderstats.Coins.Value).toBe(17)
+		expect(p.leaderstats.Wins.Value).toBe(3)
+		api.autosave()
+		api.leave(p)
+		expect(db.rows["1"].coins).toBe(17)
+		expect(db.rows["1"].wins).toBe(3)
+		expect(db.calls).toBe(6)
+	end)
+
+	t.test("held lock backs off and never writes through close", function()
+		local api, db = setup()
+		local p = player(1)
+		db.rows["1"] = { coins = 8, lock = { server = "B", time = os.time() } }
+		api.join(p)
+		api.addCoins(p, 10)
+		for _ = 1, 4 do
+			task.spawn(db.waiter)
+		end
+		expect(table.concat(db.delays, ",")).toBe("3,5,10,30,30")
+		expect(api.isLoaded(p)).toBe(false)
+		api.autosave()
+		api.close()
+		expect(db.calls).toBe(6)
+		expect(db.writes).toBe(0)
+		expect(db.rows["1"].coins).toBe(8)
+	end)
+
+	t.test("leave and shutdown cancel the wait and claim once before release", function()
+		for _, shutdown in { false, true } do
 			local api, db = setup()
 			local p = player(1)
-			db.failures = failures
-			if failures == 0 then
-				db.rows["1"] = { lock = { server = "B", time = os.time() } }
-			end
+			db.rows["1"] = { coins = 8, wins = 3, lock = { server = "B", time = os.time() } }
 			api.join(p)
-			api.addCoins(p, 10)
-			expect(p.leaderstats.Coins.Value).toBe(10)
-			db.rows["1"] = nil
-			api.autosave()
-			api.close()
-			expect(db.calls).toBe(if failures == 0 then 1 else 3)
-			expect(db.writes).toBe(0)
-			if failures > 0 then
-				expect(table.concat(db.delays, ",")).toBe("1,2")
+			api.addCoins(p, 2)
+			api.addWin(p)
+			db.rows["1"].lock = nil
+			if shutdown then
+				api.close()
+			else
+				api.leave(p)
 			end
+			expect(coroutine.status(db.waiter)).toBe("dead")
+			expect(db.calls).toBe(3)
+			expect(db.rows["1"].coins).toBe(10)
+			expect(db.rows["1"].wins).toBe(4)
+			expect(db.rows["1"].lock).toBeNil()
 		end
 	end)
 
 	t.test("takeover only after 600 seconds and former owner cannot save", function()
 		local api, db, rules = setup()
 		local p = player(9)
+		db.rows["9"] = { coins = 7 }
 		api.join(p)
 		local row = db.rows["9"]
 		expect(rules.claim(row, "B", "b", row.lock.time + 600)).toBeNil()
 		db.rows["9"] = rules.claim(row, "B", "b", row.lock.time + 601)
 		api.addCoins(p, 5)
 		api.autosave()
+		expect(api.isLoaded(p)).toBe(false)
+		expect(api.get(p).coins).toBe(12)
+		expect(api.spendCoins(p, 1)).toBe(false)
+		db.rows["9"].lock = nil
 		api.leave(p)
-		expect(db.rows["9"].lock.server).toBe("B")
+		expect(db.calls).toBe(2)
+		expect(db.rows["9"].coins).toBe(7)
 		expect(db.writes).toBe(1)
 	end)
 
@@ -124,6 +175,9 @@ return function(t: any)
 		local api, db = setup(true)
 		local p = player(4)
 		api.join(p)
+		expect(api.isLoaded(p)).toBe(true)
+		api.addCoins(p, 3)
+		expect(api.spendCoins(p, 3)).toBe(true)
 		api.addCoins(p, 0 / 0)
 		expect(api.get(p).coins).toBe(0)
 		api.leave(p)

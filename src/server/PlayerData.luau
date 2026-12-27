@@ -12,15 +12,16 @@ function PlayerData.configure(profileRules: any, backend: any, serverId: string,
 	rules, store, server, pause = profileRules, backend, serverId, backoff
 end
 
-local function update(s: any, transform: (any) -> any): (boolean, any)
-	for attempt = 1, 3 do
+local function update(s: any, transform: (any) -> any, attempts: number?): (boolean, any)
+	local limit = attempts or 3
+	for attempt = 1, limit do
 		local ok, result = pcall(function()
 			return store:UpdateAsync(s.key, transform)
 		end)
 		if ok then
 			return true, result
 		end
-		if attempt < 3 then
+		if attempt < limit then
 			pause(2 ^ (attempt - 1))
 		end
 	end
@@ -29,12 +30,49 @@ end
 
 local function temporary(s: any)
 	s.persistent = false
+	s.loaded = false
 	warn(`PlayerData {s.key}: store or session lock unavailable. Progress is temporary.`)
 end
 
 local function display(s: any)
 	s.stats.Wins.Value = s.data.wins
 	s.stats.Coins.Value = s.data.coins
+end
+
+local function claim(s: any, attempts: number)
+	s.busy = true
+	local ok, data = update(s, function(raw)
+		return rules.claim(raw, server, s.id, os.time())
+	end, attempts)
+	s.busy = false
+	if not ok or not rules.owns(data, server, s.id) then
+		return
+	end
+	data = rules.repair(data)
+	data.coins = rules.count(data.coins + s.data.coins)
+	data.wins = rules.count(data.wins + s.data.wins)
+	s.data = data
+	s.persistent = true
+	s.claimed = true
+	s.loaded = true
+	if not s.leaving then
+		display(s)
+	end
+end
+
+local function retryClaims(s: any)
+	local delays = { 3, 5, 10, 30 }
+	local index = 1
+	while not s.leaving and not closing and not s.claimed do
+		s.waiter = coroutine.running()
+		pause(delays[index])
+		s.waiter = nil
+		if s.leaving or closing then
+			return
+		end
+		claim(s, 1)
+		index = math.min(index + 1, #delays)
+	end
 end
 
 function PlayerData.join(player: Player)
@@ -55,30 +93,21 @@ function PlayerData.join(player: Player)
 		id = server .. "/" .. tostring(serial),
 		stats = stats,
 		data = rules.repair(nil),
-		busy = true,
+		busy = false,
+		claimed = false,
 		loaded = false,
 		persistent = false,
 	}
 	sessions[player] = s
 	display(s)
-	if store then
-		local ok, data = update(s, function(raw)
-			return rules.claim(raw, server, s.id, os.time())
-		end)
-		if ok and rules.owns(data, server, s.id) then
-			data = rules.repair(data)
-			data.coins = rules.count(data.coins + s.data.coins)
-			data.wins = rules.count(data.wins + s.data.wins)
-			s.data = data
-			s.persistent = true
-		else
-			temporary(s)
-		end
+	if not store then
+		s.loaded = true
+		return
 	end
-	s.loaded = true
-	s.busy = false
-	if not s.leaving then
-		display(s)
+	claim(s, 3)
+	if not s.claimed and not s.leaving then
+		warn(`PlayerData {s.key}: store or session lock unavailable. Retrying in the background.`)
+		task.spawn(retryClaims, s)
 	end
 end
 
@@ -103,7 +132,7 @@ local function change(player: any, field: string, stat: string, delta: number): 
 		return true
 	end
 	local s = sessions[player]
-	if not s or s.leaving or s.data[field] + delta < 0 then
+	if not s or s.leaving or (delta < 0 and not s.loaded) or s.data[field] + delta < 0 then
 		return false
 	end
 	s.data[field] = rules.count(s.data[field] + delta)
@@ -152,8 +181,15 @@ function PlayerData.leave(player: Player)
 		return
 	end
 	s.leaving = true
+	if s.waiter then
+		task.cancel(s.waiter)
+		s.waiter = nil
+	end
 	while s.busy do
 		task.wait()
+	end
+	if store and not s.claimed then
+		claim(s, 1)
 	end
 	save(s, true)
 	sessions[player] = nil
@@ -169,10 +205,11 @@ end
 
 function PlayerData.close()
 	closing = true
+	local deadline = os.clock() + 20
 	for player in table.clone(sessions) do
 		task.spawn(PlayerData.leave, player)
 	end
-	while next(sessions) do
+	while next(sessions) and os.clock() < deadline do
 		task.wait()
 	end
 end
