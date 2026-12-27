@@ -9,4 +9,4 @@ Use Studio Play with two clients and disposable save data. Repeat on a touch dev
 5. Check Cerberus Pup shows Win 3 rounds in a row. Load a save with streak 3 and confirm Wear appears. Check Trojan Pony and Senator show Coming soon and never request payment.
 6. Open during the countdown. The game announcement should dismiss the shop before play. Verify controller focus releases and movement works.
 
-GameLoop currently does not call PlayerData.finishRound. Live streak and mode rewards need that integration before gameplay testing.
+7. Win 3 rounds in a row and expect Cerberus Pup to unlock without a rejoin. A lost round resets the streak. A round that ends with a script error does not count.

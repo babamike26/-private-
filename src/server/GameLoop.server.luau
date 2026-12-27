@@ -310,6 +310,11 @@ while true do
 			table.insert(names, player.DisplayName)
 		end
 	end
+	if ok then
+		for _, player in ipairs(participants) do
+			PlayerData.finishRound(player, chosenModule.Name, table.find(winners, player) ~= nil)
+		end
+	end
 	if #names > 0 then
 		status.Value = "Winner: " .. table.concat(names, ", ") .. "!"
 	else
