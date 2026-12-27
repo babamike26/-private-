@@ -7,6 +7,7 @@ export type State = {
 	serial: number,
 	previous: Vector3?,
 	lastIn: CFrame?,
+	lastGrounded: CFrame?,
 	ko: string?,
 	burst: Stamp?,
 	wonAt: number?,
@@ -28,10 +29,11 @@ function EffectState.step(
 	count: number,
 	follow: boolean,
 	ko: string?,
-	win: string?
+	win: string?,
+	grounded: CFrame?
 )
-	local function near(frame: CFrame)
-		return (frame.Position - camera).Magnitude <= 150
+	local function near(frame: CFrame, range: number?)
+		return (frame.Position - camera).Magnitude <= (range or 150)
 	end
 	if round ~= "won" then
 		s.wonAt = nil
@@ -46,17 +48,20 @@ function EffectState.step(
 		s.pose = { frame = feet, start = s.wonAt, index = 1 }
 	end
 	s.win = win
-	if round == "out" and s.lastIn and ko and near(s.lastIn) then
+	local origin = s.lastGrounded or s.lastIn
+	if round == "out" and origin and ko and near(origin, 350) then
 		s.ko = ko
-		s.burst = { frame = s.lastIn, start = now, index = 1 }
-	elseif s.burst and (ko ~= s.ko or now - s.burst.start >= 2.5 or not near(s.burst.frame) or round == "in") then
+		s.burst = { frame = origin, start = now, index = 1 }
+	elseif s.burst and (ko ~= s.ko or now - s.burst.start >= 2.5 or not near(s.burst.frame, 350) or round == "in") then
 		s.burst = nil
 		s.ko = nil
 	end
 	if round ~= "in" then
 		s.lastIn = nil
+		s.lastGrounded = nil
 	elseif feet then
 		s.lastIn = feet
+		s.lastGrounded = grounded or s.lastGrounded
 	end
 
 	if not feet or not near(feet) then
@@ -80,10 +85,10 @@ function EffectState.step(
 		end
 		return
 	end
-	if not s.previous or (s.previous - feet.Position).Magnitude >= 1.5 then
-		s.previous = feet.Position
+	if grounded and (not s.previous or (s.previous - grounded.Position).Magnitude >= 1.5) then
+		s.previous = grounded.Position
 		s.serial += 1
-		table.insert(stamps, { frame = feet, start = now, index = s.serial })
+		table.insert(stamps, { frame = grounded, start = now, index = s.serial })
 	end
 	for i = #stamps, 1, -1 do
 		local stamp = stamps[i]

@@ -58,15 +58,61 @@ return function(t)
 		end)
 	end
 
+	local petals = box.require("src/shared/Cosmetics/Effects/rose_petals.luau")
+	t.test("both petals land flat by 0.4 seconds and stay there", function()
+		t.expect(petals.count).toBe(2)
+		for i = 1, petals.count do
+			local landed = petals.pose(0.4, i, 1)
+			t.expect(math.abs(landed.Y - 0.06) < 0.001).toBeTruthy()
+			t.expect(landed.UpVector.Y).toBe(1)
+			t.expect(petals.pose(1, i, 1)).toBe(landed)
+		end
+	end)
+
+	t.test("oil stamps only on the ground and expires in the air", function()
+		local s = State.new()
+		local ground = frame(0, 2, 0)
+		State.step(s, 0, camera, frame(0, 3, 0), nil, "olive_oil", 1, false, nil, nil, ground)
+		State.step(s, 1, camera, frame(0, 8, 0), nil, "olive_oil", 1, false, nil, nil, nil)
+		t.expect(#s.stamps).toBe(1)
+		t.expect(s.stamps[1].frame).toBe(ground)
+		State.step(s, 2, camera, frame(0, 9, 0), nil, "olive_oil", 1, false, nil, nil, nil)
+		t.expect(#s.stamps).toBe(0)
+	end)
+
+	t.test("KO after a 30-stud fall uses this round's ground at 234 and 350 studs but not 351", function()
+		local s = State.new()
+		local function step(now, distance, round, feet, ground)
+			State.step(s, now, frame(distance, 0, 0).Position, feet, round, nil, 1, false, "potted", nil, ground)
+		end
+		local fallen = frame(0, -30, 0)
+		step(0, 0, "in", frame(0, 1, 0), frame())
+		step(1, 0, "in", fallen, nil)
+		step(2, 234, "out", nil, nil)
+		t.expect(s.burst.frame).toBe(frame())
+		step(3, 350, "out", nil, nil)
+		t.expect(s.burst.frame).toBe(frame())
+		step(4, 351, "out", nil, nil)
+		t.expect(s.burst).toBeNil()
+		step(5, 0, "in", fallen, nil)
+		step(6, 0, "out", nil, nil)
+		t.expect(s.burst.frame).toBe(fallen)
+		step(7, 0, "in", frame(), frame())
+		step(8, 351, "out", nil, nil)
+		t.expect(s.burst).toBeNil()
+	end)
+
 	t.test("trail cap, expiry, stationary, swap, distance and death", function()
 		local s = State.new()
 		local function step(now, x, id)
-			State.step(s, now, camera, if x then frame(x, 0, 0) else nil, nil, id, 3, id == "duck_parade", nil)
+			local feet = if x then frame(x, 0, 0) else nil
+			local follow = id == "duck_parade"
+			State.step(s, now, camera, feet, nil, id, petals.count, follow, nil, nil, if follow then nil else feet)
 		end
 		for i = 1, 30 do
 			step(i / 100, i * 2, "rose_petals")
 		end
-		t.expect(#s.stamps).toBe(6)
+		t.expect(#s.stamps).toBe(10)
 		step(2, 60, "rose_petals")
 		step(3, 60, "rose_petals")
 		t.expect(#s.stamps).toBe(0)

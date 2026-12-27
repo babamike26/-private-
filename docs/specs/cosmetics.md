@@ -56,10 +56,14 @@ Each client draws the items of all players near it. The server only says who wea
   object.
 - All drawn parts have `Massless` on and `CanCollide`, `CanTouch` and `CanQuery` off. Trails cast no shadow. An item can never
   change a hit, a raycast or a jump.
-- Limits: draw within 150 studs of the camera, at most 20 trail pieces for each player and one knock-out effect for
+- Limits: draw knock-outs within 350 studs of the camera and other effects within 150. Allow at most 20 trail pieces for each player and one knock-out effect for
   each player at a time. Remove everything when the player leaves, dies, or takes the item off.
-- Knock-out effect: plays for 2.5 s at the last place where the player was still "in", because the loop moves them to
-  the Emperor's Box at once.
+- With a trail or knock-out equipped, cast down from the root to 1.5 studs below the feet, excluding the character
+  and respecting CanCollide. Keep the feet orientation and use the hit height for the ground frame.
+- Following trails stay at the feet. Other trails stamp only on ground hits. Each rose stamp drops two petals
+  that lie flat by 0.4 s.
+- Knock-outs play for 2.5 s at the last grounded frame while "in". Use the last feet frame if the player
+  never touched ground that round. Clear both saved frames on leaving "in".
 - Win pose: plays for 5 s around the winner after the round. It never moves or anchors the character.
 - Title: a BillboardGui over the head, GothamBold, pale gold text with a dark outline, at most 60 studs away.
 

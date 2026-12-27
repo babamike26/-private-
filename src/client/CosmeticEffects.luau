@@ -106,6 +106,7 @@ function Effects.update(
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local hum = character and character:FindFirstChildOfClass("Humanoid")
 	local feet: CFrame? = nil
+	local grounded: CFrame? = nil
 	if
 		character
 		and character:IsDescendantOf(workspace)
@@ -121,6 +122,16 @@ function Effects.update(
 			height += leg.Size.Y
 		end
 		feet = CFrame.new(root.Position - Vector3.yAxis * height) * CFrame.Angles(0, yaw, 0)
+		if trail or ko then
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { character }
+			params.RespectCanCollide = true
+			local hit = workspace:Raycast(root.Position, -Vector3.yAxis * (height + 1.5), params)
+			if hit then
+				grounded = feet + Vector3.yAxis * (hit.Position.Y - feet.Y)
+			end
+		end
 	end
 	local state = track.state
 	local style = if trail then effects[trail] else nil
@@ -134,7 +145,8 @@ function Effects.update(
 		if style then style.count else 1,
 		style ~= nil and style.follow == true,
 		ko,
-		win
+		win,
+		grounded
 	)
 	for stamp, parts in track.groups do
 		if stamp ~= state.burst and stamp ~= state.pose and not table.find(state.stamps, stamp) then

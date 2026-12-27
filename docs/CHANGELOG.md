@@ -12,6 +12,27 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (12:54 PT) - J-Rose + Codex
+
+### Grounded trails and knock-outs (repo, #137)
+
+src/client/CosmeticEffects.luau and src/shared/Cosmetics/EffectState.luau. Fixed trail stamps went from feet
+to collidable ground hits down to 1.5 studs below feet, excluding the character. Following trails still use feet.
+KO origin went from last feet to last ground this round, falling back to feet. tests/Cosmetics/Effects.spec.luau
+passed the 30-stud fall, round reset and airborne oil checks. Live raycasts were unseen in Studio.
+
+### Knock-out range (repo, #137)
+
+src/shared/Cosmetics/EffectState.luau. KO camera range 150 -> 350 studs. Other effects stayed at 150.
+tests/Cosmetics/Effects.spec.luau passed at 234 and 350 visible, 351 hidden. Emperor's Box view unseen in Studio.
+
+### Rose petal landing (repo, #137)
+
+src/shared/Cosmetics/Effects/rose_petals.luau. Petals per stamp 3 -> 2, landing time 1/1.4 s -> 0.4 s,
+cap unchanged at 20 pieces. tests/Cosmetics/Effects.spec.luau verified both petals stayed flat and the cap held.
+Updated docs/specs/cosmetics.md for all three changes. Lune Cosmetics passed 39/39, scoped StyLua and Rojo build
+passed. Movement at 16 studs/s was unseen in Studio.
+
 ## Dec 27, 2026 (12:34 PT) - J-Rose + Codex
 
 ### Flat cosmetic effects (repo, #137)
