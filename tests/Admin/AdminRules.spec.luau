@@ -24,6 +24,16 @@ return function(t)
 		end
 	end)
 
+	t.test("under group ownership both listed admins match regardless of case", function()
+		local admins = { "ohBabamiki", "MakeNoMistakesPlease" }
+		for _, name in admins do
+			expect(AdminRules.isAdmin(8, name, 7, false, admins)).toBe(true)
+			expect(AdminRules.isAdmin(8, string.upper(name), 7, false, admins)).toBe(true)
+			expect(AdminRules.isAdmin(8, string.lower(name), 7, false, admins)).toBe(true)
+		end
+		expect(AdminRules.isAdmin(8, "Other", 7, false, admins)).toBe(false)
+	end)
+
 	t.test("containing a listed name is insufficient", function()
 		expect(AdminRules.isAdmin(8, "XohBabamikiX", 7, false, names)).toBe(false)
 	end)

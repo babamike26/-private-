@@ -12,6 +12,16 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (15:45 PT) - J-Rose + Codex
+
+### Add MakeNoMistakesPlease to the admin list (repo, #143)
+
+In `src/server/AdminServer.server.luau`, `ADMIN_NAMES` changed from `{ "ohBabamiki" }` to `{ "ohBabamiki", "MakeNoMistakesPlease" }`.
+Added one test in `tests/Admin/AdminRules.spec.luau` that checks both names regardless of case and rejects another name under group ownership.
+
+All 148 Lune tests, StyLua on both changed Luau files and the Rojo build passed. Selene could not load the Roblox API dump offline.
+Admin access was not verified in Studio. Live install still pending.
+
 ## Dec 27, 2026 (13:48 PT) - J-Rose + Codex
 
 ### Admin access under group ownership (repo, #143)
