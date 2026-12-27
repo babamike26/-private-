@@ -1,5 +1,17 @@
 --!strict
 local Guard = require(script.Parent.Guard)
+local Catalog = require(script.Parent.Parent.Cosmetics.Catalog)
+
+local function itemId(value: any): (boolean, any)
+	return type(value) == "string" and Catalog.get(value) ~= nil, value
+end
+
+local function equipmentId(value: any): (boolean, any)
+	if value == "" then
+		return true, value
+	end
+	return itemId(value)
+end
 
 export type Action = { args: { Guard.Check }, gap: number }
 export type Spec = {
@@ -37,6 +49,16 @@ Remotes.list = {
 			Stab = { args = { Guard.direction(0.5, 10) }, gap = 0.1 },
 			Throw = { args = { Guard.point() }, gap = 0.1 },
 		},
+	},
+	CoinShop = {
+		owner = "src/server/Shop.server.luau",
+		madeIn = "code",
+		toServer = {
+			Buy = { args = { itemId }, gap = 0.2 },
+			Equip = { args = { Guard.oneOf(table.unpack(Catalog.slots)), equipmentId }, gap = 0.2 },
+			Sync = { args = {}, gap = 0.5 },
+		},
+		toClient = { "State", "Open" },
 	},
 	ChariotRaceWhip = {
 		owner = "src/minigames/ChariotRace/init.luau",

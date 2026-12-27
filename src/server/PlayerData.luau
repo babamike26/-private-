@@ -39,6 +39,12 @@ local function display(s: any)
 	s.stats.Coins.Value = s.data.coins
 end
 
+local function showEquipment(s: any)
+	for _, slot in rules.shop.slots do
+		s.player:SetAttribute("Cosmetic_" .. slot, s.data.equipped[slot] or "")
+	end
+end
+
 local function claim(s: any, attempts: number)
 	s.busy = true
 	local ok, data = update(s, function(raw)
@@ -51,12 +57,18 @@ local function claim(s: any, attempts: number)
 	data = rules.repair(data)
 	data.coins = rules.count(data.coins + s.data.coins)
 	data.wins = rules.count(data.wins + s.data.wins)
+	rules.shop.grant(data)
+	for _, round in s.pendingRounds do
+		rules.shop.finishRound(data, round.mode, round.won)
+	end
+	table.clear(s.pendingRounds)
 	s.data = data
 	s.persistent = true
 	s.claimed = true
 	s.loaded = true
 	if not s.leaving then
 		display(s)
+		showEquipment(s)
 	end
 end
 
@@ -89,6 +101,8 @@ function PlayerData.join(player: Player)
 	stats.Parent = player
 	serial += 1
 	local s: any = {
+		player = player,
+		pendingRounds = {},
 		key = tostring(player.UserId),
 		id = server .. "/" .. tostring(serial),
 		stats = stats,
@@ -100,6 +114,7 @@ function PlayerData.join(player: Player)
 	}
 	sessions[player] = s
 	display(s)
+	showEquipment(s)
 	if not store then
 		s.loaded = true
 		return
@@ -145,7 +160,38 @@ function PlayerData.addCoins(player: any, n: number)
 end
 
 function PlayerData.addWin(player: any)
-	change(player, "wins", "Wins", 1)
+	if change(player, "wins", "Wins", 1) and sessions[player] then
+		rules.shop.grant(sessions[player].data)
+	end
+end
+
+function PlayerData.buy(player: Player, id: string): boolean
+	local s = sessions[player]
+	if not s or s.leaving or not rules.shop.buy(s.data, s.loaded, id) then
+		return false
+	end
+	display(s)
+	return true
+end
+
+function PlayerData.equip(player: Player, slot: string, id: string): boolean
+	local s = sessions[player]
+	if not s or s.leaving or not s.loaded or not rules.shop.equip(s.data, slot, id) then
+		return false
+	end
+	player:SetAttribute("Cosmetic_" .. slot, id)
+	return true
+end
+
+function PlayerData.finishRound(player: Player, mode: string, won: boolean)
+	local s = sessions[player]
+	if not s or s.leaving then
+		return
+	end
+	if store and not s.claimed then
+		table.insert(s.pendingRounds, { mode = mode, won = won })
+	end
+	rules.shop.finishRound(s.data, mode, won)
 end
 
 function PlayerData.spendCoins(player: any, n: number): boolean
@@ -158,12 +204,16 @@ local function save(s: any, release: boolean)
 	end
 	s.busy = true
 	local coins, wins = s.data.coins, s.data.wins
+	local owned, equipped = table.clone(s.data.owned), table.clone(s.data.equipped)
+	local modeWins, streak = table.clone(s.data.modeWins), s.data.streak
 	local ok, result = update(s, function(raw)
 		if not rules.owns(raw, server, s.id) then
 			return nil
 		end
 		local data = rules.repair(raw)
 		data.coins, data.wins = coins, wins
+		data.owned, data.equipped = owned, equipped
+		data.modeWins, data.streak = modeWins, streak
 		data.lock = if release then nil else { server = server, session = s.id, time = os.time() }
 		return data
 	end)
