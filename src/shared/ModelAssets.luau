@@ -13,12 +13,14 @@
 -- Sizes, pivots and glow colours for each set are in its README in Drive.
 
 export type MeshAsset = {
+	center: Vector3?,
 	mesh: string,
 	texture: string?,
 	size: Vector3,
 }
 
 local ModelAssets: { [string]: { [string]: MeshAsset } } = {
+	cosmetics_v01 = {},
 	-- medusa_v01 (Model Factory queue M-002, Medusa's Gaze). Uploaded Dec 16, 2026 by ohBabamiki.
 	-- All 5 Medusa meshes share one pivot: her base (the middle of the pedestal top). Place each part at
 	-- pivot + its `center` from the set's manifest.json. Her eyes are at pivot + (0, 10.46, -4.02).
