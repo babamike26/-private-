@@ -6,11 +6,11 @@
 
 local RunService = game:GetService("RunService")
 
-local SEGMENTS = 8         -- pieces per banner (must match how the banners were built)
-local STRIPE_SEG = 2       -- which piece the gold stripe sits on
-local WAVE_SPEED = 2.0     -- how fast the waves roll down the banner
-local BILLOW = 0.11        -- how much the banner billows in and out (bigger = windier)
-local SWAY = 0.035         -- how much it sways side to side
+local SEGMENTS = 8 -- pieces per banner (must match how the banners were built)
+local STRIPE_SEG = 2 -- which piece the gold stripe sits on
+local WAVE_SPEED = 2.0 -- how fast the waves roll down the banner
+local BILLOW = 0.11 -- how much the banner billows in and out (bigger = windier)
+local SWAY = 0.035 -- how much it sways side to side
 
 local poles = workspace:WaitForChild("Lobby"):WaitForChild("Colosseum"):WaitForChild("BannerPoles")
 

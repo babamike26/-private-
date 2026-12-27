@@ -6,7 +6,8 @@ local TestBots = require(ReplicatedStorage:WaitForChild("TestBots"))
 
 local GladiatorGauntlet = {}
 GladiatorGauntlet.Name = "Gladiator Gauntlet"
-GladiatorGauntlet.Description = "One lap round the open lava pit! Spikes, pillar jumps, blades, boulders, sweepers, fire and crushers. 5 lives. First to the temple wins!"
+GladiatorGauntlet.Description =
+	"One lap round the open lava pit! Spikes, pillar jumps, blades, boulders, sweepers, fire and crushers. 5 lives. First to the temple wins!"
 
 local COUNTDOWN = 3
 local ROUND_LIMIT = 240
@@ -193,7 +194,12 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 				for _, d in ipairs(group:GetDescendants()) do
 					if d:IsA("BasePart") then
 						local inPit = Vector3.new(d.Position.X, 0, d.Position.Z).Magnitude < PIT_R + 2
-						if group == props or inPit or d.Name == "SandDrift" or (d.Parent :: Instance).Name == "SandDrift" then
+						if
+							group == props
+							or inPit
+							or d.Name == "SandDrift"
+							or (d.Parent :: Instance).Name == "SandDrift"
+						then
 							table.insert(hidden, { inst = d, transparency = d.Transparency, collide = d.CanCollide })
 							d.Transparency = 1
 							d.CanCollide = false
@@ -208,7 +214,15 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	local allBase: { CFrame } = {}
 	local sink = DROP
 
-	local function raw(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+	local function raw(
+		parent: Instance,
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		shape: Enum.PartType?
+	): Part
 		local p = Instance.new("Part")
 		p.Name = name
 		p.Anchored = true
@@ -224,7 +238,14 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		p.Parent = parent
 		return p
 	end
-	local function part(name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+	local function part(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		shape: Enum.PartType?
+	): Part
 		local p = raw(folder, name, size, cf, color, mat, shape)
 		table.insert(allParts, p)
 		table.insert(allBase, cf)
@@ -240,13 +261,48 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	local function dyn(name: string, size: Vector3, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
 		return raw(folder, name, size, CFrame.new(0, -500, 0), color, mat, shape)
 	end
-	local function blk(name: string, deg: number, r: number, y0: number, y1: number, across: number, along: number, color: Color3, mat: Enum.Material): Part
+	local function blk(
+		name: string,
+		deg: number,
+		r: number,
+		y0: number,
+		y1: number,
+		across: number,
+		along: number,
+		color: Color3,
+		mat: Enum.Material
+	): Part
 		return part(name, Vector3.new(across, y1 - y0, along), trackCF(deg, r, (y0 + y1) / 2), color, mat)
 	end
-	local function drum(name: string, pos: Vector3, y0: number, y1: number, dia: number, color: Color3, mat: Enum.Material): Part
-		return part(name, Vector3.new(y1 - y0, dia, dia), CFrame.new(pos.X, (y0 + y1) / 2, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), color, mat, Enum.PartType.Cylinder)
+	local function drum(
+		name: string,
+		pos: Vector3,
+		y0: number,
+		y1: number,
+		dia: number,
+		color: Color3,
+		mat: Enum.Material
+	): Part
+		return part(
+			name,
+			Vector3.new(y1 - y0, dia, dia),
+			CFrame.new(pos.X, (y0 + y1) / 2, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+			color,
+			mat,
+			Enum.PartType.Cylinder
+		)
 	end
-	local function arcWall(name: string, r: number, d0: number, d1: number, y0: number, top: (number) -> number, thick: number, color: Color3, mat: Enum.Material)
+	local function arcWall(
+		name: string,
+		r: number,
+		d0: number,
+		d1: number,
+		y0: number,
+		top: (number) -> number,
+		thick: number,
+		color: Color3,
+		mat: Enum.Material
+	)
 		local n = math.max(1, math.ceil((d1 - d0) / 3))
 		local step = (d1 - d0) / n
 		local along = 2 * (r + thick) * math.sin(math.rad(step / 2)) + 0.3
@@ -254,7 +310,19 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 			local deg = d0 + (i + 0.5) * step
 			local y1 = top(deg)
 			blk(name, deg, r, y0, y1, thick, along, color, mat)
-			ghost(blk(name .. "Cap", deg, r, y1, y1 + 0.7, thick + 1, along, if i % 2 == 0 then GOLD else STONE_DARK, Enum.Material.Marble))
+			ghost(
+				blk(
+					name .. "Cap",
+					deg,
+					r,
+					y1,
+					y1 + 0.7,
+					thick + 1,
+					along,
+					if i % 2 == 0 then GOLD else STONE_DARK,
+					Enum.Material.Marble
+				)
+			)
 		end
 	end
 	local function flat(y: number): (number) -> number
@@ -269,12 +337,32 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		blk(name, deg, (r0 + r1) / 2, y0, y1, r1 - r0, 2, TRAVERTINE, Enum.Material.Limestone)
 		ghost(blk(name .. "Cap", deg, (r0 + r1) / 2, y1, y1 + 0.7, r1 - r0, 3, GOLD, Enum.Material.Marble))
 	end
-	local function beam(name: string, from: Vector3, to: Vector3, width: number, color: Color3, mat: Enum.Material): Part
+	local function beam(
+		name: string,
+		from: Vector3,
+		to: Vector3,
+		width: number,
+		color: Color3,
+		mat: Enum.Material
+	): Part
 		local mid = (from + to) / 2
-		return part(name, Vector3.new(width, 1.5, (to - from).Magnitude), CFrame.lookAt(mid, to) * CFrame.new(0, -0.75, 0), color, mat)
+		return part(
+			name,
+			Vector3.new(width, 1.5, (to - from).Magnitude),
+			CFrame.lookAt(mid, to) * CFrame.new(0, -0.75, 0),
+			color,
+			mat
+		)
 	end
 	local function brazier(pos: Vector3)
-		local bowl = part("Brazier", Vector3.new(1.4, 4.5, 4.5), CFrame.new(pos + Vector3.new(0, 0.7, 0)) * CFrame.Angles(0, 0, math.rad(90)), IRON, Enum.Material.Metal, Enum.PartType.Cylinder)
+		local bowl = part(
+			"Brazier",
+			Vector3.new(1.4, 4.5, 4.5),
+			CFrame.new(pos + Vector3.new(0, 0.7, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			IRON,
+			Enum.Material.Metal,
+			Enum.PartType.Cylinder
+		)
 		ghost(bowl)
 		local fire = Instance.new("Fire")
 		fire.Size = 7
@@ -291,7 +379,19 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 
 	-- ===== start =====
 	local mid = (R_IN + R_OUT) / 2
-	ghost(blk("StartLine", START_DEG, mid, floorY, floorY + 0.15, R_OUT - R_IN, 3, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic))
+	ghost(
+		blk(
+			"StartLine",
+			START_DEG,
+			mid,
+			floorY,
+			floorY + 0.15,
+			R_OUT - R_IN,
+			3,
+			Color3.new(1, 1, 1),
+			Enum.Material.SmoothPlastic
+		)
+	)
 	for _, r in ipairs({ R_IN + 3.5, R_OUT - 4 }) do
 		blk("Pylon", START_DEG, r, floorY, floorY + 34, 7, 7, MARBLE, Enum.Material.Marble)
 		ghost(blk("PylonBand", START_DEG, r, floorY + 28, floorY + 30, 8, 8, GOLD, Enum.Material.Metal))
@@ -300,7 +400,19 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	ghost(blk("Lintel", START_DEG, mid, floorY + 26, floorY + 29, R_OUT - R_IN, 3, MARBLE, Enum.Material.Marble))
 	for k = 0, 5 do
 		if k ~= 2 and k ~= 3 then
-			ghost(blk("Banner", START_DEG, R_IN + 12 + k * (R_OUT - R_IN - 24) / 5, floorY + 15, floorY + 26, 10, 0.4, CRIMSON, Enum.Material.Fabric))
+			ghost(
+				blk(
+					"Banner",
+					START_DEG,
+					R_IN + 12 + k * (R_OUT - R_IN - 24) / 5,
+					floorY + 15,
+					floorY + 26,
+					10,
+					0.4,
+					CRIMSON,
+					Enum.Material.Fabric
+				)
+			)
 		end
 	end
 	local function sign(board: BasePart, text: string, w: number, h: number)
@@ -320,19 +432,44 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 			gui.Parent = board
 		end
 	end
-	sign(ghost(blk("Sign", START_DEG, mid, floorY + 29, floorY + 38, 44, 2, STONE_DARK, Enum.Material.Marble)), "GLADIATOR GAUNTLET", 880, 180)
+	sign(
+		ghost(blk("Sign", START_DEG, mid, floorY + 29, floorY + 38, 44, 2, STONE_DARK, Enum.Material.Marble)),
+		"GLADIATOR GAUNTLET",
+		880,
+		180
+	)
 	for row = 0, 2 do
 		for col = 0, 4 do
 			local tip = trackCF(8.6 + row * 3.4, R_IN + 15 + col * (R_OUT - R_IN - 30) / 4, floorY + 0.12)
 			for _, turn in ipairs({ -0.62, 0.62 }) do
-				local arm = ghost(part("Arrow", Vector3.new(1.6, 0.2, 9), tip * CFrame.Angles(0, turn, 0) * CFrame.new(0, 0, 4.5), GOLD, Enum.Material.Neon))
+				local arm = ghost(
+					part(
+						"Arrow",
+						Vector3.new(1.6, 0.2, 9),
+						tip * CFrame.Angles(0, turn, 0) * CFrame.new(0, 0, 4.5),
+						GOLD,
+						Enum.Material.Neon
+					)
+				)
 				arm.Transparency = 0.15
 			end
 		end
 	end
 
 	-- ===== finish: a temple front across the whole track =====
-	ghost(blk("FinishLine", FINISH_DEG, mid, floorY, floorY + 0.15, R_OUT - R_IN, 3, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic))
+	ghost(
+		blk(
+			"FinishLine",
+			FINISH_DEG,
+			mid,
+			floorY,
+			floorY + 0.15,
+			R_OUT - R_IN,
+			3,
+			Color3.new(1, 1, 1),
+			Enum.Material.SmoothPlastic
+		)
+	)
 	local across = R_OUT - R_IN
 	blk("TempleStep", 354.6, mid, floorY, floorY + 1.2, across, 14, MARBLE, Enum.Material.Marble)
 	blk("TempleStep", 355.4, mid, floorY + 1.2, floorY + 2.4, across, 9.5, MARBLE, Enum.Material.Marble)
@@ -347,9 +484,26 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	ghost(blk("TempleBeam", 355.5, mid, floorY + 30, floorY + 34, across, 10, MARBLE, Enum.Material.Marble))
 	ghost(blk("TempleFrieze", 353.7, mid, floorY + 31, floorY + 33, across - 4, 0.6, GOLD, Enum.Material.Metal))
 	for k = 0, 4 do
-		ghost(blk("TemplePediment", 355.5, mid, floorY + 34 + k * 3, floorY + 37 + k * 3, across * (1 - k * 0.19), 10, if k % 2 == 0 then MARBLE else TRAVERTINE, Enum.Material.Marble))
+		ghost(
+			blk(
+				"TemplePediment",
+				355.5,
+				mid,
+				floorY + 34 + k * 3,
+				floorY + 37 + k * 3,
+				across * (1 - k * 0.19),
+				10,
+				if k % 2 == 0 then MARBLE else TRAVERTINE,
+				Enum.Material.Marble
+			)
+		)
 	end
-	sign(ghost(blk("TempleSign", 353.6, mid, floorY + 37.5, floorY + 45.5, 40, 0.6, STONE_DARK, Enum.Material.Marble)), "VICTORY", 800, 160)
+	sign(
+		ghost(blk("TempleSign", 353.6, mid, floorY + 37.5, floorY + 45.5, 40, 0.6, STONE_DARK, Enum.Material.Marble)),
+		"VICTORY",
+		800,
+		160
+	)
 	local doorGlow = ghost(blk("TempleDoor", 356.9, mid, floorY + 2.4, floorY + 26, 22, 1, GOLD, Enum.Material.Neon))
 	do
 		local light = Instance.new("PointLight")
@@ -386,7 +540,8 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 			local r = R_IN + (col + 0.5) * spikeColW
 			local along = math.rad(spikeRowDeg) * r - 0.8
 			local cf = trackCF(deg, r, floorY + 0.12)
-			local pad = ghost(part("SpikePad", Vector3.new(spikeColW - 0.8, 0.24, along), cf, IRON, Enum.Material.DiamondPlate))
+			local pad =
+				ghost(part("SpikePad", Vector3.new(spikeColW - 0.8, 0.24, along), cf, IRON, Enum.Material.DiamondPlate))
 			local spikes: { BasePart } = {}
 			local down: { CFrame } = {}
 			for sx = -1, 1, 2 do
@@ -396,7 +551,8 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 					table.insert(down, scf)
 				end
 			end
-			pads[row + 1][col + 1] = { pad = pad, spikes = spikes, down = down, phase = row * 0.5 + ((row + col) % 2) * 1.0, state = 0 }
+			pads[row + 1][col + 1] =
+				{ pad = pad, spikes = spikes, down = down, phase = row * 0.5 + ((row + col) % 2) * 1.0, state = 0 }
 		end
 	end
 
@@ -405,7 +561,17 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	radialWall("WallOut", 95, PIT_R, R_WALL, floorY, floorY + 18)
 	arcWall("RimWall", PIT_R + 1.5, 56.5, 95, floorY, flat(floorY + 16), 2, TRAVERTINE, Enum.Material.Limestone)
 	for _, deg in ipairs({ JETTY_IN, JETTY_OUT }) do
-		blk("Jetty", deg, (JETTY_R + PIT_R + 1) / 2, floorY - 2, floorY, PIT_R + 1 - JETTY_R, 14, MARBLE, Enum.Material.Marble)
+		blk(
+			"Jetty",
+			deg,
+			(JETTY_R + PIT_R + 1) / 2,
+			floorY - 2,
+			floorY,
+			PIT_R + 1 - JETTY_R,
+			14,
+			MARBLE,
+			Enum.Material.Marble
+		)
 		for _, r in ipairs({ JETTY_R + 4, 92 }) do
 			drum("JettyPier", at(deg, r, 0), PIT_BOTTOM, floorY - 2, 7, TRAVERTINE, Enum.Material.Limestone)
 		end
@@ -422,11 +588,44 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 			local deg = a0 + k * (a1 - a0) / n
 			local top = floorY + (if route == 1 and k % 2 == 1 then 2.5 else 0)
 			local pos = at(deg, r, top)
-			local shaft = raw(folder, "PillarShaft", Vector3.new(top - 1.2 - PIT_BOTTOM, 5, 5), CFrame.new(pos.X, (top - 1.2 + PIT_BOTTOM) / 2, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), TRAVERTINE, Enum.Material.Limestone, Enum.PartType.Cylinder)
-			local cap = raw(folder, "Top", Vector3.new(1.2, 7, 7), CFrame.new(pos.X, top - 0.6, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), if route == 3 then STONE_DARK else MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
-			local ring = ghost(raw(folder, "PillarRing", Vector3.new(0.5, 6, 6), CFrame.new(pos.X, top - 1.5, pos.Z) * CFrame.Angles(0, 0, math.rad(90)), if route == 2 then GOLD else IRON, Enum.Material.Metal, Enum.PartType.Cylinder))
+			local shaft = raw(
+				folder,
+				"PillarShaft",
+				Vector3.new(top - 1.2 - PIT_BOTTOM, 5, 5),
+				CFrame.new(pos.X, (top - 1.2 + PIT_BOTTOM) / 2, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+				TRAVERTINE,
+				Enum.Material.Limestone,
+				Enum.PartType.Cylinder
+			)
+			local cap = raw(
+				folder,
+				"Top",
+				Vector3.new(1.2, 7, 7),
+				CFrame.new(pos.X, top - 0.6, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+				if route == 3 then STONE_DARK else MARBLE,
+				Enum.Material.Marble,
+				Enum.PartType.Cylinder
+			)
+			local ring = ghost(
+				raw(
+					folder,
+					"PillarRing",
+					Vector3.new(0.5, 6, 6),
+					CFrame.new(pos.X, top - 1.5, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+					if route == 2 then GOLD else IRON,
+					Enum.Material.Metal,
+					Enum.PartType.Cylinder
+				)
+			)
 			local kind = if route == 1 then "still" elseif route == 2 then "bob" else "crumble"
-			table.insert(pillars, { parts = { shaft, cap, ring }, base = { shaft.CFrame, cap.CFrame, ring.CFrame }, pos = pos, kind = kind, phase = k * 1.1, touched = -100 })
+			table.insert(pillars, {
+				parts = { shaft, cap, ring },
+				base = { shaft.CFrame, cap.CFrame, ring.CFrame },
+				pos = pos,
+				kind = kind,
+				phase = k * 1.1,
+				touched = -100,
+			})
 		end
 	end
 
@@ -434,14 +633,32 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	type Blade = { deg: number, r: number, arm: BasePart, blade: BasePart, phase: number }
 	local blades: { Blade } = {}
 	for i, deg in ipairs(BLADE_BEAMS) do
-		ghost(blk("BladeBeam", deg, (BLADE_IN + BLADE_OUT) / 2, floorY + BLADE_PIVOT_H, floorY + BLADE_PIVOT_H + 1.6, BLADE_OUT - BLADE_IN, 1.6, WOOD, Enum.Material.Wood))
+		ghost(
+			blk(
+				"BladeBeam",
+				deg,
+				(BLADE_IN + BLADE_OUT) / 2,
+				floorY + BLADE_PIVOT_H,
+				floorY + BLADE_PIVOT_H + 1.6,
+				BLADE_OUT - BLADE_IN,
+				1.6,
+				WOOD,
+				Enum.Material.Wood
+			)
+		)
 		for _, r in ipairs({ BLADE_IN + 0.8, BLADE_OUT - 0.8 }) do
 			ghost(blk("BladePost", deg, r, floorY, floorY + BLADE_PIVOT_H, 1.6, 1.6, WOOD, Enum.Material.Wood))
 		end
 		for j, r in ipairs(BLADE_PIVOTS) do
 			local arm = ghost(dyn("BladeArm", Vector3.new(0.6, BLADE_ARM, 0.6), IRON, Enum.Material.Metal))
 			local blade = ghost(dyn("Blade", Vector3.new(8, 3.4, 0.5), STEEL, Enum.Material.Metal))
-			table.insert(blades, { deg = deg, r = r, arm = arm, blade = blade, phase = (i - 1) * 0.6 * math.pi + (j - 1) * 0.5 * math.pi })
+			table.insert(blades, {
+				deg = deg,
+				r = r,
+				arm = arm,
+				blade = blade,
+				phase = (i - 1) * 0.6 * math.pi + (j - 1) * 0.5 * math.pi,
+			})
 		end
 	end
 
@@ -459,8 +676,16 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		for deg = RAMP_FROM, RAMP_END - step, step do
 			local mid = deg + step / 2
 			local onRamp = mid < RAMP_TOP
-			local cf = trackCF(mid, rampMid, rampTop(mid)) * CFrame.Angles(if onRamp then slope else 0, 0, 0) * CFrame.new(0, -1, 0)
-			part("Ramp", Vector3.new(RAMP_OUT - RAMP_IN, 2, along), cf, if onRamp then TRAVERTINE else MARBLE, if onRamp then Enum.Material.Limestone else Enum.Material.Marble)
+			local cf = trackCF(mid, rampMid, rampTop(mid))
+				* CFrame.Angles(if onRamp then slope else 0, 0, 0)
+				* CFrame.new(0, -1, 0)
+			part(
+				"Ramp",
+				Vector3.new(RAMP_OUT - RAMP_IN, 2, along),
+				cf,
+				if onRamp then TRAVERTINE else MARBLE,
+				if onRamp then Enum.Material.Limestone else Enum.Material.Marble
+			)
 		end
 	end
 	local function railTop(deg: number): number
@@ -468,14 +693,36 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	end
 	arcWall("RampWall", RAMP_OUT + 0.75, RAMP_FROM, RAMP_END, floorY, railTop, 1.5, TRAVERTINE, Enum.Material.Limestone)
 	arcWall("RampWall", RAMP_IN - 0.75, RAMP_FROM, 194.5, floorY, railTop, 1.5, TRAVERTINE, Enum.Material.Limestone)
-	arcWall("RampWall", RAMP_IN - 0.75, 194.5, 197.5, floorY, flat(floorY + RAMP_H - 0.1), 1.5, TRAVERTINE, Enum.Material.Limestone)
+	arcWall(
+		"RampWall",
+		RAMP_IN - 0.75,
+		194.5,
+		197.5,
+		floorY,
+		flat(floorY + RAMP_H - 0.1),
+		1.5,
+		TRAVERTINE,
+		Enum.Material.Limestone
+	)
 	arcWall("RampWall", RAMP_IN - 0.75, 197.5, RAMP_END, floorY, railTop, 1.5, TRAVERTINE, Enum.Material.Limestone)
 	radialWall("RampEnd", RAMP_END + 0.4, PIT_R, RAMP_OUT + 1.5, floorY, floorY + RAMP_H + 9)
 	do
 		local n = 18
 		for i = 0, n - 1 do
 			local deg = RAMP_FROM - 1 + (i + 0.5) * (RAMP_END + 1.4 - RAMP_FROM) / n
-			local moat = ghost(blk("Moat", deg, (PIT_R + RAMP_IN - 1.5) / 2, floorY, floorY + 0.35, RAMP_IN - 1.5 - PIT_R, math.rad(56 / n) * RAMP_IN + 0.4, LAVA, Enum.Material.Neon))
+			local moat = ghost(
+				blk(
+					"Moat",
+					deg,
+					(PIT_R + RAMP_IN - 1.5) / 2,
+					floorY,
+					floorY + 0.35,
+					RAMP_IN - 1.5 - PIT_R,
+					math.rad(56 / n) * RAMP_IN + 0.4,
+					LAVA,
+					Enum.Material.Neon
+				)
+			)
 			moat.Transparency = 0.1
 		end
 	end
@@ -483,7 +730,17 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	local boulders: { Boulder } = {}
 	local function spawnBoulder()
 		local r = RAMP_IN + 6 + math.random(0, BOULDER_LANES - 1) * 10.5
-		local b = ghost(raw(fx, "Boulder", Vector3.one * BOULDER_SIZE, CFrame.new(at(RAMP_TOP - 1, r, rampTop(RAMP_TOP) + BOULDER_SIZE / 2)), STONE_DARK, Enum.Material.Slate, Enum.PartType.Ball))
+		local b = ghost(
+			raw(
+				fx,
+				"Boulder",
+				Vector3.one * BOULDER_SIZE,
+				CFrame.new(at(RAMP_TOP - 1, r, rampTop(RAMP_TOP) + BOULDER_SIZE / 2)),
+				STONE_DARK,
+				Enum.Material.Slate,
+				Enum.PartType.Ball
+			)
+		)
 		table.insert(boulders, { part = b, deg = RAMP_TOP - 1, r = r, spin = 0 })
 	end
 	brazier(at(RAMP_TOP, RAMP_IN + 3, floorY + RAMP_H))
@@ -493,7 +750,11 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	local deckY = floorY + RAMP_H
 	type Deck = { pos: Vector3, bars: { BasePart }, speed: number }
 	local decks: { Deck } = {}
-	local deckSpots = { { deg = 198, r = 88, bars = 1, speed = 2.2 }, { deg = 219, r = 62, bars = 2, speed = -1.9 }, { deg = 240, r = 88, bars = 1, speed = 3.0 } }
+	local deckSpots = {
+		{ deg = 198, r = 88, bars = 1, speed = 2.2 },
+		{ deg = 219, r = 62, bars = 2, speed = -1.9 },
+		{ deg = 240, r = 88, bars = 1, speed = 3.0 },
+	}
 	for _, spot in ipairs(deckSpots) do
 		local pos = at(spot.deg, spot.r, deckY)
 		drum("Deck", pos, deckY - 2, deckY, DECK_R * 2, MARBLE, Enum.Material.Marble)
@@ -513,12 +774,54 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	end
 	do
 		local bridgeStart = at(196, RAMP_IN - 1.5, deckY)
-		beam("Bridge", bridgeStart, edgeToward(decks[1].pos, bridgeStart, DECK_R - 1), 5, WOOD, Enum.Material.WoodPlanks)
-		beam("Bridge", edgeToward(decks[1].pos, decks[2].pos, DECK_R - 1), edgeToward(decks[2].pos, decks[1].pos, DECK_R - 1), 4, WOOD, Enum.Material.WoodPlanks)
-		beam("Bridge", edgeToward(decks[2].pos, decks[3].pos, DECK_R - 1), edgeToward(decks[3].pos, decks[2].pos, DECK_R - 1), 4, WOOD, Enum.Material.WoodPlanks)
-		beam("Bridge", edgeToward(decks[3].pos, towerPos, DECK_R - 1), edgeToward(towerPos, decks[3].pos, 8), 5, WOOD, Enum.Material.WoodPlanks)
-		part("Tower", Vector3.new(18, deckY - floorY, 18), trackCF(TOWER_DEG, TOWER_R, (deckY + floorY) / 2), MARBLE, Enum.Material.Marble)
-		ghost(part("TowerBand", Vector3.new(19, 1.2, 19), trackCF(TOWER_DEG, TOWER_R, deckY - 2.5), GOLD, Enum.Material.Metal))
+		beam(
+			"Bridge",
+			bridgeStart,
+			edgeToward(decks[1].pos, bridgeStart, DECK_R - 1),
+			5,
+			WOOD,
+			Enum.Material.WoodPlanks
+		)
+		beam(
+			"Bridge",
+			edgeToward(decks[1].pos, decks[2].pos, DECK_R - 1),
+			edgeToward(decks[2].pos, decks[1].pos, DECK_R - 1),
+			4,
+			WOOD,
+			Enum.Material.WoodPlanks
+		)
+		beam(
+			"Bridge",
+			edgeToward(decks[2].pos, decks[3].pos, DECK_R - 1),
+			edgeToward(decks[3].pos, decks[2].pos, DECK_R - 1),
+			4,
+			WOOD,
+			Enum.Material.WoodPlanks
+		)
+		beam(
+			"Bridge",
+			edgeToward(decks[3].pos, towerPos, DECK_R - 1),
+			edgeToward(towerPos, decks[3].pos, 8),
+			5,
+			WOOD,
+			Enum.Material.WoodPlanks
+		)
+		part(
+			"Tower",
+			Vector3.new(18, deckY - floorY, 18),
+			trackCF(TOWER_DEG, TOWER_R, (deckY + floorY) / 2),
+			MARBLE,
+			Enum.Material.Marble
+		)
+		ghost(
+			part(
+				"TowerBand",
+				Vector3.new(19, 1.2, 19),
+				trackCF(TOWER_DEG, TOWER_R, deckY - 2.5),
+				GOLD,
+				Enum.Material.Metal
+			)
+		)
 		local fwd = tangent(TOWER_DEG)
 		local top = towerPos + fwd * 9
 		local foot = Vector3.new(top.X, floorY + 0.2, top.Z) + fwd * 42
@@ -535,8 +838,11 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		jets[i] = {}
 		for j = 0, FIRE_SEGS - 1 do
 			local r = R_IN + (j + 0.5) * fireSegW
-			local nozzle = ghost(blk("FireGrate", deg, r, floorY, floorY + 0.3, fireSegW - 0.6, 2.4, IRON, Enum.Material.DiamondPlate))
-			local flame = ghost(blk("Flame", deg, r, floorY + 0.3, floorY + 8.5, fireSegW - 0.8, 1.6, LAVA, Enum.Material.Neon))
+			local nozzle = ghost(
+				blk("FireGrate", deg, r, floorY, floorY + 0.3, fireSegW - 0.6, 2.4, IRON, Enum.Material.DiamondPlate)
+			)
+			local flame =
+				ghost(blk("Flame", deg, r, floorY + 0.3, floorY + 8.5, fireSegW - 0.8, 1.6, LAVA, Enum.Material.Neon))
 			flame.Transparency = 1
 			local e = Instance.new("ParticleEmitter")
 			e.Texture = "rbxasset://textures/particles/fire_main.dds"
@@ -565,16 +871,37 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 	local stompW = (STOMP_OUT - STOMP_IN) / STOMP_COLS
 	for row, deg in ipairs(STOMP_ROWS) do
 		stompers[row] = {}
-		ghost(blk("CrushBeam", deg, (STOMP_IN + STOMP_OUT) / 2, floorY + STOMP_LIFT + 11, floorY + STOMP_LIFT + 13, STOMP_OUT - STOMP_IN, 3, WOOD, Enum.Material.Wood))
+		ghost(
+			blk(
+				"CrushBeam",
+				deg,
+				(STOMP_IN + STOMP_OUT) / 2,
+				floorY + STOMP_LIFT + 11,
+				floorY + STOMP_LIFT + 13,
+				STOMP_OUT - STOMP_IN,
+				3,
+				WOOD,
+				Enum.Material.Wood
+			)
+		)
 		for _, r in ipairs({ STOMP_IN + 1, STOMP_OUT - 1 }) do
 			ghost(blk("CrushPost", deg, r, floorY, floorY + STOMP_LIFT + 11, 2, 2, WOOD, Enum.Material.Wood))
 		end
 		for col = 0, STOMP_COLS - 1 do
 			local r = STOMP_IN + (col + 0.5) * stompW
 			local cf = trackCF(deg, r, floorY)
-			local shadow = ghost(part("CrushMark", Vector3.new(stompW - 1, 0.2, 13), cf * CFrame.new(0, 0.1, 0), STONE_DARK, Enum.Material.Slate))
+			local shadow = ghost(
+				part(
+					"CrushMark",
+					Vector3.new(stompW - 1, 0.2, 13),
+					cf * CFrame.new(0, 0.1, 0),
+					STONE_DARK,
+					Enum.Material.Slate
+				)
+			)
 			local block = dyn("Crusher", Vector3.new(stompW - 1, 10, 13), TRAVERTINE, Enum.Material.Marble)
-			stompers[row][col + 1] = { block = block, shadow = shadow, cf = cf, phase = row * 0.7 + col * 1.1, h = 1, state = 0 }
+			stompers[row][col + 1] =
+				{ block = block, shadow = shadow, cf = cf, phase = row * 0.7 + col * 1.1, h = 1, state = 0 }
 		end
 	end
 
@@ -673,7 +1000,13 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 			ctx.Eliminate(player)
 			return false
 		end
-		statusMsg = player.Name .. " got hit by the " .. what .. "! " .. left .. (if left == 1 then " life" else " lives") .. " left"
+		statusMsg = player.Name
+			.. " got hit by the "
+			.. what
+			.. "! "
+			.. left
+			.. (if left == 1 then " life" else " lives")
+			.. " left"
 		statusUntil = now + 1.5
 		return true
 	end
@@ -742,7 +1075,10 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 			for _, row in ipairs(pads) do
 				for _, pd in ipairs(row) do
 					local t = (clock + pd.phase) % SPIKE_CYCLE
-					local state = if t >= SPIKE_CYCLE - SPIKE_UP then 2 elseif t >= SPIKE_CYCLE - SPIKE_UP - SPIKE_WARN then 1 else 0
+					local state = if t >= SPIKE_CYCLE - SPIKE_UP
+						then 2
+						elseif t >= SPIKE_CYCLE - SPIKE_UP - SPIKE_WARN then 1
+						else 0
 					if state ~= pd.state then
 						pd.state = state
 						pd.pad.Color = if state == 0 then IRON elseif state == 1 then AMBER else WARN
@@ -797,7 +1133,11 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		for _, deck in ipairs(decks) do
 			for n, bar in ipairs(deck.bars) do
 				local th = clock * deck.speed + (n - 1) * math.pi / #deck.bars
-				bar.CFrame = CFrame.fromMatrix(deck.pos + off + Vector3.new(0, 1.6, 0), Vector3.new(math.cos(th), 0, math.sin(th)), Vector3.yAxis)
+				bar.CFrame = CFrame.fromMatrix(
+					deck.pos + off + Vector3.new(0, 1.6, 0),
+					Vector3.new(math.cos(th), 0, math.sin(th)),
+					Vector3.yAxis
+				)
 			end
 		end
 
@@ -806,7 +1146,10 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 		for i, line in ipairs(jets) do
 			for j, jet in ipairs(line) do
 				local on = running and fireOn(i, j - 1, fireK)
-				local state = if on then 2 elseif running and fireFrac > 0.6 and fireOn(i, j - 1, fireK + 1) then 1 else 0
+				local state = if on
+					then 2
+					elseif running and fireFrac > 0.6 and fireOn(i, j - 1, fireK + 1) then 1
+					else 0
 				if state ~= jet.state then
 					jet.state = state
 					jet.flame.Transparency = if state == 2 then 0.45 else 1
@@ -869,13 +1212,18 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 				local deg = angleOf(p)
 				local r = math.sqrt(p.X * p.X + p.Z * p.Z)
 				local inPit = p.Y < floorY - 12 and r < PIT_R + 3
-				local inMoat = deg > RAMP_FROM - 1 and deg < RAMP_END + 0.4 and r > PIT_R and r < RAMP_IN - 1.5 and p.Y < floorY + 6
+				local inMoat = deg > RAMP_FROM - 1
+					and deg < RAMP_END + 0.4
+					and r > PIT_R
+					and r < RAMP_IN - 1.5
+					and p.Y < floorY + 6
 				if inPit or inMoat then
 					fall(player, deg, p)
 				elseif not running then
 					continue
 				elseif deg >= SPIKE_FROM and deg < SPIKE_TO and r >= R_IN and r < R_OUT then
-					local pd = pads[math.floor((deg - SPIKE_FROM) / spikeRowDeg) + 1][math.floor((r - R_IN) / spikeColW) + 1]
+					local pd =
+						pads[math.floor((deg - SPIKE_FROM) / spikeRowDeg) + 1][math.floor((r - R_IN) / spikeColW) + 1]
 					if pd and pd.state == 2 and p.Y < floorY + 6.5 then
 						hit(player, backPush(deg) + Vector3.new(0, 15, 0), "spikes")
 					end
@@ -895,8 +1243,16 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 							if math.abs(lp.X) < 5 and math.abs(lp.Y) < 4.3 and math.abs(lp.Z) < 1.9 then
 								local vel = math.cos(clock * 2 * math.pi / BLADE_PERIOD + b.phase)
 								local swingDir = b.blade.CFrame.ZVector
-								local dir = if math.abs(vel) > 0.2 then swingDir * math.sign(vel) else swingDir * math.sign(lp.Z + 0.001)
-								hit(player, Vector3.new(dir.X, 0, dir.Z).Unit * PUSH_BACK - tangent(b.deg) * 14 + Vector3.new(0, PUSH_UP, 0), "blade")
+								local dir = if math.abs(vel) > 0.2
+									then swingDir * math.sign(vel)
+									else swingDir * math.sign(lp.Z + 0.001)
+								hit(
+									player,
+									Vector3.new(dir.X, 0, dir.Z).Unit * PUSH_BACK
+										- tangent(b.deg) * 14
+										+ Vector3.new(0, PUSH_UP, 0),
+									"blade"
+								)
 							end
 						end
 					end
@@ -1006,7 +1362,15 @@ function GladiatorGauntlet.Run(ctx: any): { Player }
 				ctx.SetStatus(statusMsg)
 			else
 				local pct = math.clamp(math.floor((best - START_DEG) / (FINISH_DEG - START_DEG) * 100), 0, 99)
-				ctx.SetStatus(string.format("Run the Gauntlet! Leader: %s (%d%%) | %d left | %ds", if leader then leader.Name else "-", pct, alive, math.max(0, math.ceil(ROUND_LIMIT - t))))
+				ctx.SetStatus(
+					string.format(
+						"Run the Gauntlet! Leader: %s (%d%%) | %d left | %ds",
+						if leader then leader.Name else "-",
+						pct,
+						alive,
+						math.max(0, math.ceil(ROUND_LIMIT - t))
+					)
+				)
 			end
 			task.wait(0.1)
 		end

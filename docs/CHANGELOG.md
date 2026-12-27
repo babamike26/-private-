@@ -12,6 +12,25 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (13:47 PT) - J-Rose + Codex
+
+### Weekly roundup (repo, #142)
+
+docs/MINOR-ERRORS.md added (0 -> 5 patterns, 5 open errors, 2 closed). Checked against the brief.
+
+### StyLua formatting (repo, #142)
+
+13 files failing -> 0 in scope. Under src/client, formatted AdminClient, BuildBattleClient, CameraFocusClient,
+FlagWaver, LavaFX and MedusaClient. Under src/minigames, formatted FallingTiles, GladiatorGauntlet, MedusaGaze,
+OlympusRoll, PlagueTouch, RaceToTheEnd and SharkPlatform. StyLua --check and Rojo build passed.
+
+### Repeated conditions (repo, #142)
+
+src/client/BuildBattleClient.client.luau and src/minigames/FallingTiles.luau each went from 2 identical
+branches -> 1. Both team boundaries, missing-root elimination and the 1.2-second burn delay are unchanged.
+Two focused temporary Lune tests passed. Offline Selene with the Luau library passed on both files with
+undefined_variable and shadowing disabled. No Studio or gameplay observations for this roundup.
+
 ## Dec 27, 2026 (13:25 PT) - J-Rose + Codex
 
 ### Falling Tiles ground detection (repo, #137)

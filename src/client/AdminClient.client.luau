@@ -24,10 +24,18 @@ end
 -- Reads W/A/S/D (and arrow keys) as a direction relative to the camera
 local function getMoveVector()
 	local v = Vector3.zero
-	if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then v += Vector3.new(0, 0, -1) end
-	if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then v += Vector3.new(0, 0, 1) end
-	if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then v += Vector3.new(-1, 0, 0) end
-	if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then v += Vector3.new(1, 0, 0) end
+	if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
+		v += Vector3.new(0, 0, -1)
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
+		v += Vector3.new(0, 0, 1)
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then
+		v += Vector3.new(-1, 0, 0)
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then
+		v += Vector3.new(1, 0, 0)
+	end
 	if v.Magnitude > 0 then
 		v = v.Unit
 	end
@@ -83,16 +91,66 @@ end
 
 local DESTINATIONS = {
 	{ "Emperor's Box", boxPosition },
-	{ "Arena floor (center)", function() return Vector3.new(0, 8, 0) end },
-	{ "Top of the Colosseum", function() return Vector3.new(0, 195, -363) end },
-	{ "Outside the south gate", function() return Vector3.new(0, 6, -420) end },
-	{ "Triumphal arch", function() return topOf({ "RomeCity", "Avenue", "ArchStatue" }) end },
-	{ "Temple of Jupiter", function() return topOf({ "RomeCity", "Temples", "TempleOfJupiter" }) end },
-	{ "Palace", function() return topOf({ "RomeCity", "Temples", "Palace" }) end },
-	{ "Pantheon", function() return topOf({ "RomeCity", "Temples", "Pantheon" }) end },
-	{ "Watchtower", function() return topOf({ "RomeCity", "Watchtower", "Platform" }) end },
-	{ "Aqueduct", function() return topOf({ "RomeCity", "Aqueduct", "WaterTower" }) end },
-	{ "Colosseum aqueduct", function() return topOf({ "RomeCity", "ColosseumAqueduct", "Castellum" }) end },
+	{
+		"Arena floor (center)",
+		function()
+			return Vector3.new(0, 8, 0)
+		end,
+	},
+	{
+		"Top of the Colosseum",
+		function()
+			return Vector3.new(0, 195, -363)
+		end,
+	},
+	{
+		"Outside the south gate",
+		function()
+			return Vector3.new(0, 6, -420)
+		end,
+	},
+	{
+		"Triumphal arch",
+		function()
+			return topOf({ "RomeCity", "Avenue", "ArchStatue" })
+		end,
+	},
+	{
+		"Temple of Jupiter",
+		function()
+			return topOf({ "RomeCity", "Temples", "TempleOfJupiter" })
+		end,
+	},
+	{
+		"Palace",
+		function()
+			return topOf({ "RomeCity", "Temples", "Palace" })
+		end,
+	},
+	{
+		"Pantheon",
+		function()
+			return topOf({ "RomeCity", "Temples", "Pantheon" })
+		end,
+	},
+	{
+		"Watchtower",
+		function()
+			return topOf({ "RomeCity", "Watchtower", "Platform" })
+		end,
+	},
+	{
+		"Aqueduct",
+		function()
+			return topOf({ "RomeCity", "Aqueduct", "WaterTower" })
+		end,
+	},
+	{
+		"Colosseum aqueduct",
+		function()
+			return topOf({ "RomeCity", "ColosseumAqueduct", "Castellum" })
+		end,
+	},
 }
 
 -- ===== The on-screen panel =====
@@ -193,7 +251,9 @@ end
 local flyAtt, flyVel, flyAlign
 local function removeFlyMovers()
 	for _, inst in ipairs({ flyVel, flyAlign, flyAtt }) do
-		if inst then inst:Destroy() end
+		if inst then
+			inst:Destroy()
+		end
 	end
 	flyAtt, flyVel, flyAlign = nil, nil, nil
 end
@@ -322,8 +382,12 @@ end)
 
 addLabel("ADMIN MODE")
 addLabel("You're out of the rounds")
-flyButton = addButton("Fly", function() setFly(not flying) end)
-noclipButton = addButton("Walk through walls", function() setNoclip(not noclip) end)
+flyButton = addButton("Fly", function()
+	setFly(not flying)
+end)
+noclipButton = addButton("Walk through walls", function()
+	setNoclip(not noclip)
+end)
 speedButton = addButton("Fly speed", function()
 	speedIndex = speedIndex % #FLY_SPEEDS + 1
 	refreshButtons()

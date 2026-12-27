@@ -98,7 +98,8 @@ local BASE_R = 194 -- the rock's foot (under the clouds) flares out to this
 -- ===== the arena floor: after the pit doors, the sand rings slide out into each other over the lava, so the mountain can fill the arena =====
 local PIT_R = 109.3 -- the lava pit under the pit doors
 -- the floor that slides open, from the middle out (the real pit doors are hidden and these rings cover the pit)
-local FALL_RINGS = { { 0, 20 }, { 20, 50 }, { 50, 80 }, { 80, PIT_R }, { PIT_R, 140 }, { 140, 170 }, { 170, 200 }, { 200, 220 } }
+local FALL_RINGS =
+	{ { 0, 20 }, { 20, 50 }, { 50, 80 }, { 80, PIT_R }, { PIT_R, 140 }, { 140, 170 }, { 170, 200 }, { 200, 220 } }
 local FALL_OUTER = 220 -- lava out to here, the foot of the arena wall: the whole floor goes (only a lip to SAND_OUTER stays)
 local SAND_OUTER = 221
 local SAND_BOTTOM, SAND_TOP = -0.4, 1.0 -- same height as the SandCollision blocks
@@ -141,7 +142,6 @@ local LIGHTNING = Color3.fromRGB(120, 220, 255)
 local FIRE = Color3.fromRGB(255, 120, 20)
 local CLOUD = Color3.fromRGB(250, 250, 255)
 local CLOUD_SHADE = Color3.fromRGB(204, 204, 224)
-
 
 local function part(
 	parent: Instance,
@@ -322,7 +322,6 @@ local function explode(at: Vector3, parent: Instance)
 	end)
 end
 
-
 -- ===== tiled arena floor, so the sand rings can fall (after HotPotatoTorch / ChariotDodge) =====
 -- The real sand is hidden and swapped for a tiled copy; the rings fall into a lava lake built under them, and
 -- cleanup puts the real sand back exactly as it was.
@@ -435,7 +434,18 @@ local function buildTiledFloor(parent: Instance): Floor
 	-- wide enough that no gaps open between the tiles as they spread out to the last ring
 	local wide = 2 * FALL_OUTER * math.sin(math.pi / TILE_COUNT) + 0.3
 	for i, ring in ipairs(FALL_RINGS) do
-		local tiles = tileRing(f, "FloorPanel", ring[1], ring[2], SAND_BOTTOM, SAND_TOP, sand, sandColor, Enum.Material.Sand, true)
+		local tiles = tileRing(
+			f,
+			"FloorPanel",
+			ring[1],
+			ring[2],
+			SAND_BOTTOM,
+			SAND_TOP,
+			sand,
+			sandColor,
+			Enum.Material.Sand,
+			true
+		)
 		local r: Ring = { tiles = {}, closed = {}, out = {}, inner = ring[1], sand = {} }
 		for n, t in ipairs(tiles) do
 			t.Size = Vector3.new(wide, t.Size.Y, t.Size.Z)
@@ -458,7 +468,18 @@ local function buildTiledFloor(parent: Instance): Floor
 		end
 		rings[i] = r
 	end
-	tileRing(f, "SandTile", FALL_OUTER, SAND_OUTER, SAND_BOTTOM, SAND_TOP + 0.15, sand, sandColor, Enum.Material.Sand, true)
+	tileRing(
+		f,
+		"SandTile",
+		FALL_OUTER,
+		SAND_OUTER,
+		SAND_BOTTOM,
+		SAND_TOP + 0.15,
+		sand,
+		sandColor,
+		Enum.Material.Sand,
+		true
+	)
 	-- the lava lake under the rings; it joins the pit's lava once the old pit wall is hidden
 	local floorFolder = getFloor()
 	local pit = floorFolder and floorFolder:FindFirstChild("LavaPit")
@@ -473,9 +494,35 @@ local function buildTiledFloor(parent: Instance): Floor
 		end
 	end
 	-- (a touch below the pit's own lava, so the two never flicker where they meet)
-	tileRing(f, "LakeLava", PIT_R - 0.3, FALL_OUTER + 0.5, -48, -40.15, nil, Color3.fromRGB(255, 90, 15), Enum.Material.CrackedLava, false)
+	tileRing(
+		f,
+		"LakeLava",
+		PIT_R - 0.3,
+		FALL_OUTER + 0.5,
+		-48,
+		-40.15,
+		nil,
+		Color3.fromRGB(255, 90, 15),
+		Enum.Material.CrackedLava,
+		false
+	)
 	local lights = {}
-	for i, t in ipairs(tileRing(f, "LakeWall", FALL_OUTER, FALL_OUTER + 1.5, -50, -0.45, wallRef, Color3.fromRGB(60, 45, 40), Enum.Material.Basalt, true)) do
+	for i, t in
+		ipairs(
+			tileRing(
+				f,
+				"LakeWall",
+				FALL_OUTER,
+				FALL_OUTER + 1.5,
+				-50,
+				-0.45,
+				wallRef,
+				Color3.fromRGB(60, 45, 40),
+				Enum.Material.Basalt,
+				true
+			)
+		)
+	do
 		if i % 8 == 0 then
 			local l = Instance.new("PointLight")
 			l.Range = 50
@@ -486,7 +533,18 @@ local function buildTiledFloor(parent: Instance): Floor
 			table.insert(lights, l)
 		end
 	end
-	tileRing(f, "LakeBed", PIT_R - 2, FALL_OUTER + 1.5, -50, -48, nil, Color3.fromRGB(40, 30, 25), Enum.Material.Basalt, true)
+	tileRing(
+		f,
+		"LakeBed",
+		PIT_R - 2,
+		FALL_OUTER + 1.5,
+		-50,
+		-48,
+		nil,
+		Color3.fromRGB(40, 30, 25),
+		Enum.Material.Basalt,
+		true
+	)
 	-- swap: hide the real sand, its patterns and props, turn off the real collision
 	if sand then
 		hide(sand)
@@ -498,7 +556,10 @@ local function buildTiledFloor(parent: Instance): Floor
 	local function ride(d: BasePart, dir: Vector3?)
 		table.insert(saved, { inst = d, transparency = d.Transparency, collide = d.CanCollide })
 		d.CanCollide = false
-		table.insert(movers, { inst = d, cf = d.CFrame, dir = dir, ext = math.max(d.Size.X, d.Size.Z) / 2, tr = d.Transparency })
+		table.insert(
+			movers,
+			{ inst = d, cf = d.CFrame, dir = dir, ext = math.max(d.Size.X, d.Size.Z) / 2, tr = d.Transparency }
+		)
 	end
 	if patterns then
 		for _, d in ipairs(patterns:GetDescendants()) do
@@ -649,7 +710,6 @@ local function buildTiledFloor(parent: Instance): Floor
 
 	return { restore = restore, open = open, close = close }
 end
-
 
 -- ===== the track path =====
 -- Returns the road's centreline (top surface) as samples SEG_LEN apart: sample 1 is the middle of the summit
@@ -958,7 +1018,10 @@ local function layChains(c: Chains, hub: Vector3)
 			local t = (i - 0.5) / n
 			local pos = a + d * t - Vector3.new(0, sag * 4 * t * (1 - t), 0)
 			local tangent = d - Vector3.new(0, sag * 4 * (1 - 2 * t), 0)
-			table.insert(cfs, CFrame.lookAt(pos, pos + tangent) * CFrame.Angles(0, 0, if i % 2 == 0 then math.pi / 2 else 0))
+			table.insert(
+				cfs,
+				CFrame.lookAt(pos, pos + tangent) * CFrame.Angles(0, 0, if i % 2 == 0 then math.pi / 2 else 0)
+			)
 		end
 	end
 	workspace:BulkMoveTo(c.parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
@@ -970,8 +1033,8 @@ type HiddenRig = { restore: () -> () }
 local function hideRig(rig: Rig): HiddenRig
 	local saved: { { inst: Instance, prop: string, value: any } } = {}
 	local function set(inst: Instance, prop: string, value: any)
-		table.insert(saved, { inst = inst, prop = prop, value = (inst :: any)[prop] })
-		;(inst :: any)[prop] = value
+		table.insert(saved, { inst = inst, prop = prop, value = (inst :: any)[prop] });
+		(inst :: any)[prop] = value
 	end
 	for _, p in ipairs(rig.hidden) do
 		set(p, "Transparency", 1)
@@ -997,7 +1060,15 @@ local function hideRig(rig: Rig): HiddenRig
 end
 
 -- a vertical cylinder (Roblox cylinders lie along X, so turn it upright)
-local function cylinder(parent: Instance, name: string, radius: number, height: number, center: Vector3, color: Color3, mat: Enum.Material): Part
+local function cylinder(
+	parent: Instance,
+	name: string,
+	radius: number,
+	height: number,
+	center: Vector3,
+	color: Color3,
+	mat: Enum.Material
+): Part
 	local c = part(
 		parent,
 		name,
@@ -1016,9 +1087,31 @@ local function solid(p: BasePart)
 end
 
 -- a fluted marble column standing on `base` (its foot), with a base and a capital; returns the shaft
-local function column(parent: Instance, base: Vector3, height: number, radius: number, isSolid: boolean, gilded: boolean?): Part
-	local plinth = part(parent, "ColumnBase", Vector3.new(radius * 2.6, 0.8, radius * 2.6), CFrame.new(base + Vector3.new(0, 0.4, 0)), MARBLE_DARK, Enum.Material.Marble)
-	local shaft = cylinder(parent, "Column", radius, height - 1.8, base + Vector3.new(0, 0.8 + (height - 1.8) / 2, 0), MARBLE, Enum.Material.Marble)
+local function column(
+	parent: Instance,
+	base: Vector3,
+	height: number,
+	radius: number,
+	isSolid: boolean,
+	gilded: boolean?
+): Part
+	local plinth = part(
+		parent,
+		"ColumnBase",
+		Vector3.new(radius * 2.6, 0.8, radius * 2.6),
+		CFrame.new(base + Vector3.new(0, 0.4, 0)),
+		MARBLE_DARK,
+		Enum.Material.Marble
+	)
+	local shaft = cylinder(
+		parent,
+		"Column",
+		radius,
+		height - 1.8,
+		base + Vector3.new(0, 0.8 + (height - 1.8) / 2, 0),
+		MARBLE,
+		Enum.Material.Marble
+	)
 	local cap = part(
 		parent,
 		"Capital",
@@ -1038,8 +1131,22 @@ end
 -- a crimson SPQR banner with a gold rod and fringe; `cf` is its middle, the lettered face towards LookVector
 local function banner(parent: Instance, cf: CFrame, w: number, h: number)
 	local cloth = part(parent, "Banner", Vector3.new(w, h, 0.15), cf, CRIMSON, Enum.Material.Fabric)
-	part(parent, "BannerRod", Vector3.new(w + 0.8, 0.3, 0.3), cf * CFrame.new(0, h / 2 + 0.15, 0), GOLD, Enum.Material.Metal)
-	part(parent, "BannerFringe", Vector3.new(w, 0.35, 0.2), cf * CFrame.new(0, -h / 2 - 0.15, 0), GOLD, Enum.Material.Fabric)
+	part(
+		parent,
+		"BannerRod",
+		Vector3.new(w + 0.8, 0.3, 0.3),
+		cf * CFrame.new(0, h / 2 + 0.15, 0),
+		GOLD,
+		Enum.Material.Metal
+	)
+	part(
+		parent,
+		"BannerFringe",
+		Vector3.new(w, 0.35, 0.2),
+		cf * CFrame.new(0, -h / 2 - 0.15, 0),
+		GOLD,
+		Enum.Material.Fabric
+	)
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "SPQR"
 	gui.Face = Enum.NormalId.Front
@@ -1066,7 +1173,16 @@ end
 -- buildings and cuts the rock to the box's back, so a building can't clip into anything.
 
 -- a gable roof (two wedges) over the full width, from z0 to z1, its ridge `pedH` above `y`
-local function gableRoof(parent: Instance, cf: CFrame, hw: number, y: number, z0: number, z1: number, pedH: number, color: Color3)
+local function gableRoof(
+	parent: Instance,
+	cf: CFrame,
+	hw: number,
+	y: number,
+	z0: number,
+	z1: number,
+	pedH: number,
+	color: Color3
+)
 	for _, side in ipairs({ -1, 1 }) do
 		local wedge = Instance.new("WedgePart")
 		wedge.Name = "Roof"
@@ -1075,7 +1191,9 @@ local function gableRoof(parent: Instance, cf: CFrame, hw: number, y: number, z0
 		wedge.CanTouch = false
 		wedge.CanQuery = false
 		wedge.Size = Vector3.new(z1 - z0, pedH, hw)
-		wedge.CFrame = cf * CFrame.new(side * hw / 2, y + pedH / 2, (z0 + z1) / 2) * CFrame.Angles(0, side * -math.pi / 2, 0)
+		wedge.CFrame = cf
+			* CFrame.new(side * hw / 2, y + pedH / 2, (z0 + z1) / 2)
+			* CFrame.Angles(0, side * -math.pi / 2, 0)
 		wedge.Color = color
 		wedge.Material = Enum.Material.Slate
 		wedge.Parent = parent
@@ -1098,7 +1216,14 @@ local function cliffTemple(parent: Instance, cf: CFrame, hw: number, d: number, 
 	local colH = h - P - E - pedH - 1.2
 	-- the step at the front and the podium behind it (the podium runs 1 stud into the rock below, so it never floats)
 	part(model, "Step", Vector3.new(hw * 2 - 4, 1.6, 1.2), at(0, -0.2, 0.6), MARBLE_DARK, Enum.Material.Marble)
-	part(model, "Podium", Vector3.new(hw * 2, P + 1, d - 1.2), at(0, (P - 1) / 2, 1.2 + (d - 1.2) / 2), MARBLE_DARK, Enum.Material.Marble)
+	part(
+		model,
+		"Podium",
+		Vector3.new(hw * 2, P + 1, d - 1.2),
+		at(0, (P - 1) / 2, 1.2 + (d - 1.2) / 2),
+		MARBLE_DARK,
+		Enum.Material.Marble
+	)
 	-- the front columns
 	local n = if hw >= 12 then 6 else 4
 	local r = math.clamp(hw * 2 / (n * 5), 0.8, 1.3)
@@ -1108,16 +1233,44 @@ local function cliffTemple(parent: Instance, cf: CFrame, hw: number, d: number, 
 	end
 	-- the cella: from behind the porch to the back of the box, as wide as the podium
 	local cz0 = 3 + r * 1.4 + 1.6
-	part(model, "Cella", Vector3.new(hw * 2 - 1, colH, d - cz0 - 0.3), at(0, P + colH / 2, cz0 + (d - cz0 - 0.3) / 2), MARBLE_SHADE, Enum.Material.Marble)
-	part(model, "Door", Vector3.new(3.2, math.min(colH * 0.62, 8), 0.3), at(0, P + math.min(colH * 0.62, 8) / 2, cz0 - 0.1), WOOD, Enum.Material.Wood)
+	part(
+		model,
+		"Cella",
+		Vector3.new(hw * 2 - 1, colH, d - cz0 - 0.3),
+		at(0, P + colH / 2, cz0 + (d - cz0 - 0.3) / 2),
+		MARBLE_SHADE,
+		Enum.Material.Marble
+	)
+	part(
+		model,
+		"Door",
+		Vector3.new(3.2, math.min(colH * 0.62, 8), 0.3),
+		at(0, P + math.min(colH * 0.62, 8) / 2, cz0 - 0.1),
+		WOOD,
+		Enum.Material.Wood
+	)
 	for _, side in ipairs({ -1, 1 }) do
 		banner(model, at(side * 3.6, P + colH * 0.55, cz0 - 0.2), 2, math.min(colH * 0.45, 7))
 	end
 	-- entablature: architrave with a gold frieze, then the cornice
 	local top = P + colH
-	part(model, "Architrave", Vector3.new(hw * 2 - 0.4, 1.2, d - 1.4), at(0, top + 0.6, 1.2 + (d - 1.4) / 2), MARBLE, Enum.Material.Marble)
+	part(
+		model,
+		"Architrave",
+		Vector3.new(hw * 2 - 0.4, 1.2, d - 1.4),
+		at(0, top + 0.6, 1.2 + (d - 1.4) / 2),
+		MARBLE,
+		Enum.Material.Marble
+	)
 	part(model, "Frieze", Vector3.new(hw * 2 - 0.3, 0.45, 0.2), at(0, top + 0.75, 1.1), GOLD, Enum.Material.Metal)
-	part(model, "Cornice", Vector3.new(hw * 2, 0.6, d - 0.8), at(0, top + 1.5, 0.8 + (d - 0.8) / 2), MARBLE, Enum.Material.Marble)
+	part(
+		model,
+		"Cornice",
+		Vector3.new(hw * 2, 0.6, d - 0.8),
+		at(0, top + 1.5, 0.8 + (d - 0.8) / 2),
+		MARBLE,
+		Enum.Material.Marble
+	)
 	-- the gable roof and a gold acroterion on the front of the ridge
 	gableRoof(model, cf, hw, top + E, 0.8, d, pedH, ROOF)
 	part(model, "Acroterion", Vector3.new(1, 1.2, 1), at(0, top + E + pedH + 0.6, 1.3), GOLD, Enum.Material.Metal)
@@ -1138,7 +1291,14 @@ local function cliffTholos(parent: Instance, cf: CFrame, h: number)
 	part(model, "Step", Vector3.new(7, 1.6, 1.4), cf * CFrame.new(0, -0.2, 0.7), MARBLE_DARK, Enum.Material.Marble)
 	cylinder(model, "Podium", 7.4, P + 1, at(0, (P - 1) / 2, cz), MARBLE_DARK, Enum.Material.Marble)
 	cylinder(model, "Cella", 4, colH, at(0, P + colH / 2, cz), MARBLE_SHADE, Enum.Material.Marble)
-	part(model, "Door", Vector3.new(2.2, math.min(colH * 0.6, 6), 0.3), cf * CFrame.new(0, P + math.min(colH * 0.6, 6) / 2, cz - 4.05), WOOD, Enum.Material.Wood)
+	part(
+		model,
+		"Door",
+		Vector3.new(2.2, math.min(colH * 0.6, 6), 0.3),
+		cf * CFrame.new(0, P + math.min(colH * 0.6, 6) / 2, cz - 4.05),
+		WOOD,
+		Enum.Material.Wood
+	)
 	for k = 0, 9 do
 		local a = (k + 0.5) / 10 * 2 * math.pi
 		column(model, at(math.cos(a) * 6, P, cz + math.sin(a) * 6), colH, 0.55, false, k % 2 == 0)
@@ -1169,16 +1329,45 @@ local function cliffExedra(parent: Instance, cf: CFrame, h: number)
 		local seg = 8 * math.pi / segs * 1.1
 		local wcf = cf * CFrame.new(x, 0.4 + wallH / 2, z) * CFrame.Angles(0, -th + math.pi / 2, 0)
 		part(model, "ExedraWall", Vector3.new(seg, wallH, 1), wcf, MARBLE, Enum.Material.Marble)
-		part(model, "ExedraCoping", Vector3.new(seg + 0.2, 0.4, 1.3), wcf * CFrame.new(0, wallH / 2 + 0.2, 0), GOLD, Enum.Material.Metal)
-		part(model, "Bench", Vector3.new(seg, 1, 1.2), cf * CFrame.new(math.cos(th) * 6.8, 0.9, 1 + math.sin(th) * 6.1) * CFrame.Angles(0, -th + math.pi / 2, 0), MARBLE_DARK, Enum.Material.Marble)
+		part(
+			model,
+			"ExedraCoping",
+			Vector3.new(seg + 0.2, 0.4, 1.3),
+			wcf * CFrame.new(0, wallH / 2 + 0.2, 0),
+			GOLD,
+			Enum.Material.Metal
+		)
+		part(
+			model,
+			"Bench",
+			Vector3.new(seg, 1, 1.2),
+			cf * CFrame.new(math.cos(th) * 6.8, 0.9, 1 + math.sin(th) * 6.1) * CFrame.Angles(0, -th + math.pi / 2, 0),
+			MARBLE_DARK,
+			Enum.Material.Marble
+		)
 	end
 	-- three statues standing in front of the wall
 	for _, x in ipairs({ -4.5, 0, 4.5 }) do
 		local z = 1 + math.sqrt(math.max(0, 64 - x * x)) * 0.9 - 3.4
 		local base = cf * CFrame.new(x, 0.4, z)
-		part(model, "Pedestal", Vector3.new(1.8, 1.6, 1.8), base * CFrame.new(0, 0.8, 0), MARBLE_DARK, Enum.Material.Marble)
+		part(
+			model,
+			"Pedestal",
+			Vector3.new(1.8, 1.6, 1.8),
+			base * CFrame.new(0, 0.8, 0),
+			MARBLE_DARK,
+			Enum.Material.Marble
+		)
 		part(model, "StatueRobe", Vector3.new(1.4, 3.2, 1), base * CFrame.new(0, 3.2, 0), MARBLE, Enum.Material.Marble)
-		part(model, "StatueHead", Vector3.new(0.9, 0.9, 0.9), base * CFrame.new(0, 5.25, 0), MARBLE, Enum.Material.Marble, Enum.PartType.Ball)
+		part(
+			model,
+			"StatueHead",
+			Vector3.new(0.9, 0.9, 0.9),
+			base * CFrame.new(0, 5.25, 0),
+			MARBLE,
+			Enum.Material.Marble,
+			Enum.PartType.Ball
+		)
 	end
 	return model
 end
@@ -1198,8 +1387,17 @@ local function cliffTheatre(parent: Instance, cf: CFrame)
 			local th = (k + 0.5) / segs * math.pi -- 0..pi, the bowl opens towards the road
 			local hh = tier * 1.1
 			local segLen = rho * math.pi / segs * 1.12
-			local seatCf = center * CFrame.new(math.cos(th) * rho, hh / 2, math.sin(th) * rho) * CFrame.Angles(0, -th + math.pi / 2, 0)
-			part(model, "Seat", Vector3.new(segLen, hh, 1.9), seatCf, if tier % 2 == 0 then MARBLE else MARBLE_DARK, Enum.Material.Marble)
+			local seatCf = center
+				* CFrame.new(math.cos(th) * rho, hh / 2, math.sin(th) * rho)
+				* CFrame.Angles(0, -th + math.pi / 2, 0)
+			part(
+				model,
+				"Seat",
+				Vector3.new(segLen, hh, 1.9),
+				seatCf,
+				if tier % 2 == 0 then MARBLE else MARBLE_DARK,
+				Enum.Material.Marble
+			)
 		end
 	end
 	for k = 0, 8 do
@@ -1214,11 +1412,27 @@ end
 -- a Mediterranean cypress: a thin trunk and three stacked dark cones (cylinders and balls)
 local function cypress(parent: Instance, base: Vector3, height: number)
 	local r = height * 0.13
-	cylinder(parent, "Trunk", r * 0.3, height * 0.25, base + Vector3.new(0, height * 0.12, 0), Color3.fromRGB(70, 52, 38), Enum.Material.Wood)
+	cylinder(
+		parent,
+		"Trunk",
+		r * 0.3,
+		height * 0.25,
+		base + Vector3.new(0, height * 0.12, 0),
+		Color3.fromRGB(70, 52, 38),
+		Enum.Material.Wood
+	)
 	for k = 0, 2 do
 		local f = 1 - k * 0.28
 		local y = height * (0.32 + k * 0.22)
-		local leaf = part(parent, "Pine", Vector3.new(r * 2 * f, height * 0.42, r * 2 * f), CFrame.new(base + Vector3.new(0, y, 0)), if k % 2 == 0 then PINE else PINE_LIGHT, Enum.Material.Grass, Enum.PartType.Ball)
+		local leaf = part(
+			parent,
+			"Pine",
+			Vector3.new(r * 2 * f, height * 0.42, r * 2 * f),
+			CFrame.new(base + Vector3.new(0, y, 0)),
+			if k % 2 == 0 then PINE else PINE_LIGHT,
+			Enum.Material.Grass,
+			Enum.PartType.Ball
+		)
 		leaf.CastShadow = true
 	end
 end
@@ -1226,7 +1440,17 @@ end
 -- a round Roman arch of stone blocks; `cf` is the middle of the opening at its foot (RightVector across the
 -- opening, UpVector up). The arch springs at `springY` and spans `span`; with `fillTo`, the wall above it is
 -- filled up to that height (the spandrels), so it reads as an arcade wall and not a loose ring
-local function arch(parent: Instance, cf: CFrame, span: number, springY: number, thick: number, depth: number, color: Color3, mat: Enum.Material, fillTo: number?)
+local function arch(
+	parent: Instance,
+	cf: CFrame,
+	span: number,
+	springY: number,
+	thick: number,
+	depth: number,
+	color: Color3,
+	mat: Enum.Material,
+	fillTo: number?
+)
 	local r = span / 2
 	local n = math.max(5, math.floor(span * 0.6) + 1)
 	if n % 2 == 0 then
@@ -1252,7 +1476,14 @@ local function arch(parent: Instance, cf: CFrame, span: number, springY: number,
 			local yTop = springY + math.min(math.sin(a0), math.sin(a1)) * (r + thick)
 			local h = fillTo - yTop
 			if h > 0.2 then
-				part(parent, "Spandrel", Vector3.new(math.abs(x1 - x0) + 0.1, h, depth * 0.85), cf * CFrame.new((x0 + x1) / 2, yTop + h / 2, 0), color, mat)
+				part(
+					parent,
+					"Spandrel",
+					Vector3.new(math.abs(x1 - x0) + 0.1, h, depth * 0.85),
+					cf * CFrame.new((x0 + x1) / 2, yTop + h / 2, 0),
+					color,
+					mat
+				)
 			end
 		end
 	end
@@ -1270,14 +1501,36 @@ local function shieldWall(solidParent: Instance, deco: Instance, cf: CFrame, len
 		local x = -len / 2 + (k + 0.5) * w
 		local scf = cf * CFrame.new(x, 2.4, 0) * CFrame.Angles(math.rad(-8), 0, 0)
 		solid(part(solidParent, "Shield", Vector3.new(w - 0.15, 4.8, 0.6), scf, CRIMSON, Enum.Material.Wood))
-		part(deco, "ShieldBoss", Vector3.new(1, 1, 1), scf * CFrame.new(0, 0, -0.4), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+		part(
+			deco,
+			"ShieldBoss",
+			Vector3.new(1, 1, 1),
+			scf * CFrame.new(0, 0, -0.4),
+			GOLD,
+			Enum.Material.Metal,
+			Enum.PartType.Ball
+		)
 		part(deco, "ShieldRim", Vector3.new(w - 0.1, 0.25, 0.7), scf * CFrame.new(0, 2.3, 0), GOLD, Enum.Material.Metal)
-		part(deco, "ShieldRim", Vector3.new(w - 0.1, 0.25, 0.7), scf * CFrame.new(0, -2.3, 0), GOLD, Enum.Material.Metal)
+		part(
+			deco,
+			"ShieldRim",
+			Vector3.new(w - 0.1, 0.25, 0.7),
+			scf * CFrame.new(0, -2.3, 0),
+			GOLD,
+			Enum.Material.Metal
+		)
 		part(deco, "ShieldBar", Vector3.new(0.3, 4.3, 0.66), scf, GOLD, Enum.Material.Metal)
 		if k % 2 == 0 then
 			local spear = cf * CFrame.new(x, 4.5, 1.4) * CFrame.Angles(math.rad(-14), 0, 0)
 			part(deco, "Spear", Vector3.new(0.25, 8, 0.25), spear, WOOD, Enum.Material.Wood)
-			part(deco, "SpearTip", Vector3.new(0.35, 1, 0.35), spear * CFrame.new(0, 4.4, 0), Color3.fromRGB(170, 170, 176), Enum.Material.Metal)
+			part(
+				deco,
+				"SpearTip",
+				Vector3.new(0.35, 1, 0.35),
+				spear * CFrame.new(0, 4.4, 0),
+				Color3.fromRGB(170, 170, 176),
+				Enum.Material.Metal
+			)
 		end
 	end
 end
@@ -1285,21 +1538,62 @@ end
 -- a supply wagon left across the road, loaded with amphorae and sacks
 local function supplyCart(solidParent: Instance, deco: Instance, cf: CFrame, len: number)
 	local bodyLen = len - 1
-	solid(part(solidParent, "CartBed", Vector3.new(bodyLen, 2.6, 4.4), cf * CFrame.new(0, 2.5, 0), WOOD, Enum.Material.WoodPlanks))
+	solid(
+		part(
+			solidParent,
+			"CartBed",
+			Vector3.new(bodyLen, 2.6, 4.4),
+			cf * CFrame.new(0, 2.5, 0),
+			WOOD,
+			Enum.Material.WoodPlanks
+		)
+	)
 	for _, z in ipairs({ -2.3, 2.3 }) do
-		part(deco, "CartSide", Vector3.new(bodyLen, 1.2, 0.3), cf * CFrame.new(0, 4.3, z), Color3.fromRGB(128, 90, 58), Enum.Material.WoodPlanks)
+		part(
+			deco,
+			"CartSide",
+			Vector3.new(bodyLen, 1.2, 0.3),
+			cf * CFrame.new(0, 4.3, z),
+			Color3.fromRGB(128, 90, 58),
+			Enum.Material.WoodPlanks
+		)
 	end
 	for _, x in ipairs({ -bodyLen / 2 + 1.8, bodyLen / 2 - 1.8 }) do
 		for _, z in ipairs({ -2.6, 2.6 }) do
 			-- a wheel: a cylinder turned so its axle runs along the road
-			solid(part(solidParent, "CartWheel", Vector3.new(0.5, 3.6, 3.6), cf * CFrame.new(x, 1.8, z) * CFrame.Angles(0, math.pi / 2, 0), Color3.fromRGB(84, 58, 38), Enum.Material.Wood, Enum.PartType.Cylinder))
-			part(deco, "WheelHub", Vector3.new(0.6, 0.9, 0.9), cf * CFrame.new(x, 1.8, z) * CFrame.Angles(0, math.pi / 2, 0), Color3.fromRGB(60, 60, 64), Enum.Material.Metal, Enum.PartType.Cylinder)
+			solid(
+				part(
+					solidParent,
+					"CartWheel",
+					Vector3.new(0.5, 3.6, 3.6),
+					cf * CFrame.new(x, 1.8, z) * CFrame.Angles(0, math.pi / 2, 0),
+					Color3.fromRGB(84, 58, 38),
+					Enum.Material.Wood,
+					Enum.PartType.Cylinder
+				)
+			)
+			part(
+				deco,
+				"WheelHub",
+				Vector3.new(0.6, 0.9, 0.9),
+				cf * CFrame.new(x, 1.8, z) * CFrame.Angles(0, math.pi / 2, 0),
+				Color3.fromRGB(60, 60, 64),
+				Enum.Material.Metal,
+				Enum.PartType.Cylinder
+			)
 		end
 	end
 	for k = 0, math.floor(bodyLen / 2.4) - 1 do
 		local x = -bodyLen / 2 + 1.4 + k * 2.4
 		if k % 3 == 2 then
-			part(deco, "Sack", Vector3.new(2, 1.4, 2.6), cf * CFrame.new(x, 4.5, 0), Color3.fromRGB(196, 176, 130), Enum.Material.Fabric)
+			part(
+				deco,
+				"Sack",
+				Vector3.new(2, 1.4, 2.6),
+				cf * CFrame.new(x, 4.5, 0),
+				Color3.fromRGB(196, 176, 130),
+				Enum.Material.Fabric
+			)
 		else
 			local acf = cf * CFrame.new(x, 4.6, 0) * CFrame.Angles(math.rad(70), 0, 0)
 			part(deco, "Amphora", Vector3.new(1.6, 2.4, 1.6), acf, TERRACOTTA, Enum.Material.Slate, Enum.PartType.Ball)
@@ -1315,27 +1609,106 @@ local function amphoraRow(solidParent: Instance, deco: Instance, cf: CFrame, len
 		local x = -len / 2 + (k + 0.5) * w
 		local base = cf * CFrame.new(x, 0, (if k % 2 == 0 then 0.4 else -0.4))
 		local color = if k % 2 == 0 then TERRACOTTA else TERRACOTTA:Lerp(Color3.new(0, 0, 0), 0.15)
-		solid(part(solidParent, "AmphoraFoot", Vector3.new(1.2, 1.2, 1.2), base * CFrame.new(0, 0.6, 0), color, Enum.Material.Slate, Enum.PartType.Ball))
-		solid(part(solidParent, "AmphoraBody", Vector3.new(2.8, w - 0.2, w - 0.2), base * CFrame.new(0, 2.4, 0) * CFrame.Angles(0, 0, math.pi / 2), color, Enum.Material.Slate, Enum.PartType.Cylinder))
-		solid(part(solidParent, "AmphoraShoulder", Vector3.new(w - 0.2, w - 0.2, w - 0.2), base * CFrame.new(0, 3.8, 0), color, Enum.Material.Slate, Enum.PartType.Ball))
-		part(deco, "AmphoraNeck", Vector3.new(1.4, 0.8, 0.8), base * CFrame.new(0, 5.3, 0) * CFrame.Angles(0, 0, math.pi / 2), color, Enum.Material.Slate, Enum.PartType.Cylinder)
+		solid(
+			part(
+				solidParent,
+				"AmphoraFoot",
+				Vector3.new(1.2, 1.2, 1.2),
+				base * CFrame.new(0, 0.6, 0),
+				color,
+				Enum.Material.Slate,
+				Enum.PartType.Ball
+			)
+		)
+		solid(
+			part(
+				solidParent,
+				"AmphoraBody",
+				Vector3.new(2.8, w - 0.2, w - 0.2),
+				base * CFrame.new(0, 2.4, 0) * CFrame.Angles(0, 0, math.pi / 2),
+				color,
+				Enum.Material.Slate,
+				Enum.PartType.Cylinder
+			)
+		)
+		solid(
+			part(
+				solidParent,
+				"AmphoraShoulder",
+				Vector3.new(w - 0.2, w - 0.2, w - 0.2),
+				base * CFrame.new(0, 3.8, 0),
+				color,
+				Enum.Material.Slate,
+				Enum.PartType.Ball
+			)
+		)
+		part(
+			deco,
+			"AmphoraNeck",
+			Vector3.new(1.4, 0.8, 0.8),
+			base * CFrame.new(0, 5.3, 0) * CFrame.Angles(0, 0, math.pi / 2),
+			color,
+			Enum.Material.Slate,
+			Enum.PartType.Cylinder
+		)
 		for _, sd in ipairs({ -1, 1 }) do
-			part(deco, "AmphoraHandle", Vector3.new(0.3, 1.5, 0.3), base * CFrame.new(sd * 0.75, 5.1, 0) * CFrame.Angles(0, 0, sd * math.rad(25)), color, Enum.Material.Slate)
+			part(
+				deco,
+				"AmphoraHandle",
+				Vector3.new(0.3, 1.5, 0.3),
+				base * CFrame.new(sd * 0.75, 5.1, 0) * CFrame.Angles(0, 0, sd * math.rad(25)),
+				color,
+				Enum.Material.Slate
+			)
 		end
-		part(deco, "AmphoraBand", Vector3.new(0.25, w - 0.1, w - 0.1), base * CFrame.new(0, 3.0, 0) * CFrame.Angles(0, 0, math.pi / 2), Color3.fromRGB(40, 30, 26), Enum.Material.Slate, Enum.PartType.Cylinder)
+		part(
+			deco,
+			"AmphoraBand",
+			Vector3.new(0.25, w - 0.1, w - 0.1),
+			base * CFrame.new(0, 3.0, 0) * CFrame.Angles(0, 0, math.pi / 2),
+			Color3.fromRGB(40, 30, 26),
+			Enum.Material.Slate,
+			Enum.PartType.Cylinder
+		)
 	end
 end
 
 -- a legion barricade: a log with sharpened stakes crossed through it
 local function barricade(solidParent: Instance, deco: Instance, cf: CFrame, len: number)
-	solid(part(solidParent, "BarricadeLog", Vector3.new(len, 2.2, 2.2), cf * CFrame.new(0, 1.1, 0), WOOD, Enum.Material.Wood, Enum.PartType.Cylinder))
+	solid(
+		part(
+			solidParent,
+			"BarricadeLog",
+			Vector3.new(len, 2.2, 2.2),
+			cf * CFrame.new(0, 1.1, 0),
+			WOOD,
+			Enum.Material.Wood,
+			Enum.PartType.Cylinder
+		)
+	)
 	local n = math.max(2, math.floor(len / 2.6))
 	for k = 0, n - 1 do
 		local x = -len / 2 + (k + 0.5) * len / n
 		for _, sd in ipairs({ -1, 1 }) do
 			local scf = cf * CFrame.new(x, 2.2, 0) * CFrame.Angles(sd * math.rad(38), 0, 0)
-			solid(part(solidParent, "Stake", Vector3.new(0.5, 6, 0.5), scf, Color3.fromRGB(150, 112, 74), Enum.Material.Wood))
-			part(deco, "StakeTip", Vector3.new(0.55, 0.8, 0.55), scf * CFrame.new(0, 3.3, 0), Color3.fromRGB(210, 190, 150), Enum.Material.Wood)
+			solid(
+				part(
+					solidParent,
+					"Stake",
+					Vector3.new(0.5, 6, 0.5),
+					scf,
+					Color3.fromRGB(150, 112, 74),
+					Enum.Material.Wood
+				)
+			)
+			part(
+				deco,
+				"StakeTip",
+				Vector3.new(0.55, 0.8, 0.55),
+				scf * CFrame.new(0, 3.3, 0),
+				Color3.fromRGB(210, 190, 150),
+				Enum.Material.Wood
+			)
 		end
 	end
 end
@@ -1344,19 +1717,61 @@ end
 -- a legion standard: a weighted base, a pole with gold discs, a crimson vexillum and the gold eagle on top
 local function legionStandard(solidParent: Instance, deco: Instance, base: Vector3, facing: Vector3)
 	local cf = CFrame.lookAt(base, base + facing)
-	solid(part(solidParent, "StandardBase", Vector3.new(2.8, 1.4, 2.8), cf * CFrame.new(0, 0.7, 0), MARBLE_DARK, Enum.Material.Marble))
-	solid(part(solidParent, "StandardPole", Vector3.new(12, 0.7, 0.7), cf * CFrame.new(0, 7.4, 0) * CFrame.Angles(0, 0, math.pi / 2), WOOD, Enum.Material.Wood, Enum.PartType.Cylinder))
+	solid(
+		part(
+			solidParent,
+			"StandardBase",
+			Vector3.new(2.8, 1.4, 2.8),
+			cf * CFrame.new(0, 0.7, 0),
+			MARBLE_DARK,
+			Enum.Material.Marble
+		)
+	)
+	solid(
+		part(
+			solidParent,
+			"StandardPole",
+			Vector3.new(12, 0.7, 0.7),
+			cf * CFrame.new(0, 7.4, 0) * CFrame.Angles(0, 0, math.pi / 2),
+			WOOD,
+			Enum.Material.Wood,
+			Enum.PartType.Cylinder
+		)
+	)
 	for k = 0, 2 do
-		part(deco, "Phalera", Vector3.new(0.3, 1.2, 1.2), cf * CFrame.new(0, 2.6 + k * 1.5, -0.45) * CFrame.Angles(0, math.pi / 2, 0), GOLD, Enum.Material.Metal, Enum.PartType.Cylinder)
+		part(
+			deco,
+			"Phalera",
+			Vector3.new(0.3, 1.2, 1.2),
+			cf * CFrame.new(0, 2.6 + k * 1.5, -0.45) * CFrame.Angles(0, math.pi / 2, 0),
+			GOLD,
+			Enum.Material.Metal,
+			Enum.PartType.Cylinder
+		)
 	end
 	part(deco, "StandardBar", Vector3.new(4.2, 0.3, 0.3), cf * CFrame.new(0, 11.2, 0), GOLD, Enum.Material.Metal)
 	banner(deco, cf * CFrame.new(0, 9.3, -0.45), 3.6, 3.4)
 	-- the eagle (aquila): body, head and spread wings
 	local e = cf * CFrame.new(0, 13.8, 0)
 	part(deco, "EagleBody", Vector3.new(1.2, 1.2, 1.2), e, GOLD, Enum.Material.Metal, Enum.PartType.Ball)
-	part(deco, "EagleHead", Vector3.new(0.7, 0.7, 0.7), e * CFrame.new(0, 0.7, -0.5), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+	part(
+		deco,
+		"EagleHead",
+		Vector3.new(0.7, 0.7, 0.7),
+		e * CFrame.new(0, 0.7, -0.5),
+		GOLD,
+		Enum.Material.Metal,
+		Enum.PartType.Ball
+	)
 	for _, sd in ipairs({ -1, 1 }) do
-		part(deco, "EagleWing", Vector3.new(2.4, 0.9, 0.2), e * CFrame.new(sd * 1.3, 0.6, 0) * CFrame.Angles(0, 0, sd * math.rad(35)), GOLD, Enum.Material.Metal)
+		part(
+			deco,
+			"EagleWing",
+			Vector3.new(2.4, 0.9, 0.2),
+			e * CFrame.new(sd * 1.3, 0.6, 0) * CFrame.Angles(0, 0, sd * math.rad(35)),
+			GOLD,
+			Enum.Material.Metal
+		)
 	end
 	part(deco, "EaglePerch", Vector3.new(1.6, 0.4, 0.5), e * CFrame.new(0, -0.8, 0), GOLD, Enum.Material.Metal)
 end
@@ -1366,15 +1781,54 @@ local function emperorStatue(solidParent: Instance, deco: Instance, base: Vector
 	local cf = CFrame.lookAt(base, base + facing)
 	local stone = if gilded then GOLD else MARBLE
 	local stoneMat = if gilded then Enum.Material.Metal else Enum.Material.Marble
-	solid(part(solidParent, "Pedestal", Vector3.new(3.2, 5, 3.2), cf * CFrame.new(0, 2.5, 0), MARBLE_DARK, Enum.Material.Marble))
+	solid(
+		part(
+			solidParent,
+			"Pedestal",
+			Vector3.new(3.2, 5, 3.2),
+			cf * CFrame.new(0, 2.5, 0),
+			MARBLE_DARK,
+			Enum.Material.Marble
+		)
+	)
 	part(deco, "PedestalCornice", Vector3.new(3.7, 0.5, 3.7), cf * CFrame.new(0, 5.2, 0), MARBLE, Enum.Material.Marble)
 	part(deco, "PedestalPlaque", Vector3.new(2, 1.2, 0.1), cf * CFrame.new(0, 3.2, -1.62), GOLD, Enum.Material.Metal)
 	part(deco, "StatueToga", Vector3.new(1.9, 4.6, 1.3), cf * CFrame.new(0, 7.75, 0), stone, stoneMat)
 	part(deco, "StatueCloak", Vector3.new(2.1, 4, 0.3), cf * CFrame.new(0, 8, 0.75), CRIMSON, Enum.Material.Fabric)
-	part(deco, "StatueHead", Vector3.new(1.2, 1.2, 1.2), cf * CFrame.new(0, 10.7, 0), stone, stoneMat, Enum.PartType.Ball)
-	part(deco, "StatueWreath", Vector3.new(0.25, 1.3, 1.3), cf * CFrame.new(0, 11.05, 0) * CFrame.Angles(0, 0, math.pi / 2), LAUREL, Enum.Material.Grass, Enum.PartType.Cylinder)
-	part(deco, "StatueArm", Vector3.new(0.5, 2.6, 0.5), cf * CFrame.new(1.25, 10.4, -0.3) * CFrame.Angles(math.rad(25), 0, math.rad(-20)), stone, stoneMat)
-	part(deco, "StatueArm", Vector3.new(0.5, 2.4, 0.5), cf * CFrame.new(-1.15, 8.3, 0) * CFrame.Angles(0, 0, math.rad(8)), stone, stoneMat)
+	part(
+		deco,
+		"StatueHead",
+		Vector3.new(1.2, 1.2, 1.2),
+		cf * CFrame.new(0, 10.7, 0),
+		stone,
+		stoneMat,
+		Enum.PartType.Ball
+	)
+	part(
+		deco,
+		"StatueWreath",
+		Vector3.new(0.25, 1.3, 1.3),
+		cf * CFrame.new(0, 11.05, 0) * CFrame.Angles(0, 0, math.pi / 2),
+		LAUREL,
+		Enum.Material.Grass,
+		Enum.PartType.Cylinder
+	)
+	part(
+		deco,
+		"StatueArm",
+		Vector3.new(0.5, 2.6, 0.5),
+		cf * CFrame.new(1.25, 10.4, -0.3) * CFrame.Angles(math.rad(25), 0, math.rad(-20)),
+		stone,
+		stoneMat
+	)
+	part(
+		deco,
+		"StatueArm",
+		Vector3.new(0.5, 2.4, 0.5),
+		cf * CFrame.new(-1.15, 8.3, 0) * CFrame.Angles(0, 0, math.rad(8)),
+		stone,
+		stoneMat
+	)
 end
 
 type Bar = { part: BasePart, post: BasePart, center: Vector3, phase: number }
@@ -1388,7 +1842,8 @@ type Mountain = {
 }
 -- a building's box: `cf` its middle (upright, z into the cliff), `half` its half size, `front` the middle of
 -- its front edge at floor level, `sag` how far its front is set back from the rail at the middle
-type Box = { cf: CFrame, half: Vector3, kind: string, front: CFrame, h: number, sag: number, index: number, rail: number }
+type Box =
+	{ cf: CFrame, half: Vector3, kind: string, front: CFrame, h: number, sag: number, index: number, rail: number }
 type Loop = { index: number, y: number, r: number, w: number, kind: string }
 
 -- the road loops that pass a given angle around the mountain, top first
@@ -1438,7 +1893,16 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		local fu = horizontal(points[path.helixEnd + 1] - a).Unit
 		local right = fu:Cross(Vector3.yAxis).Unit
 		local center = a + fu * 6 + Vector3.new(0, 13, 0)
-		addBox({ cf = CFrame.fromMatrix(center, right, Vector3.yAxis, -fu), half = Vector3.new(TRACK_W / 2 + 5, 14, 9.5), kind = "gateway", front = CFrame.new(center), h = 0, sag = 0, index = 0, rail = 0 })
+		addBox({
+			cf = CFrame.fromMatrix(center, right, Vector3.yAxis, -fu),
+			half = Vector3.new(TRACK_W / 2 + 5, 14, 9.5),
+			kind = "gateway",
+			front = CFrame.new(center),
+			h = 0,
+			sag = 0,
+			index = 0,
+			rail = 0,
+		})
 	end
 	local function boxClear(cf: CFrame, half: Vector3, margin: number): boolean
 		local center = cf.Position
@@ -1522,7 +1986,8 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 						local sag = spec.hw * spec.hw / (2 * front0)
 						local front = front0 - sag
 						if front - spec.d > 12 then
-							local cf = CFrame.fromMatrix(out * front + Vector3.new(0, floorY, 0), across, Vector3.yAxis, -out)
+							local cf =
+								CFrame.fromMatrix(out * front + Vector3.new(0, floorY, 0), across, Vector3.yAxis, -out)
 							local boxCf = cf * CFrame.new(0, (h - 1) / 2, spec.d / 2)
 							local half = Vector3.new(spec.hw, (h + 1) / 2, spec.d / 2)
 							if boxClear(boxCf, half, 6) then
@@ -1530,7 +1995,16 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 								if kind == "theatre" then
 									theatres += 1
 								end
-								addBox({ cf = boxCf, half = half, kind = kind, front = cf, h = h, sag = sag, index = placed, rail = lower.r - lower.w / 2 - 1.1 })
+								addBox({
+									cf = boxCf,
+									half = half,
+									kind = kind,
+									front = cf,
+									h = h,
+									sag = sag,
+									index = placed,
+									rail = lower.r - lower.w / 2 - 1.1,
+								})
 								break
 							end
 						end
@@ -1601,7 +2075,14 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 				local shade = ROCK_LOW:Lerp(ROCK_HIGH, t):Lerp(ROCK_BLUE, rng:NextNumber(0, 0.45))
 				shade = shade:Lerp(Color3.new(0, 0, 0), rng:NextNumber(0, 0.12))
 				local center = out * (reach / 2) + Vector3.new(0, mid, 0)
-				local rock = part(model, "Rock", Vector3.new(wide, band + 0.05, reach), CFrame.lookAt(center, center + out), shade, if rng:NextNumber() < 0.7 then Enum.Material.Rock else Enum.Material.Slate)
+				local rock = part(
+					model,
+					"Rock",
+					Vector3.new(wide, band + 0.05, reach),
+					CFrame.lookAt(center, center + out),
+					shade,
+					if rng:NextNumber() < 0.7 then Enum.Material.Rock else Enum.Material.Slate
+				)
 				solid(rock)
 			end
 		end
@@ -1632,8 +2113,16 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		local size = rng:NextNumber(3, 9)
 		local tall = rng:NextNumber() < 0.35 -- some are tall ribs of rock running down the cliff
 		local dims = if tall
-			then Vector3.new(size * rng:NextNumber(0.5, 0.8), size * rng:NextNumber(1.6, 2.6), size * rng:NextNumber(0.5, 0.8))
-			else Vector3.new(size * rng:NextNumber(0.8, 1.5), size * rng:NextNumber(0.6, 1.2), size * rng:NextNumber(0.6, 1.1))
+			then Vector3.new(
+				size * rng:NextNumber(0.5, 0.8),
+				size * rng:NextNumber(1.6, 2.6),
+				size * rng:NextNumber(0.5, 0.8)
+			)
+			else Vector3.new(
+				size * rng:NextNumber(0.8, 1.5),
+				size * rng:NextNumber(0.6, 1.2),
+				size * rng:NextNumber(0.6, 1.1)
+			)
 		local reach = dims.Magnitude / 2 -- how far the crag can stick out from its centre, whichever way it turns
 		local r = innerRadiusAt(path, cy) - size * 0.35
 		local pos = Vector3.new(math.cos(a) * r, cy, math.sin(a) * r)
@@ -1644,8 +2133,16 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 				"Crag",
 				dims,
 				if tall
-					then CFrame.new(pos) * CFrame.Angles(rng:NextNumber(-0.25, 0.25), rng:NextNumber(0, 6.3), rng:NextNumber(-0.25, 0.25))
-					else CFrame.new(pos) * CFrame.Angles(rng:NextNumber(0, 6.3), rng:NextNumber(0, 6.3), rng:NextNumber(0, 6.3)),
+					then CFrame.new(pos) * CFrame.Angles(
+						rng:NextNumber(-0.25, 0.25),
+						rng:NextNumber(0, 6.3),
+						rng:NextNumber(-0.25, 0.25)
+					)
+					else CFrame.new(pos) * CFrame.Angles(
+						rng:NextNumber(0, 6.3),
+						rng:NextNumber(0, 6.3),
+						rng:NextNumber(0, 6.3)
+					),
 				shade,
 				Enum.Material.Rock
 			)
@@ -1674,7 +2171,14 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			local d = b.half.Z * 2
 			-- the paved terrace: only under the building itself (nothing in front of it, so no base can reach the
 			-- rail or the road), down to the cut rock below
-			part(deco, "Terrace", Vector3.new(b.half.X * 2, 5, d), cf * CFrame.new(0, -2.55, d / 2), MARBLE_DARK, Enum.Material.Marble)
+			part(
+				deco,
+				"Terrace",
+				Vector3.new(b.half.X * 2, 5, d),
+				cf * CFrame.new(0, -2.55, d / 2),
+				MARBLE_DARK,
+				Enum.Material.Marble
+			)
 			if b.kind == "theatre" then
 				cliffTheatre(deco, cf)
 			elseif b.kind == "temple" or b.kind == "smallTemple" then
@@ -1709,16 +2213,45 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			solid(g)
 			table.insert(gate, g)
 		else
-			local w = part(model, "SummitWall", Vector3.new(width, 6, 0.8), cf, Color3.fromRGB(200, 230, 255), Enum.Material.Glass)
+			local w = part(
+				model,
+				"SummitWall",
+				Vector3.new(width, 6, 0.8),
+				cf,
+				Color3.fromRGB(200, 230, 255),
+				Enum.Material.Glass
+			)
 			w.Transparency = 0.6
 			solid(w)
 			if i % 4 == 0 and math.abs(diff) > math.rad(100) then
 				-- statues of the gods along the rim
 				local s = pos * Vector3.new(0.95, 0, 0.95) + Vector3.new(0, Y_TOP, 0)
-				local ped = part(deco, "Pedestal", Vector3.new(2.2, 2, 2.2), CFrame.new(s + Vector3.new(0, 1, 0)), MARBLE_DARK, Enum.Material.Marble)
+				local ped = part(
+					deco,
+					"Pedestal",
+					Vector3.new(2.2, 2, 2.2),
+					CFrame.new(s + Vector3.new(0, 1, 0)),
+					MARBLE_DARK,
+					Enum.Material.Marble
+				)
 				solid(ped)
-				part(deco, "Statue", Vector3.new(1.2, 3.6, 0.9), CFrame.new(s + Vector3.new(0, 3.8, 0)), MARBLE, Enum.Material.Marble)
-				part(deco, "StatueHead", Vector3.new(0.9, 0.9, 0.9), CFrame.new(s + Vector3.new(0, 6.1, 0)), MARBLE, Enum.Material.Marble, Enum.PartType.Ball)
+				part(
+					deco,
+					"Statue",
+					Vector3.new(1.2, 3.6, 0.9),
+					CFrame.new(s + Vector3.new(0, 3.8, 0)),
+					MARBLE,
+					Enum.Material.Marble
+				)
+				part(
+					deco,
+					"StatueHead",
+					Vector3.new(0.9, 0.9, 0.9),
+					CFrame.new(s + Vector3.new(0, 6.1, 0)),
+					MARBLE,
+					Enum.Material.Marble,
+					Enum.PartType.Ball
+				)
 			end
 		end
 	end
@@ -1729,7 +2262,8 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		return CFrame.fromMatrix(pos, gateSide, Vector3.yAxis, -gateDir) -- LookVector faces the gate
 	end
 	local function block(name: string, size: Vector3, cf: CFrame, color: Color3, isSolid: boolean?)
-		local b = part(deco, name, size * CS, cf, color, if color == BRICK then Enum.Material.Brick else Enum.Material.Marble)
+		local b =
+			part(deco, name, size * CS, cf, color, if color == BRICK then Enum.Material.Brick else Enum.Material.Marble)
 		if isSolid then
 			solid(b)
 		end
@@ -1738,7 +2272,13 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 	-- the plinth, with wide steps down to the plaza
 	block("Plinth", Vector3.new(44, 6, 26), on(0, 20, 3), MARBLE_DARK, true)
 	for k = 1, 3 do
-		block("PlinthStep", Vector3.new(30, 2 * k, 1.6), on(0, 7 - 0.8 - (3 - k) * 1.6, k), if k % 2 == 0 then MARBLE else MARBLE_DARK, true)
+		block(
+			"PlinthStep",
+			Vector3.new(30, 2 * k, 1.6),
+			on(0, 7 - 0.8 - (3 - k) * 1.6, k),
+			if k % 2 == 0 then MARBLE else MARBLE_DARK,
+			true
+		)
 	end
 	-- the palace, with a colonnade facing the plaza
 	block("Palace", Vector3.new(36, 13, 16), on(0, 22, 12.5), BRICK, false)
@@ -1784,25 +2324,125 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 	cylinder(deco, "TowerDome", 4.5 * CS, 1.6 * CS, on(0, 26, 66.2).Position, GOLD, Enum.Material.Metal)
 	-- Jupiter: a gold figure raising a thunderbolt
 	local z = on(0, 26, 67)
-	part(deco, "JupiterPedestal", Vector3.new(3.5, 2, 3.5) * CS, z * CFrame.new(Vector3.new(0, 1, 0) * CS), MARBLE, Enum.Material.Marble)
+	part(
+		deco,
+		"JupiterPedestal",
+		Vector3.new(3.5, 2, 3.5) * CS,
+		z * CFrame.new(Vector3.new(0, 1, 0) * CS),
+		MARBLE,
+		Enum.Material.Marble
+	)
 	for _, side in ipairs({ -1, 1 }) do
-		part(deco, "JupiterLeg", Vector3.new(1.1, 3.6, 1.2) * CS, z * CFrame.new(Vector3.new(side * 0.7, 3.8, 0) * CS), GOLD, Enum.Material.Metal)
+		part(
+			deco,
+			"JupiterLeg",
+			Vector3.new(1.1, 3.6, 1.2) * CS,
+			z * CFrame.new(Vector3.new(side * 0.7, 3.8, 0) * CS),
+			GOLD,
+			Enum.Material.Metal
+		)
 	end
-	part(deco, "JupiterRobe", Vector3.new(3, 2.4, 1.8) * CS, z * CFrame.new(Vector3.new(0, 3.2, 0) * CS), GOLD, Enum.Material.Metal)
-	part(deco, "JupiterBody", Vector3.new(2.8, 3.4, 1.6) * CS, z * CFrame.new(Vector3.new(0, 7.3, 0) * CS), GOLD, Enum.Material.Metal)
-	part(deco, "JupiterHead", Vector3.new(1.5, 1.6, 1.5) * CS, z * CFrame.new(Vector3.new(0, 9.9, 0) * CS), GOLD, Enum.Material.Metal)
-	part(deco, "JupiterBeard", Vector3.new(1.3, 1.2, 0.5) * CS, z * CFrame.new(Vector3.new(0, 9.1, -0.8) * CS), Color3.fromRGB(240, 236, 220), Enum.Material.Marble)
-	part(deco, "JupiterArm", Vector3.new(0.9, 3.6, 0.9) * CS, z * CFrame.new(Vector3.new(1.9, 10, 0) * CS) * CFrame.Angles(0, 0, math.rad(-20)), GOLD, Enum.Material.Metal)
-	part(deco, "JupiterArm", Vector3.new(0.9, 3, 0.9) * CS, z * CFrame.new(Vector3.new(-1.8, 6.8, -0.4) * CS) * CFrame.Angles(math.rad(20), 0, math.rad(12)), GOLD, Enum.Material.Metal)
-	local bolt = part(deco, "Thunderbolt", Vector3.new(0.5, 5, 0.5) * CS, z * CFrame.new(Vector3.new(2.6, 13, 0) * CS) * CFrame.Angles(0, 0, math.rad(-25)), LIGHTNING, Enum.Material.Neon)
-	part(deco, "Thunderbolt", Vector3.new(0.5, 2.5, 0.5) * CS, z * CFrame.new(Vector3.new(3.3, 15.4, 0) * CS) * CFrame.Angles(0, 0, math.rad(30)), LIGHTNING, Enum.Material.Neon)
-	part(deco, "JupiterCloak", Vector3.new(3.2, 6.2, 0.4) * CS, z * CFrame.new(Vector3.new(0, 6.4, 1) * CS), CRIMSON, Enum.Material.Fabric)
-	part(deco, "JupiterWreath", Vector3.new(0.4, 1.75, 1.75) * CS, z * CFrame.new(Vector3.new(0, 10.4, 0) * CS) * CFrame.Angles(0, 0, math.pi / 2), LAUREL, Enum.Material.Grass, Enum.PartType.Cylinder)
+	part(
+		deco,
+		"JupiterRobe",
+		Vector3.new(3, 2.4, 1.8) * CS,
+		z * CFrame.new(Vector3.new(0, 3.2, 0) * CS),
+		GOLD,
+		Enum.Material.Metal
+	)
+	part(
+		deco,
+		"JupiterBody",
+		Vector3.new(2.8, 3.4, 1.6) * CS,
+		z * CFrame.new(Vector3.new(0, 7.3, 0) * CS),
+		GOLD,
+		Enum.Material.Metal
+	)
+	part(
+		deco,
+		"JupiterHead",
+		Vector3.new(1.5, 1.6, 1.5) * CS,
+		z * CFrame.new(Vector3.new(0, 9.9, 0) * CS),
+		GOLD,
+		Enum.Material.Metal
+	)
+	part(
+		deco,
+		"JupiterBeard",
+		Vector3.new(1.3, 1.2, 0.5) * CS,
+		z * CFrame.new(Vector3.new(0, 9.1, -0.8) * CS),
+		Color3.fromRGB(240, 236, 220),
+		Enum.Material.Marble
+	)
+	part(
+		deco,
+		"JupiterArm",
+		Vector3.new(0.9, 3.6, 0.9) * CS,
+		z * CFrame.new(Vector3.new(1.9, 10, 0) * CS) * CFrame.Angles(0, 0, math.rad(-20)),
+		GOLD,
+		Enum.Material.Metal
+	)
+	part(
+		deco,
+		"JupiterArm",
+		Vector3.new(0.9, 3, 0.9) * CS,
+		z * CFrame.new(Vector3.new(-1.8, 6.8, -0.4) * CS) * CFrame.Angles(math.rad(20), 0, math.rad(12)),
+		GOLD,
+		Enum.Material.Metal
+	)
+	local bolt = part(
+		deco,
+		"Thunderbolt",
+		Vector3.new(0.5, 5, 0.5) * CS,
+		z * CFrame.new(Vector3.new(2.6, 13, 0) * CS) * CFrame.Angles(0, 0, math.rad(-25)),
+		LIGHTNING,
+		Enum.Material.Neon
+	)
+	part(
+		deco,
+		"Thunderbolt",
+		Vector3.new(0.5, 2.5, 0.5) * CS,
+		z * CFrame.new(Vector3.new(3.3, 15.4, 0) * CS) * CFrame.Angles(0, 0, math.rad(30)),
+		LIGHTNING,
+		Enum.Material.Neon
+	)
+	part(
+		deco,
+		"JupiterCloak",
+		Vector3.new(3.2, 6.2, 0.4) * CS,
+		z * CFrame.new(Vector3.new(0, 6.4, 1) * CS),
+		CRIMSON,
+		Enum.Material.Fabric
+	)
+	part(
+		deco,
+		"JupiterWreath",
+		Vector3.new(0.4, 1.75, 1.75) * CS,
+		z * CFrame.new(Vector3.new(0, 10.4, 0) * CS) * CFrame.Angles(0, 0, math.pi / 2),
+		LAUREL,
+		Enum.Material.Grass,
+		Enum.PartType.Cylinder
+	)
 	local eagle = z * CFrame.new(Vector3.new(-1.3, 2.6, -1.3) * CS)
 	part(deco, "EagleBody", Vector3.new(1.3, 1.3, 1.3) * CS, eagle, GOLD, Enum.Material.Metal, Enum.PartType.Ball)
-	part(deco, "EagleHead", Vector3.new(0.8, 0.8, 0.8) * CS, eagle * CFrame.new(Vector3.new(0, 0.8, -0.5) * CS), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+	part(
+		deco,
+		"EagleHead",
+		Vector3.new(0.8, 0.8, 0.8) * CS,
+		eagle * CFrame.new(Vector3.new(0, 0.8, -0.5) * CS),
+		GOLD,
+		Enum.Material.Metal,
+		Enum.PartType.Ball
+	)
 	for _, sd in ipairs({ -1, 1 }) do
-		part(deco, "EagleWing", Vector3.new(2.2, 0.9, 0.2) * CS, eagle * CFrame.new(Vector3.new(sd * 1.2, 0.7, 0) * CS) * CFrame.Angles(0, 0, sd * math.rad(40)), GOLD, Enum.Material.Metal)
+		part(
+			deco,
+			"EagleWing",
+			Vector3.new(2.2, 0.9, 0.2) * CS,
+			eagle * CFrame.new(Vector3.new(sd * 1.2, 0.7, 0) * CS) * CFrame.Angles(0, 0, sd * math.rad(40)),
+			GOLD,
+			Enum.Material.Metal
+		)
 	end
 	local glow = Instance.new("PointLight")
 	glow.Color = LIGHTNING
@@ -1832,16 +2472,55 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 	for _, side in ipairs({ -1, 1 }) do
 		block("SideTower", Vector3.new(7, 20, 7), on(side * 19, 22, 16), BRICK, false)
 		block("SideTowerCap", Vector3.new(8.4, 1.2, 8.4), on(side * 19, 22, 26.6), MARBLE_DARK, false)
-		part(deco, "SideDome", Vector3.new(6, 6, 6) * CS, on(side * 19, 22, 28), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+		part(
+			deco,
+			"SideDome",
+			Vector3.new(6, 6, 6) * CS,
+			on(side * 19, 22, 28),
+			GOLD,
+			Enum.Material.Metal,
+			Enum.PartType.Ball
+		)
 		local tholos = on(side * 25, 3, 0)
-		local floor = cylinder(deco, "TholosFloor", 5 * CS, 1 * CS, (tholos * CFrame.new(Vector3.new(0, 0.5, 0) * CS)).Position, MARBLE_DARK, Enum.Material.Marble)
+		local floor = cylinder(
+			deco,
+			"TholosFloor",
+			5 * CS,
+			1 * CS,
+			(tholos * CFrame.new(Vector3.new(0, 0.5, 0) * CS)).Position,
+			MARBLE_DARK,
+			Enum.Material.Marble
+		)
 		solid(floor)
 		for c = 0, 7 do
 			local a = c / 8 * 2 * math.pi
-			column(deco, (tholos * CFrame.new(Vector3.new(math.cos(a) * 4, 1, math.sin(a) * 4) * CS)).Position, 8 * CS, 0.5 * CS, true, false)
+			column(
+				deco,
+				(tholos * CFrame.new(Vector3.new(math.cos(a) * 4, 1, math.sin(a) * 4) * CS)).Position,
+				8 * CS,
+				0.5 * CS,
+				true,
+				false
+			)
 		end
-		cylinder(deco, "TholosRoof", 5.2 * CS, 1 * CS, (tholos * CFrame.new(Vector3.new(0, 9.5, 0) * CS)).Position, MARBLE, Enum.Material.Marble)
-		part(deco, "TholosDome", Vector3.new(8, 4, 8) * CS, tholos * CFrame.new(Vector3.new(0, 10.5, 0) * CS), BRONZE, Enum.Material.Metal, Enum.PartType.Ball)
+		cylinder(
+			deco,
+			"TholosRoof",
+			5.2 * CS,
+			1 * CS,
+			(tholos * CFrame.new(Vector3.new(0, 9.5, 0) * CS)).Position,
+			MARBLE,
+			Enum.Material.Marble
+		)
+		part(
+			deco,
+			"TholosDome",
+			Vector3.new(8, 4, 8) * CS,
+			tholos * CFrame.new(Vector3.new(0, 10.5, 0) * CS),
+			BRONZE,
+			Enum.Material.Metal,
+			Enum.PartType.Ball
+		)
 	end
 
 	-- start spots for the balls: rows on the front half of the plaza, nearest the gate first
@@ -1861,13 +2540,34 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		local tangent = horizontal(points[3] - p2).Unit
 		local out = horizontal(p2).Unit
 		local cf = CFrame.lookAt(p2 - Vector3.new(0, TRACK_T / 2, 0), p2 - Vector3.new(0, TRACK_T / 2, 0) + tangent)
-		local apron = part(model, "Apron", Vector3.new(path.widths[2] + 2, TRACK_T, path.widths[2] + 4), cf, MARBLE, Enum.Material.Marble)
+		local apron = part(
+			model,
+			"Apron",
+			Vector3.new(path.widths[2] + 2, TRACK_T, path.widths[2] + 4),
+			cf,
+			MARBLE,
+			Enum.Material.Marble
+		)
 		solid(apron)
 		local back = p2 - tangent * (path.widths[2] / 2 + 2.5) + Vector3.new(0, RAIL_H / 2, 0)
-		local backRail = part(model, "Rail", Vector3.new(path.widths[2] + 2, RAIL_H, 1), CFrame.lookAt(back, back + tangent), MARBLE_DARK, Enum.Material.Marble)
+		local backRail = part(
+			model,
+			"Rail",
+			Vector3.new(path.widths[2] + 2, RAIL_H, 1),
+			CFrame.lookAt(back, back + tangent),
+			MARBLE_DARK,
+			Enum.Material.Marble
+		)
 		solid(backRail)
 		local side = p2 + out * (path.widths[2] / 2 + 1.5) - tangent * 2 + Vector3.new(0, RAIL_H / 2, 0)
-		local sideRail = part(model, "Rail", Vector3.new(1, RAIL_H, path.widths[2] + 2), CFrame.lookAt(side, side + tangent), MARBLE_DARK, Enum.Material.Marble)
+		local sideRail = part(
+			model,
+			"Rail",
+			Vector3.new(1, RAIL_H, path.widths[2] + 2),
+			CFrame.lookAt(side, side + tangent),
+			MARBLE_DARK,
+			Enum.Material.Marble
+		)
 		solid(sideRail)
 	end
 
@@ -1927,13 +2627,27 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			solid(floor)
 		end
 		if kind == "stairs" then
-			part(deco, "StepNosing", Vector3.new(width - 0.2, 0.3, 0.4), cf * CFrame.new(0, TRACK_T / 2 + 0.05, -floorLen / 2 + 0.3), GOLD, Enum.Material.Metal)
+			part(
+				deco,
+				"StepNosing",
+				Vector3.new(width - 0.2, 0.3, 0.4),
+				cf * CFrame.new(0, TRACK_T / 2 + 0.05, -floorLen / 2 + 0.3),
+				GOLD,
+				Enum.Material.Metal
+			)
 		end
 		-- the rock under the road, so it reads as a ledge cut into the mountain (on the stairs it runs under the
 		-- lowest edge of each step, so no step hangs over it)
 		if kind ~= "finish" and not inHole then
 			local rockCf = edgeCf * CFrame.new(0, -TRACK_T / 2 - 2.5 - (if kind == "stairs" then 1.5 else 0), 0)
-			local under = part(deco, "Ledge", Vector3.new(width - 1, 5, edgeLen), rockCf, ROCK_LOW:Lerp(ROCK_BLUE, (i % 7) / 10), Enum.Material.Rock)
+			local under = part(
+				deco,
+				"Ledge",
+				Vector3.new(width - 1, 5, edgeLen),
+				rockCf,
+				ROCK_LOW:Lerp(ROCK_BLUE, (i % 7) / 10),
+				Enum.Material.Rock
+			)
 			under.CastShadow = true
 		end
 
@@ -1948,15 +2662,40 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		-- outer rail, all the way down: a marble balustrade with a gold coping
 		do
 			local pos = edgeCenter + right * outSign * (width / 2 + 0.5) + railUp
-			local rail = part(model, "Rail", Vector3.new(1, railH, edgeLen), CFrame.lookAt(pos, pos + edgeCf.LookVector, edgeUp), MARBLE_DARK, Enum.Material.Marble)
+			local rail = part(
+				model,
+				"Rail",
+				Vector3.new(1, railH, edgeLen),
+				CFrame.lookAt(pos, pos + edgeCf.LookVector, edgeUp),
+				MARBLE_DARK,
+				Enum.Material.Marble
+			)
 			solid(rail)
-			part(deco, "Coping", Vector3.new(1.4, 0.4, edgeLen), CFrame.lookAt(pos + edgeUp * (railH / 2 + 0.2), pos + edgeUp * (railH / 2 + 0.2) + edgeCf.LookVector, edgeUp), GOLD, Enum.Material.Metal)
+			part(
+				deco,
+				"Coping",
+				Vector3.new(1.4, 0.4, edgeLen),
+				CFrame.lookAt(
+					pos + edgeUp * (railH / 2 + 0.2),
+					pos + edgeUp * (railH / 2 + 0.2) + edgeCf.LookVector,
+					edgeUp
+				),
+				GOLD,
+				Enum.Material.Metal
+			)
 		end
 		-- invisible walls above both rails, so a hopping ball can't leave the road on either side
 		for _, sd in ipairs({ 1, -1 }) do
 			local wpos = edgeCenter + right * outSign * sd * (width / 2 + 0.5) + edgeUp * (WALL_H / 2 - TRACK_T / 2)
 			if sd == 1 or horizontal(wpos).Magnitude > PLATEAU_R + 2 then
-				local wall = part(model, "InvisibleWall", Vector3.new(1, WALL_H, edgeLen), CFrame.lookAt(wpos, wpos + edgeCf.LookVector, edgeUp), MARBLE, Enum.Material.SmoothPlastic)
+				local wall = part(
+					model,
+					"InvisibleWall",
+					Vector3.new(1, WALL_H, edgeLen),
+					CFrame.lookAt(wpos, wpos + edgeCf.LookVector, edgeUp),
+					MARBLE,
+					Enum.Material.SmoothPlastic
+				)
 				wall.Transparency = 1
 				wall.CastShadow = false
 				wall.CanCollide = true
@@ -1970,9 +2709,23 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			local rcf = CFrame.fromMatrix((a + p1) / 2 - upv * 0.5, right, upv)
 			local rampLen = (p1 - a).Magnitude
 			solid(part(model, "JumpRamp", Vector3.new(width, 1, rampLen), rcf, MARBLE, Enum.Material.Marble))
-			part(deco, "JumpLip", Vector3.new(width, 0.3, 1), rcf * CFrame.new(0, 0.55, -rampLen / 2 + 0.5), GOLD, Enum.Material.Metal)
+			part(
+				deco,
+				"JumpLip",
+				Vector3.new(width, 0.3, 1),
+				rcf * CFrame.new(0, 0.55, -rampLen / 2 + 0.5),
+				GOLD,
+				Enum.Material.Metal
+			)
 			for k = 1, 3 do
-				part(deco, "JumpStripe", Vector3.new(width, 0.1, 0.6), rcf * CFrame.new(0, 0.52, rampLen / 2 - k * 2), CRIMSON, Enum.Material.SmoothPlastic)
+				part(
+					deco,
+					"JumpStripe",
+					Vector3.new(width, 0.1, 0.6),
+					rcf * CFrame.new(0, 0.52, rampLen / 2 - k * 2),
+					CRIMSON,
+					Enum.Material.SmoothPlastic
+				)
 			end
 		end
 		-- inner rail (against the mountain), and both sides on the final straight; in the temple, its wall
@@ -1981,10 +2734,24 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			if kind == "temple" then
 				local wallH = 16
 				local wpos = center - right * outSign * (width / 2 + 0.5) + up * (wallH / 2 - TRACK_T / 2)
-				local wall = part(model, "TempleWall", Vector3.new(1, wallH, floorLen), CFrame.lookAt(wpos, wpos + cf.LookVector, up), BRICK, Enum.Material.Brick)
+				local wall = part(
+					model,
+					"TempleWall",
+					Vector3.new(1, wallH, floorLen),
+					CFrame.lookAt(wpos, wpos + cf.LookVector, up),
+					BRICK,
+					Enum.Material.Brick
+				)
 				solid(wall)
 			else
-				local inner = part(model, "Rail", Vector3.new(1, railH, edgeLen), CFrame.lookAt(innerPos, innerPos + edgeCf.LookVector, edgeUp), MARBLE_SHADE, Enum.Material.Marble)
+				local inner = part(
+					model,
+					"Rail",
+					Vector3.new(1, railH, edgeLen),
+					CFrame.lookAt(innerPos, innerPos + edgeCf.LookVector, edgeUp),
+					MARBLE_SHADE,
+					Enum.Material.Marble
+				)
 				solid(inner)
 			end
 		end
@@ -1995,9 +2762,23 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			-- so nothing sticks out past them
 			local edge = center + right * outSign * (width / 2 + 0.5)
 			local strip = edge + up * (TRACK_T / 2 + 0.45)
-			part(deco, "Stylobate", Vector3.new(3.2, 0.9, floorLen), CFrame.lookAt(strip, strip + cf.LookVector, up), MARBLE_DARK, Enum.Material.Marble)
+			part(
+				deco,
+				"Stylobate",
+				Vector3.new(3.2, 0.9, floorLen),
+				CFrame.lookAt(strip, strip + cf.LookVector, up),
+				MARBLE_DARK,
+				Enum.Material.Marble
+			)
 			local beam = edge + up * (TRACK_T / 2 + 15.6)
-			part(deco, "Beam", Vector3.new(3.4, 1.4, floorLen), CFrame.lookAt(beam, beam + cf.LookVector, up), MARBLE, Enum.Material.Marble)
+			part(
+				deco,
+				"Beam",
+				Vector3.new(3.4, 1.4, floorLen),
+				CFrame.lookAt(beam, beam + cf.LookVector, up),
+				MARBLE,
+				Enum.Material.Marble
+			)
 			if i % 3 == 0 then
 				local foot = edge + up * (TRACK_T / 2 + 0.9)
 				local pcf = CFrame.lookAt(foot, foot + cf.LookVector, up)
@@ -2015,7 +2796,14 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 							local acf = CFrame.fromMatrix((foot + lastPier) / 2, across, upO)
 							arch(deco, acf, span, springY, thick, 1.7, MARBLE_DARK, Enum.Material.Marble, 14)
 							for _, sd in ipairs({ -1, 1 }) do
-								part(deco, "Impost", Vector3.new(0.5, 0.5, 2.2), acf * CFrame.new(sd * (span / 2 + 0.25), springY - 0.25, 0), MARBLE, Enum.Material.Marble)
+								part(
+									deco,
+									"Impost",
+									Vector3.new(0.5, 0.5, 2.2),
+									acf * CFrame.new(sd * (span / 2 + 0.25), springY - 0.25, 0),
+									MARBLE,
+									Enum.Material.Marble
+								)
 							end
 						end
 					end
@@ -2034,10 +2822,31 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			templeEnd = math.max(templeEnd, i)
 			local roofCf = cf * CFrame.new(0, 16.5, 0)
 			part(deco, "TempleRoof", Vector3.new(width + 3, 1.4, floorLen), roofCf, MARBLE, Enum.Material.Marble)
-			part(deco, "TempleTiles", Vector3.new(width + 4, 0.8, floorLen), roofCf * CFrame.new(0, 1.1, 0), ROOF, Enum.Material.Slate)
-			part(deco, "TempleFrieze", Vector3.new(0.3, 1, floorLen), roofCf * CFrame.new(outSign * (width / 2 + 1.6), -0.9, 0), GOLD, Enum.Material.Metal)
+			part(
+				deco,
+				"TempleTiles",
+				Vector3.new(width + 4, 0.8, floorLen),
+				roofCf * CFrame.new(0, 1.1, 0),
+				ROOF,
+				Enum.Material.Slate
+			)
+			part(
+				deco,
+				"TempleFrieze",
+				Vector3.new(0.3, 1, floorLen),
+				roofCf * CFrame.new(outSign * (width / 2 + 1.6), -0.9, 0),
+				GOLD,
+				Enum.Material.Metal
+			)
 			if i % 2 == 0 then
-				column(deco, (cf * CFrame.new(outSign * (width / 2 + 0.5), TRACK_T / 2, 0)).Position, 15.8, 1, false, false)
+				column(
+					deco,
+					(cf * CFrame.new(outSign * (width / 2 + 0.5), TRACK_T / 2, 0)).Position,
+					15.8,
+					1,
+					false,
+					false
+				)
 			end
 			-- in the road every 20 studs: two legion standards near the edges, then an emperor's statue in the
 			-- middle, with room to pass
@@ -2057,7 +2866,10 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 
 		-- obstacles, midway between checkpoints
 		if onSpiral and inGap == 7 then
-			local wantColumn = kind == "columns" or kind == "theatre" or (kind == "gaps" and gap % 2 == 1) or (kind == "mixed" and gap % 2 == 0)
+			local wantColumn = kind == "columns"
+				or kind == "theatre"
+				or (kind == "gaps" and gap % 2 == 1)
+				or (kind == "mixed" and gap % 2 == 0)
 			local wantBar = kind == "lightning" or (kind == "mixed" and gap % 2 == 1)
 			if wantColumn then
 				-- a road block across half the road (alternating inside and outside): a shield wall, a supply cart,
@@ -2080,16 +2892,33 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			elseif wantBar then
 				-- a blade of fire: a glowing blade wrapped in flames, spinning across the whole road around a post
 				local barCenter = a + Vector3.new(0, 2.4, 0)
-				local bar = part(model, "FireBlade", Vector3.new(width - 1.5, 2, 0.6), CFrame.new(barCenter), FIRE, Enum.Material.Neon)
+				local bar = part(
+					model,
+					"FireBlade",
+					Vector3.new(width - 1.5, 2, 0.6),
+					CFrame.new(barCenter),
+					FIRE,
+					Enum.Material.Neon
+				)
 				solid(bar)
-				local post = cylinder(model, "FireBladePost", 0.7, 3, a + Vector3.new(0, 1.2, 0), Color3.fromRGB(60, 50, 46), Enum.Material.Metal)
+				local post = cylinder(
+					model,
+					"FireBladePost",
+					0.7,
+					3,
+					a + Vector3.new(0, 1.2, 0),
+					Color3.fromRGB(60, 50, 46),
+					Enum.Material.Metal
+				)
 				solid(post)
 				local flames = Instance.new("ParticleEmitter")
 				flames.Texture = "rbxasset://textures/particles/fire_main.dds"
 				flames.Color = ColorSequence.new(Color3.fromRGB(255, 220, 90), Color3.fromRGB(230, 60, 10))
 				flames.LightEmission = 0.8
-				flames.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.6), NumberSequenceKeypoint.new(1, 0.4) })
-				flames.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) })
+				flames.Size =
+					NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.6), NumberSequenceKeypoint.new(1, 0.4) })
+				flames.Transparency =
+					NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) })
 				flames.Lifetime = NumberRange.new(0.4, 0.8)
 				flames.Rate = 140
 				flames.Speed = NumberRange.new(2, 5)
@@ -2117,9 +2946,30 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			-- the entablature across the end (architrave, gold frieze, cornice), resting on the roof's edge, with the
 			-- pediment on top of it, so the front reads as one piece from the columns up
 			local ecf = CFrame.lookAt(a, a + fu)
-			part(deco, "Architrave", Vector3.new(width + 3, 2, 1.6), ecf * CFrame.new(0, 14.6, 0), MARBLE, Enum.Material.Marble)
-			part(deco, "EndFrieze", Vector3.new(width + 3.1, 0.9, 1.7), ecf * CFrame.new(0, 16.05, 0), GOLD, Enum.Material.Metal)
-			part(deco, "Cornice", Vector3.new(width + 5, 1, 2.4), ecf * CFrame.new(0, 17.0, 0), MARBLE_DARK, Enum.Material.Marble)
+			part(
+				deco,
+				"Architrave",
+				Vector3.new(width + 3, 2, 1.6),
+				ecf * CFrame.new(0, 14.6, 0),
+				MARBLE,
+				Enum.Material.Marble
+			)
+			part(
+				deco,
+				"EndFrieze",
+				Vector3.new(width + 3.1, 0.9, 1.7),
+				ecf * CFrame.new(0, 16.05, 0),
+				GOLD,
+				Enum.Material.Metal
+			)
+			part(
+				deco,
+				"Cornice",
+				Vector3.new(width + 5, 1, 2.4),
+				ecf * CFrame.new(0, 17.0, 0),
+				MARBLE_DARK,
+				Enum.Material.Marble
+			)
 			for _, s in ipairs({ -1, 1 }) do
 				column(deco, (ecf * CFrame.new(s * (width / 2 + 0.5), 0, 0)).Position, 13.6, 1.1, false, false)
 			end
@@ -2137,7 +2987,14 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 				wedge.Material = Enum.Material.Marble
 				wedge.Parent = deco
 			end
-			part(deco, "GableAcroterion", Vector3.new(1.4, 2, 1.4), gcf * CFrame.new(0, 7, 0), GOLD, Enum.Material.Metal)
+			part(
+				deco,
+				"GableAcroterion",
+				Vector3.new(1.4, 2, 1.4),
+				gcf * CFrame.new(0, 7, 0),
+				GOLD,
+				Enum.Material.Metal
+			)
 		end
 	end
 
@@ -2149,11 +3006,32 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		local gcf = CFrame.fromMatrix(a, right, Vector3.yAxis, -fu) -- LookVector = along the road
 		for row = 0, 2 do
 			for _, s in ipairs({ -1, 1 }) do
-				column(deco, (gcf * CFrame.new(s * (TRACK_W / 2 + 1.8), 0, -row * 6)).Position, 18, 1.3, false, row == 1)
+				column(
+					deco,
+					(gcf * CFrame.new(s * (TRACK_W / 2 + 1.8), 0, -row * 6)).Position,
+					18,
+					1.3,
+					false,
+					row == 1
+				)
 			end
 		end
-		part(deco, "GateRoof", Vector3.new(TRACK_W + 8, 1.8, 16), gcf * CFrame.new(0, 18.9, -6), MARBLE, Enum.Material.Marble)
-		part(deco, "GateFrieze", Vector3.new(TRACK_W + 8.2, 0.7, 0.3), gcf * CFrame.new(0, 18.3, 2.1), GOLD, Enum.Material.Metal)
+		part(
+			deco,
+			"GateRoof",
+			Vector3.new(TRACK_W + 8, 1.8, 16),
+			gcf * CFrame.new(0, 18.9, -6),
+			MARBLE,
+			Enum.Material.Marble
+		)
+		part(
+			deco,
+			"GateFrieze",
+			Vector3.new(TRACK_W + 8.2, 0.7, 0.3),
+			gcf * CFrame.new(0, 18.3, 2.1),
+			GOLD,
+			Enum.Material.Metal
+		)
 		for _, s in ipairs({ -1, 1 }) do
 			local wedge = Instance.new("WedgePart")
 			wedge.Name = "GateGable"
@@ -2172,7 +3050,14 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 			local i = path.helixEnd + k * 3
 			if i <= #points and horizontal(points[i]).Magnitude < FALL_OUTER - 3 then
 				local p = points[i]
-				part(deco, "BridgePier", Vector3.new(TRACK_W - 6, 44, 5), CFrame.lookAt(p - Vector3.new(0, 23.5, 0), p - Vector3.new(0, 23.5, 0) + fu), MARBLE_SHADE, Enum.Material.Marble)
+				part(
+					deco,
+					"BridgePier",
+					Vector3.new(TRACK_W - 6, 44, 5),
+					CFrame.lookAt(p - Vector3.new(0, 23.5, 0), p - Vector3.new(0, 23.5, 0) + fu),
+					MARBLE_SHADE,
+					Enum.Material.Marble
+				)
 			end
 		end
 	end
@@ -2184,31 +3069,82 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		-- past the finish line the road runs a few studs on and simply ends over the lava: finished balls roll off
 		-- the edge and dive in (see the race)
 		local runLen = RUN_OFF
-		local runCf = CFrame.fromMatrix(last + fu * (runLen / 2) - Vector3.new(0, TRACK_T / 2, 0), right, Vector3.yAxis, -fu)
+		local runCf =
+			CFrame.fromMatrix(last + fu * (runLen / 2) - Vector3.new(0, TRACK_T / 2, 0), right, Vector3.yAxis, -fu)
 		solid(part(model, "ExitRoad", Vector3.new(TRACK_W, TRACK_T, runLen + 1), runCf, MARBLE, Enum.Material.Marble))
-		part(deco, "EdgeLip", Vector3.new(TRACK_W + 2, 0.5, 1), runCf * CFrame.new(0, TRACK_T / 2 + 0.25, -runLen / 2), GOLD, Enum.Material.Metal)
-		part(deco, "EdgeRock", Vector3.new(TRACK_W - 1, 5, runLen + 1), runCf * CFrame.new(0, -TRACK_T / 2 - 2.5, 0), ROCK_LOW, Enum.Material.Rock)
+		part(
+			deco,
+			"EdgeLip",
+			Vector3.new(TRACK_W + 2, 0.5, 1),
+			runCf * CFrame.new(0, TRACK_T / 2 + 0.25, -runLen / 2),
+			GOLD,
+			Enum.Material.Metal
+		)
+		part(
+			deco,
+			"EdgeRock",
+			Vector3.new(TRACK_W - 1, 5, runLen + 1),
+			runCf * CFrame.new(0, -TRACK_T / 2 - 2.5, 0),
+			ROCK_LOW,
+			Enum.Material.Rock
+		)
 		for _, s in ipairs({ -1, 1 }) do
 			local railCf = runCf * CFrame.new(s * (TRACK_W / 2 + 0.5), RAIL_H / 2, 0)
 			solid(part(model, "Rail", Vector3.new(1, RAIL_H, runLen + 1), railCf, MARBLE_DARK, Enum.Material.Marble))
-			part(deco, "Coping", Vector3.new(1.4, 0.4, runLen + 1), railCf * CFrame.new(0, RAIL_H / 2 + 0.2, 0), GOLD, Enum.Material.Metal)
+			part(
+				deco,
+				"Coping",
+				Vector3.new(1.4, 0.4, runLen + 1),
+				railCf * CFrame.new(0, RAIL_H / 2 + 0.2, 0),
+				GOLD,
+				Enum.Material.Metal
+			)
 		end
 		-- the finish gate: two gilded columns with eagles' perches, a gold beam and crimson banners over the line
 		local gcf = CFrame.fromMatrix(last, right, Vector3.yAxis, -fu)
 		for _, s in ipairs({ -1, 1 }) do
 			local foot = (gcf * CFrame.new(s * (TRACK_W / 2 + 2.6), -TRACK_T, 0)).Position
-			part(deco, "GatePlinth", Vector3.new(4.5, 3, 4.5), CFrame.new(foot + Vector3.new(0, 1.5, 0)), MARBLE_DARK, Enum.Material.Marble)
+			part(
+				deco,
+				"GatePlinth",
+				Vector3.new(4.5, 3, 4.5),
+				CFrame.new(foot + Vector3.new(0, 1.5, 0)),
+				MARBLE_DARK,
+				Enum.Material.Marble
+			)
 			column(deco, foot + Vector3.new(0, 3, 0), 22, 1.4, false, true)
-			part(deco, "GateOrb", Vector3.new(2.4, 2.4, 2.4), CFrame.new(foot + Vector3.new(0, 26.2, 0)), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+			part(
+				deco,
+				"GateOrb",
+				Vector3.new(2.4, 2.4, 2.4),
+				CFrame.new(foot + Vector3.new(0, 26.2, 0)),
+				GOLD,
+				Enum.Material.Metal,
+				Enum.PartType.Ball
+			)
 		end
-		part(deco, "GateBeam", Vector3.new(TRACK_W + 9, 1.4, 1.6), gcf * CFrame.new(0, 22.6, 0), GOLD, Enum.Material.Metal)
+		part(
+			deco,
+			"GateBeam",
+			Vector3.new(TRACK_W + 9, 1.4, 1.6),
+			gcf * CFrame.new(0, 22.6, 0),
+			GOLD,
+			Enum.Material.Metal
+		)
 		for k = -2, 2 do
 			banner(deco, gcf * CFrame.new(k * (TRACK_W / 5), 18.4, 0) * CFrame.Angles(0, math.pi, 0), 5, 6.5)
 		end
 		for k = 0, 7 do
 			local x = -TRACK_W / 2 + (k + 0.5) * TRACK_W / 8
 			local pos = last + right * x + Vector3.new(0, 0.05, 0)
-			part(model, "FinishLine", Vector3.new(TRACK_W / 8, 0.1, 2), CFrame.lookAt(pos, pos + fu), if k % 2 == 0 then Color3.new(1, 1, 1) else Color3.new(0.1, 0.1, 0.1), Enum.Material.SmoothPlastic)
+			part(
+				model,
+				"FinishLine",
+				Vector3.new(TRACK_W / 8, 0.1, 2),
+				CFrame.lookAt(pos, pos + fu),
+				if k % 2 == 0 then Color3.new(1, 1, 1) else Color3.new(0.1, 0.1, 0.1),
+				Enum.Material.SmoothPlastic
+			)
 		end
 	end
 
@@ -2220,14 +3156,33 @@ local function buildMountain(path: Path, rig: Rig?): Mountain
 		for k = 1, n do
 			local t = (k - 0.5) / n - 0.5
 			local s0 = size * (1 - math.abs(t) * 0.9) * rng:NextNumber(0.8, 1.15) -- biggest in the middle
-			local pos = center + along * (t * length) + out * rng:NextNumber(-2, 2) + Vector3.new(0, rng:NextNumber(-1, 1) * s0 * 0.12, 0)
+			local pos = center
+				+ along * (t * length)
+				+ out * rng:NextNumber(-2, 2)
+				+ Vector3.new(0, rng:NextNumber(-1, 1) * s0 * 0.12, 0)
 			local look = CFrame.lookAt(pos, pos + along)
-			local c = part(deco, "Cloud", Vector3.new(s0 * 0.9, s0 * 0.55, s0 * 1.2), look, CLOUD:Lerp(CLOUD_SHADE, math.clamp(-pos.Y / 60, 0, 0.5)), Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+			local c = part(
+				deco,
+				"Cloud",
+				Vector3.new(s0 * 0.9, s0 * 0.55, s0 * 1.2),
+				look,
+				CLOUD:Lerp(CLOUD_SHADE, math.clamp(-pos.Y / 60, 0, 0.5)),
+				Enum.Material.SmoothPlastic,
+				Enum.PartType.Ball
+			)
 			c.Transparency = rng:NextNumber(0.05, 0.18)
 			c.CastShadow = false
 			-- a flatter, greyer base under the bigger puffs
 			if s0 > size * 0.75 then
-				local b0 = part(deco, "CloudBase", Vector3.new(s0 * 1.1, s0 * 0.3, s0 * 1.4), look - Vector3.new(0, s0 * 0.18, 0), CLOUD_SHADE, Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+				local b0 = part(
+					deco,
+					"CloudBase",
+					Vector3.new(s0 * 1.1, s0 * 0.3, s0 * 1.4),
+					look - Vector3.new(0, s0 * 0.18, 0),
+					CLOUD_SHADE,
+					Enum.Material.SmoothPlastic,
+					Enum.PartType.Ball
+				)
 				b0.Transparency = 0.2
 				b0.CastShadow = false
 			end
@@ -2579,10 +3534,18 @@ function OlympusRoll.Run(ctx: any): { Player }
 			local edge = lastP + fu * (RUN_OFF + 2) + side * lateral + Vector3.new(0, BALL_SIZE / 2, 0)
 			local sunk = lastP + fu * (RUN_OFF + 14) + side * lateral + Vector3.new(0, -46 - lastP.Y, 0)
 			local rot = ball.CFrame.Rotation
-			local roll = TweenService:Create(ball, TweenInfo.new(0.5, Enum.EasingStyle.Linear), { CFrame = CFrame.new(edge) * rot })
+			local roll = TweenService:Create(
+				ball,
+				TweenInfo.new(0.5, Enum.EasingStyle.Linear),
+				{ CFrame = CFrame.new(edge) * rot }
+			)
 			roll.Completed:Once(function()
 				if ball.Parent then
-					TweenService:Create(ball, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = CFrame.new(sunk) * rot }):Play()
+					TweenService:Create(
+						ball,
+						TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+						{ CFrame = CFrame.new(sunk) * rot }
+					):Play()
 				end
 			end)
 			roll:Play()
@@ -2692,7 +3655,11 @@ function OlympusRoll.Run(ctx: any): { Player }
 		end
 
 		-- 3. the chains haul Mount Olympus up out of the lava
-		ctx.SetStatus(if longChains then "The chains are hauling Mount Olympus out of the lava!" else "Mount Olympus is rising from the lava!")
+		ctx.SetStatus(
+			if longChains
+				then "The chains are hauling Mount Olympus out of the lava!"
+				else "Mount Olympus is rising from the lava!"
+		)
 		moveMountain(m, true, RISE_TIME, syncChains)
 
 		-- 4. everyone is shrunk into a ball on the summit
@@ -3002,7 +3969,6 @@ function OlympusRoll.Run(ctx: any): { Player }
 
 	return winners
 end
-
 
 -- Studio only: builds the risen mountain in workspace.OlympusPreview so it can be looked at in edit mode
 -- (command bar: require(game.ServerStorage.MiniGames.OlympusRoll).Preview()). Delete the folder afterwards.

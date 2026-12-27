@@ -13,7 +13,8 @@ local Debris = game:GetService("Debris")
 
 local PlagueTouch = {}
 PlagueTouch.Name = "Plague Touch"
-PlagueTouch.Description = "The plague is loose in the village! One player is infected: their touch spreads it. Be the last one healthy!"
+PlagueTouch.Description =
+	"The plague is loose in the village! One player is infected: their touch spreads it. Be the last one healthy!"
 
 -- round
 local COUNTDOWN = 3
@@ -40,7 +41,15 @@ local ROOF = Color3.fromRGB(160, 78, 48)
 local ROOF_DARK = Color3.fromRGB(128, 62, 40)
 local SICK = Color3.fromRGB(90, 200, 60)
 
-local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+local function part(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	mat: Enum.Material,
+	shape: Enum.PartType?
+): Part
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Anchored = true
@@ -58,7 +67,14 @@ local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, c
 	return p
 end
 
-local function wedge(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material): WedgePart
+local function wedge(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	mat: Enum.Material
+): WedgePart
 	local w = Instance.new("WedgePart")
 	w.Name = name
 	w.Anchored = true
@@ -79,29 +95,92 @@ local function house(parent: Instance, cf: CFrame, rng: Random)
 	local hw, hd = HOUSE_W / 2, HOUSE_D / 2
 	local y = HOUSE_H / 2
 	-- back and sides
-	part(m, "Wall", Vector3.new(HOUSE_W, HOUSE_H, WALL_T), cf * CFrame.new(0, y, hd - WALL_T / 2), wallColor, Enum.Material.Plaster)
-	part(m, "Wall", Vector3.new(WALL_T, HOUSE_H, HOUSE_D), cf * CFrame.new(-hw + WALL_T / 2, y, 0), wallColor, Enum.Material.Plaster)
-	part(m, "Wall", Vector3.new(WALL_T, HOUSE_H, HOUSE_D), cf * CFrame.new(hw - WALL_T / 2, y, 0), wallColor, Enum.Material.Plaster)
+	part(
+		m,
+		"Wall",
+		Vector3.new(HOUSE_W, HOUSE_H, WALL_T),
+		cf * CFrame.new(0, y, hd - WALL_T / 2),
+		wallColor,
+		Enum.Material.Plaster
+	)
+	part(
+		m,
+		"Wall",
+		Vector3.new(WALL_T, HOUSE_H, HOUSE_D),
+		cf * CFrame.new(-hw + WALL_T / 2, y, 0),
+		wallColor,
+		Enum.Material.Plaster
+	)
+	part(
+		m,
+		"Wall",
+		Vector3.new(WALL_T, HOUSE_H, HOUSE_D),
+		cf * CFrame.new(hw - WALL_T / 2, y, 0),
+		wallColor,
+		Enum.Material.Plaster
+	)
 	-- front, with a doorway (and a back door in some houses, so they can be run through)
 	local side = (HOUSE_W - DOOR_W) / 2
 	for _, s in ipairs({ -1, 1 }) do
-		part(m, "Wall", Vector3.new(side, HOUSE_H, WALL_T), cf * CFrame.new(s * (DOOR_W / 2 + side / 2), y, -hd + WALL_T / 2), wallColor, Enum.Material.Plaster)
+		part(
+			m,
+			"Wall",
+			Vector3.new(side, HOUSE_H, WALL_T),
+			cf * CFrame.new(s * (DOOR_W / 2 + side / 2), y, -hd + WALL_T / 2),
+			wallColor,
+			Enum.Material.Plaster
+		)
 	end
-	part(m, "Lintel", Vector3.new(DOOR_W, HOUSE_H - 7, WALL_T), cf * CFrame.new(0, 7 + (HOUSE_H - 7) / 2, -hd + WALL_T / 2), TIMBER, Enum.Material.Wood)
+	part(
+		m,
+		"Lintel",
+		Vector3.new(DOOR_W, HOUSE_H - 7, WALL_T),
+		cf * CFrame.new(0, 7 + (HOUSE_H - 7) / 2, -hd + WALL_T / 2),
+		TIMBER,
+		Enum.Material.Wood
+	)
 	-- timber beams on the corners
 	for _, sx in ipairs({ -1, 1 }) do
 		for _, sz in ipairs({ -1, 1 }) do
-			local post = part(m, "Beam", Vector3.new(1.3, HOUSE_H, 1.3), cf * CFrame.new(sx * (hw - 0.3), y, sz * (hd - 0.3)), TIMBER, Enum.Material.Wood)
+			local post = part(
+				m,
+				"Beam",
+				Vector3.new(1.3, HOUSE_H, 1.3),
+				cf * CFrame.new(sx * (hw - 0.3), y, sz * (hd - 0.3)),
+				TIMBER,
+				Enum.Material.Wood
+			)
 			post.CanCollide = false
 		end
 	end
 	-- the roof: two slopes meeting along the middle
 	local roofH = 5
 	local roofColor = if rng:NextNumber() < 0.5 then ROOF else ROOF_DARK
-	wedge(m, "Roof", Vector3.new(HOUSE_W + 2, roofH, hd + 1), cf * CFrame.new(0, HOUSE_H + roofH / 2, -(hd + 1) / 2), roofColor, Enum.Material.Slate)
-	wedge(m, "Roof", Vector3.new(HOUSE_W + 2, roofH, hd + 1), cf * CFrame.new(0, HOUSE_H + roofH / 2, (hd + 1) / 2) * CFrame.Angles(0, math.rad(180), 0), roofColor, Enum.Material.Slate)
+	wedge(
+		m,
+		"Roof",
+		Vector3.new(HOUSE_W + 2, roofH, hd + 1),
+		cf * CFrame.new(0, HOUSE_H + roofH / 2, -(hd + 1) / 2),
+		roofColor,
+		Enum.Material.Slate
+	)
+	wedge(
+		m,
+		"Roof",
+		Vector3.new(HOUSE_W + 2, roofH, hd + 1),
+		cf * CFrame.new(0, HOUSE_H + roofH / 2, (hd + 1) / 2) * CFrame.Angles(0, math.rad(180), 0),
+		roofColor,
+		Enum.Material.Slate
+	)
 	-- a lamp-lit window box on the front (just for looks)
-	local box = part(m, "Window", Vector3.new(3, 2.5, 0.3), cf * CFrame.new(-side / 2 - DOOR_W / 2, 6, -hd - 0.1), Color3.fromRGB(255, 210, 120), Enum.Material.Neon)
+	local box = part(
+		m,
+		"Window",
+		Vector3.new(3, 2.5, 0.3),
+		cf * CFrame.new(-side / 2 - DOOR_W / 2, 6, -hd - 0.1),
+		Color3.fromRGB(255, 210, 120),
+		Enum.Material.Neon
+	)
 	box.CanCollide = false
 end
 
@@ -111,11 +190,30 @@ local function stall(parent: Instance, cf: CFrame, rng: Random)
 	m.Parent = parent
 	for _, sx in ipairs({ -1, 1 }) do
 		for _, sz in ipairs({ -1, 1 }) do
-			part(m, "Post", Vector3.new(0.8, 7, 0.8), cf * CFrame.new(sx * 4.5, 3.5, sz * 3), TIMBER, Enum.Material.Wood)
+			part(
+				m,
+				"Post",
+				Vector3.new(0.8, 7, 0.8),
+				cf * CFrame.new(sx * 4.5, 3.5, sz * 3),
+				TIMBER,
+				Enum.Material.Wood
+			)
 		end
 	end
-	local colors = { Color3.fromRGB(170, 40, 40), Color3.fromRGB(40, 90, 160), Color3.fromRGB(200, 160, 40), Color3.fromRGB(60, 130, 70) }
-	local cloth = part(m, "Awning", Vector3.new(10, 0.4, 7.5), cf * CFrame.new(0, 7.2, 0) * CFrame.Angles(math.rad(10), 0, 0), colors[rng:NextInteger(1, #colors)], Enum.Material.Fabric)
+	local colors = {
+		Color3.fromRGB(170, 40, 40),
+		Color3.fromRGB(40, 90, 160),
+		Color3.fromRGB(200, 160, 40),
+		Color3.fromRGB(60, 130, 70),
+	}
+	local cloth = part(
+		m,
+		"Awning",
+		Vector3.new(10, 0.4, 7.5),
+		cf * CFrame.new(0, 7.2, 0) * CFrame.Angles(math.rad(10), 0, 0),
+		colors[rng:NextInteger(1, #colors)],
+		Enum.Material.Fabric
+	)
 	cloth.CanCollide = false
 	part(m, "Counter", Vector3.new(9, 3, 2), cf * CFrame.new(0, 1.5, -2.5), TIMBER, Enum.Material.WoodPlanks)
 end
@@ -123,16 +221,39 @@ end
 local function clutter(parent: Instance, pos: Vector3, rng: Random)
 	local kind = rng:NextInteger(1, 3)
 	if kind == 1 then
-		part(parent, "HayBale", Vector3.new(5, 3, 3), CFrame.new(pos + Vector3.new(0, 1.5, 0)) * CFrame.Angles(0, rng:NextNumber() * math.pi, 0), Color3.fromRGB(214, 186, 96), Enum.Material.Grass)
+		part(
+			parent,
+			"HayBale",
+			Vector3.new(5, 3, 3),
+			CFrame.new(pos + Vector3.new(0, 1.5, 0)) * CFrame.Angles(0, rng:NextNumber() * math.pi, 0),
+			Color3.fromRGB(214, 186, 96),
+			Enum.Material.Grass
+		)
 	elseif kind == 2 then
 		for k = 1, rng:NextInteger(2, 3) do
-			part(parent, "Barrel", Vector3.new(3.5, 3, 3), CFrame.new(pos + Vector3.new(k * 3 - 6, 1.75, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(120, 84, 50), Enum.Material.Wood, Enum.PartType.Cylinder)
+			part(
+				parent,
+				"Barrel",
+				Vector3.new(3.5, 3, 3),
+				CFrame.new(pos + Vector3.new(k * 3 - 6, 1.75, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+				Color3.fromRGB(120, 84, 50),
+				Enum.Material.Wood,
+				Enum.PartType.Cylinder
+			)
 		end
 	else
 		local cf = CFrame.new(pos) * CFrame.Angles(0, rng:NextNumber() * math.pi, 0)
 		part(parent, "Cart", Vector3.new(5, 1.5, 8), cf * CFrame.new(0, 2.5, 0), TIMBER, Enum.Material.WoodPlanks)
 		for _, s in ipairs({ -1, 1 }) do
-			local wheel = part(parent, "Wheel", Vector3.new(0.6, 4, 4), cf * CFrame.new(s * 2.8, 2, 1), Color3.fromRGB(80, 56, 34), Enum.Material.Wood, Enum.PartType.Cylinder)
+			local wheel = part(
+				parent,
+				"Wheel",
+				Vector3.new(0.6, 4, 4),
+				cf * CFrame.new(s * 2.8, 2, 1),
+				Color3.fromRGB(80, 56, 34),
+				Enum.Material.Wood,
+				Enum.PartType.Cylinder
+			)
 			wheel.CanCollide = false
 		end
 	end
@@ -144,14 +265,44 @@ local function buildVillage(parent: Instance, floorY: number)
 	village.Name = "Village"
 	village.Parent = parent
 	-- the well in the square
-	part(village, "Well", Vector3.new(3, 10, 10), CFrame.new(0, floorY + 1.5, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(150, 140, 125), Enum.Material.Cobblestone, Enum.PartType.Cylinder)
-	local water = part(village, "WellWater", Vector3.new(0.2, 8, 8), CFrame.new(0, floorY + 2.9, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(60, 90, 70), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+	part(
+		village,
+		"Well",
+		Vector3.new(3, 10, 10),
+		CFrame.new(0, floorY + 1.5, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(150, 140, 125),
+		Enum.Material.Cobblestone,
+		Enum.PartType.Cylinder
+	)
+	local water = part(
+		village,
+		"WellWater",
+		Vector3.new(0.2, 8, 8),
+		CFrame.new(0, floorY + 2.9, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(60, 90, 70),
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Cylinder
+	)
 	water.CanCollide = false
 	for _, s in ipairs({ -1, 1 }) do
-		part(village, "WellPost", Vector3.new(0.8, 7, 0.8), CFrame.new(s * 4.2, floorY + 3.5, 0), TIMBER, Enum.Material.Wood)
+		part(
+			village,
+			"WellPost",
+			Vector3.new(0.8, 7, 0.8),
+			CFrame.new(s * 4.2, floorY + 3.5, 0),
+			TIMBER,
+			Enum.Material.Wood
+		)
 	end
 	wedge(village, "WellRoof", Vector3.new(11, 2.5, 4), CFrame.new(0, floorY + 8.2, -2), ROOF, Enum.Material.Slate)
-	wedge(village, "WellRoof", Vector3.new(11, 2.5, 4), CFrame.new(0, floorY + 8.2, 2) * CFrame.Angles(0, math.rad(180), 0), ROOF, Enum.Material.Slate)
+	wedge(
+		village,
+		"WellRoof",
+		Vector3.new(11, 2.5, 4),
+		CFrame.new(0, floorY + 8.2, 2) * CFrame.Angles(0, math.rad(180), 0),
+		ROOF,
+		Enum.Material.Slate
+	)
 	-- rings of houses with their doors facing the square; stalls and clutter in the gaps
 	for ri, ring in ipairs(RINGS) do
 		local offset = ri * 11
@@ -174,7 +325,15 @@ local function buildVillage(parent: Instance, floorY: number)
 	for _, r in ipairs(SPAWN_RINGS) do
 		for k = 1, 5 do
 			local a = rng:NextNumber() * 2 * math.pi
-			clutter(village, Vector3.new(math.cos(a) * (r + rng:NextNumber(-6, 6)), floorY, math.sin(a) * (r + rng:NextNumber(-6, 6))), rng)
+			clutter(
+				village,
+				Vector3.new(
+					math.cos(a) * (r + rng:NextNumber(-6, 6)),
+					floorY,
+					math.sin(a) * (r + rng:NextNumber(-6, 6))
+				),
+				rng
+			)
 		end
 	end
 end
@@ -398,7 +557,14 @@ function PlagueTouch.Run(ctx: any): { Player }
 			if os.clock() < newsUntil then
 				ctx.SetStatus(news)
 			else
-				ctx.SetStatus(string.format("Plague! %d healthy | %d infected | %ds", #healthy, sickCount, math.max(0, math.ceil(limit - t))))
+				ctx.SetStatus(
+					string.format(
+						"Plague! %d healthy | %d infected | %ds",
+						#healthy,
+						sickCount,
+						math.max(0, math.ceil(limit - t))
+					)
+				)
 			end
 			task.wait(CHECK)
 		end

@@ -21,7 +21,8 @@ local RunService = game:GetService("RunService")
 
 local MedusaGaze = {}
 MedusaGaze.Name = "Medusa's Gaze"
-MedusaGaze.Description = "Sneak up on Medusa while her back is turned. If she sees you move, you turn to stone! First to touch her wins."
+MedusaGaze.Description =
+	"Sneak up on Medusa while her back is turned. If she sees you move, you turn to stone! First to touch her wins."
 
 -- round
 local COUNTDOWN = 3
@@ -182,7 +183,15 @@ local function mesh(name: string, parent: Instance, cf: CFrame): MeshPart?
 	return m
 end
 
-local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+local function part(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	mat: Enum.Material,
+	shape: Enum.PartType?
+): Part
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Anchored = true
@@ -199,7 +208,6 @@ local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, c
 	p.Parent = parent
 	return p
 end
-
 
 type Medusa = {
 	model: Model,
@@ -264,18 +272,51 @@ local function buildMedusa(parent: Instance, base: Vector3): Medusa
 	local model = Instance.new("Model")
 	model.Name = "Medusa"
 	model.Parent = parent
-	local function mp(name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+	local function mp(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		shape: Enum.PartType?
+	): Part
 		local p = part(model, name, size, cf, color, mat, shape)
 		p.CanCollide = false
 		return p
 	end
 	-- a long robe (cone-ish: three stacked cylinders), arms, head
-	local robe = mp("Robe", Vector3.new(4, 7, 7), CFrame.new(0, 2, 0) * CFrame.Angles(0, 0, math.rad(90)), ROBE, Enum.Material.Fabric, Enum.PartType.Cylinder)
+	local robe = mp(
+		"Robe",
+		Vector3.new(4, 7, 7),
+		CFrame.new(0, 2, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		ROBE,
+		Enum.Material.Fabric,
+		Enum.PartType.Cylinder
+	)
 	model.PrimaryPart = robe
-	mp("Waist", Vector3.new(4, 5.4, 5.4), CFrame.new(0, 6, 0) * CFrame.Angles(0, 0, math.rad(90)), ROBE, Enum.Material.Fabric, Enum.PartType.Cylinder)
+	mp(
+		"Waist",
+		Vector3.new(4, 5.4, 5.4),
+		CFrame.new(0, 6, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		ROBE,
+		Enum.Material.Fabric,
+		Enum.PartType.Cylinder
+	)
 	mp("Chest", Vector3.new(4.5, 4.4, 3), CFrame.new(0, 9.6, 0), ROBE, Enum.Material.Fabric)
-	mp("ArmL", Vector3.new(1.3, 5, 1.3), CFrame.new(-2.9, 9.4, -0.6) * CFrame.Angles(math.rad(25), 0, math.rad(-12)), SKIN, Enum.Material.SmoothPlastic)
-	mp("ArmR", Vector3.new(1.3, 5, 1.3), CFrame.new(2.9, 9.4, -0.6) * CFrame.Angles(math.rad(25), 0, math.rad(12)), SKIN, Enum.Material.SmoothPlastic)
+	mp(
+		"ArmL",
+		Vector3.new(1.3, 5, 1.3),
+		CFrame.new(-2.9, 9.4, -0.6) * CFrame.Angles(math.rad(25), 0, math.rad(-12)),
+		SKIN,
+		Enum.Material.SmoothPlastic
+	)
+	mp(
+		"ArmR",
+		Vector3.new(1.3, 5, 1.3),
+		CFrame.new(2.9, 9.4, -0.6) * CFrame.Angles(math.rad(25), 0, math.rad(12)),
+		SKIN,
+		Enum.Material.SmoothPlastic
+	)
 	mp("Neck", Vector3.new(1.2, 1, 1.2), CFrame.new(0, 12.2, 0), SKIN, Enum.Material.SmoothPlastic)
 	mp("Head", Vector3.new(3.2, 3.2, 3.2), CFrame.new(0, 14, 0), SKIN, Enum.Material.SmoothPlastic, Enum.PartType.Ball)
 	local eyes: { BasePart } = {}
@@ -291,12 +332,16 @@ local function buildMedusa(parent: Instance, base: Vector3): Medusa
 		local p = Vector3.new(0, 14.4, 0) + dir * 1.3
 		for seg = 1, 4 do
 			local size = 0.75 - seg * 0.1
-			table.insert(snakes, mp("Snake", Vector3.one * size, CFrame.new(p), SNAKE, Enum.Material.SmoothPlastic, Enum.PartType.Ball))
+			table.insert(
+				snakes,
+				mp("Snake", Vector3.one * size, CFrame.new(p), SNAKE, Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+			)
 			local wiggle = Vector3.new(math.cos(a + seg), 0, math.sin(a + seg)) * 0.25
 			p += dir * 0.6 + wiggle + Vector3.new(0, -0.15 * seg, 0)
 		end
 	end
-	local holder = mp("GazeLight", Vector3.new(0.2, 0.2, 0.2), CFrame.new(0, 14.3, -1.6), EYE_OFF, Enum.Material.SmoothPlastic)
+	local holder =
+		mp("GazeLight", Vector3.new(0.2, 0.2, 0.2), CFrame.new(0, 14.3, -1.6), EYE_OFF, Enum.Material.SmoothPlastic)
 	holder.Transparency = 1
 	local light = Instance.new("SpotLight")
 	light.Color = EYE_ON
@@ -344,7 +389,17 @@ local function makeStatue(char: Model, parent: Instance)
 		return
 	end
 	for _, d in ipairs(copy:GetDescendants()) do
-		if d:IsA("LuaSourceContainer") or d:IsA("Clothing") or d:IsA("ShirtGraphic") or d:IsA("Decal") or d:IsA("BodyColors") or d:IsA("SurfaceAppearance") or d:IsA("Sound") or d:IsA("ParticleEmitter") or d:IsA("ForceField") then
+		if
+			d:IsA("LuaSourceContainer")
+			or d:IsA("Clothing")
+			or d:IsA("ShirtGraphic")
+			or d:IsA("Decal")
+			or d:IsA("BodyColors")
+			or d:IsA("SurfaceAppearance")
+			or d:IsA("Sound")
+			or d:IsA("ParticleEmitter")
+			or d:IsA("ForceField")
+		then
 			d:Destroy()
 		end
 	end
@@ -425,7 +480,10 @@ local function petrify(char: Model, parent: Instance): CFrame?
 	local swings: { Swing } = {}
 	local function rides(handle: BasePart, on: BasePart): boolean
 		for _, w in ipairs(handle:GetChildren()) do
-			if (w:IsA("Weld") or w:IsA("WeldConstraint") or w:IsA("Motor6D")) and ((w :: any).Part0 == on or (w :: any).Part1 == on) then
+			if
+				(w:IsA("Weld") or w:IsA("WeldConstraint") or w:IsA("Motor6D"))
+				and ((w :: any).Part0 == on or (w :: any).Part1 == on)
+			then
 				return true
 			end
 		end
@@ -480,7 +538,10 @@ local function petrify(char: Model, parent: Instance): CFrame?
 		for _, sw in ipairs(swings) do
 			local turn = if sw.isHead
 				then CFrame.fromAxisAngle(rightAxis, math.rad(16) * k)
-				else CFrame.fromAxisAngle(lookAxis, sw.side * math.rad(20) * k) * CFrame.fromAxisAngle(rightAxis, math.rad(155) * k)
+				else CFrame.fromAxisAngle(lookAxis, sw.side * math.rad(20) * k) * CFrame.fromAxisAngle(
+					rightAxis,
+					math.rad(155) * k
+				)
 			local move = CFrame.new(sw.pivot) * turn * CFrame.new(-sw.pivot)
 			for i, p in ipairs(sw.parts) do
 				p.CFrame = move * sw.base[i]
@@ -584,8 +645,24 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 
 	-- the pedestal, Medusa, the start line, broken columns
 	waitForTemplates()
-	local pedestal = part(folder, "Pedestal", Vector3.new(PEDESTAL_H, PEDESTAL_R * 2, PEDESTAL_R * 2), CFrame.new(0, floorY + PEDESTAL_H / 2, MEDUSA_Z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
-	local step = part(folder, "PedestalStep", Vector3.new(1.5, STEP_R * 2, STEP_R * 2), CFrame.new(0, floorY + 0.75, MEDUSA_Z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
+	local pedestal = part(
+		folder,
+		"Pedestal",
+		Vector3.new(PEDESTAL_H, PEDESTAL_R * 2, PEDESTAL_R * 2),
+		CFrame.new(0, floorY + PEDESTAL_H / 2, MEDUSA_Z) * CFrame.Angles(0, 0, math.rad(90)),
+		MARBLE,
+		Enum.Material.Marble,
+		Enum.PartType.Cylinder
+	)
+	local step = part(
+		folder,
+		"PedestalStep",
+		Vector3.new(1.5, STEP_R * 2, STEP_R * 2),
+		CFrame.new(0, floorY + 0.75, MEDUSA_Z) * CFrame.Angles(0, 0, math.rad(90)),
+		MARBLE,
+		Enum.Material.Marble,
+		Enum.PartType.Cylinder
+	)
 	local pedestalLook = mesh("Pedestal", folder, CFrame.new(0, floorY + PEDESTAL_H / 2, MEDUSA_Z))
 	if pedestalLook then
 		pedestalLook.Size = Vector3.new(STEP_R * 2, PEDESTAL_H, STEP_R * 2)
@@ -608,9 +685,18 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 					if d:IsA("BasePart") and d.Anchored and math.max(d.Size.X, d.Size.Y, d.Size.Z) < 70 then
 						local pos = d.Position
 						local cf = d.CFrame
-						local half = (math.abs(cf.XVector.Y) * d.Size.X + math.abs(cf.YVector.Y) * d.Size.Y + math.abs(cf.ZVector.Y) * d.Size.Z) / 2
+						local half = (
+							math.abs(cf.XVector.Y) * d.Size.X
+							+ math.abs(cf.YVector.Y) * d.Size.Y
+							+ math.abs(cf.ZVector.Y) * d.Size.Z
+						) / 2
 						local top = pos.Y + half
-						if Vector3.new(pos.X, 0, pos.Z).Magnitude < 34 and top > floorY + 0.08 and top < floorY + 4 and pos.Y - half > floorY - 1.5 then
+						if
+							Vector3.new(pos.X, 0, pos.Z).Magnitude < 34
+							and top > floorY + 0.08
+							and top < floorY + 4
+							and pos.Y - half > floorY - 1.5
+						then
 							table.insert(sunk, { inst = d, cf = d.CFrame })
 							d.CFrame = d.CFrame - Vector3.new(0, top - floorY + 0.06, 0)
 						end
@@ -633,7 +719,8 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 	do
 		local eyeY = floorY + PEDESTAL_H + MESH_EYE_OFFSET.Y * SCALE
 		local eyeZ = MEDUSA_Z - MESH_EYE_OFFSET.Z * SCALE
-		local holder = part(folder, "GazeFx", Vector3.new(1, 1, 1), CFrame.new(0, eyeY, eyeZ), EYE_ON, Enum.Material.SmoothPlastic)
+		local holder =
+			part(folder, "GazeFx", Vector3.new(1, 1, 1), CFrame.new(0, eyeY, eyeZ), EYE_ON, Enum.Material.SmoothPlastic)
 		holder.Transparency = 1
 		holder.CanCollide = false
 		holder.CanQuery = false
@@ -650,7 +737,8 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 		gazeBeam.FaceCamera = true
 		gazeBeam.Color = ColorSequence.new(EYE_ON)
 		gazeBeam.LightEmission = 0.6
-		gazeBeam.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0.95) })
+		gazeBeam.Transparency =
+			NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0.95) })
 		gazeBeam.Segments = 1
 		gazeBeam.Enabled = false
 		gazeBeam.Parent = holder
@@ -659,14 +747,28 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 			local z0 = eyeZ + 20 + i * (START_Z - 12 - eyeZ - 20) / strips
 			local z1 = eyeZ + 20 + (i + 1) * (START_Z - 12 - eyeZ - 20) / strips
 			local w = 40 + (i + 0.5) / strips * 130
-			local glow = part(folder, "GazeGlow", Vector3.new(w, 0.1, z1 - z0), CFrame.new(0, floorY + 0.07, (z0 + z1) / 2), EYE_ON, Enum.Material.Neon)
+			local glow = part(
+				folder,
+				"GazeGlow",
+				Vector3.new(w, 0.1, z1 - z0),
+				CFrame.new(0, floorY + 0.07, (z0 + z1) / 2),
+				EYE_ON,
+				Enum.Material.Neon
+			)
 			glow.CanCollide = false
 			glow.CanQuery = false
 			glow.Transparency = 1
 			table.insert(gazeParts, glow)
 			for _, x in ipairs({ -w / 3, 0, w / 3 }) do
 				if i % 2 == 0 then
-					local lamp = part(folder, "GazeLamp", Vector3.new(1, 1, 1), CFrame.new(x, floorY + 22, (z0 + z1) / 2), EYE_ON, Enum.Material.SmoothPlastic)
+					local lamp = part(
+						folder,
+						"GazeLamp",
+						Vector3.new(1, 1, 1),
+						CFrame.new(x, floorY + 22, (z0 + z1) / 2),
+						EYE_ON,
+						Enum.Material.SmoothPlastic
+					)
 					lamp.Transparency = 1
 					lamp.CanCollide = false
 					lamp.CanQuery = false
@@ -708,43 +810,142 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 			local a = math.rad(200 + i * 17.5)
 			local x, z = math.cos(a) * 42, MEDUSA_Z + math.sin(a) * 42
 			local h = ({ 62, 38, 70, 70, 54, 70, 70, 30, 58 })[i + 1]
-			local shaft = part(folder, "RuinColumn", Vector3.new(h, 9, 9), CFrame.new(x, floorY + 3 + h / 2, z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
+			local shaft = part(
+				folder,
+				"RuinColumn",
+				Vector3.new(h, 9, 9),
+				CFrame.new(x, floorY + 3 + h / 2, z) * CFrame.Angles(0, 0, math.rad(90)),
+				MARBLE,
+				Enum.Material.Marble,
+				Enum.PartType.Cylinder
+			)
 			shaft.CanQuery = false
-			part(folder, "RuinBase", Vector3.new(12, 3, 12), CFrame.new(x, floorY + 1.5, z) * CFrame.Angles(0, -a, 0), MARBLE, Enum.Material.Marble).CanQuery = false
+			part(
+				folder,
+				"RuinBase",
+				Vector3.new(12, 3, 12),
+				CFrame.new(x, floorY + 1.5, z) * CFrame.Angles(0, -a, 0),
+				MARBLE,
+				Enum.Material.Marble
+			).CanQuery =
+				false
 			if h == 70 then
-				part(folder, "RuinCapital", Vector3.new(12, 3, 12), CFrame.new(x, floorY + 74.5, z) * CFrame.Angles(0, -a, 0), MARBLE, Enum.Material.Marble).CanQuery = false
+				part(
+					folder,
+					"RuinCapital",
+					Vector3.new(12, 3, 12),
+					CFrame.new(x, floorY + 74.5, z) * CFrame.Angles(0, -a, 0),
+					MARBLE,
+					Enum.Material.Marble
+				).CanQuery =
+					false
 			end
 		end
 		for _, pair in ipairs({ { 2, 3 }, { 5, 6 } }) do
 			local a0, a1 = math.rad(200 + pair[1] * 17.5), math.rad(200 + pair[2] * 17.5)
 			local p0 = Vector3.new(math.cos(a0) * 42, floorY + 79, MEDUSA_Z + math.sin(a0) * 42)
 			local p1 = Vector3.new(math.cos(a1) * 42, floorY + 79, MEDUSA_Z + math.sin(a1) * 42)
-			part(folder, "RuinLintel", Vector3.new(11, 6, (p1 - p0).Magnitude + 12), CFrame.lookAt((p0 + p1) / 2, p1), MARBLE, Enum.Material.Marble).CanQuery = false
+			part(
+				folder,
+				"RuinLintel",
+				Vector3.new(11, 6, (p1 - p0).Magnitude + 12),
+				CFrame.lookAt((p0 + p1) / 2, p1),
+				MARBLE,
+				Enum.Material.Marble
+			).CanQuery =
+				false
 		end
 		local walls = {
-			{ -40, -60, 20, 7 }, { 22, -70, -30, 6 }, { 58, -30, 80, 8 }, { -75, -10, -15, 6 }, { 0, 0, 5, 7 },
-			{ 40, 30, -40, 6 }, { -45, 40, 35, 8 }, { 70, 20, 100, 6 }, { -10, 60, -10, 7 }, { 35, 90, 25, 6 }, { -70, 100, -25, 7 },
+			{ -40, -60, 20, 7 },
+			{ 22, -70, -30, 6 },
+			{ 58, -30, 80, 8 },
+			{ -75, -10, -15, 6 },
+			{ 0, 0, 5, 7 },
+			{ 40, 30, -40, 6 },
+			{ -45, 40, 35, 8 },
+			{ 70, 20, 100, 6 },
+			{ -10, 60, -10, 7 },
+			{ 35, 90, 25, 6 },
+			{ -70, 100, -25, 7 },
 		}
 		for _, w in ipairs(walls) do
 			local cf = CFrame.new(w[1], floorY, w[2]) * CFrame.Angles(0, math.rad(w[3]), 0)
-			part(cover, "RuinWall", Vector3.new(13, w[4], 3), cf * CFrame.new(0, w[4] / 2, 0), MARBLE, Enum.Material.Marble)
-			part(cover, "RuinWall", Vector3.new(6, w[4] * 0.55, 3), cf * CFrame.new(9.5, w[4] * 0.275, 0), STONE, Enum.Material.Slate)
-			local chip = part(folder, "RuinBlock", Vector3.new(4, 2.5, 3), cf * CFrame.new(-10, 1.25, 3) * CFrame.Angles(0, 0.6, 0.15), MARBLE, Enum.Material.Marble)
+			part(
+				cover,
+				"RuinWall",
+				Vector3.new(13, w[4], 3),
+				cf * CFrame.new(0, w[4] / 2, 0),
+				MARBLE,
+				Enum.Material.Marble
+			)
+			part(
+				cover,
+				"RuinWall",
+				Vector3.new(6, w[4] * 0.55, 3),
+				cf * CFrame.new(9.5, w[4] * 0.275, 0),
+				STONE,
+				Enum.Material.Slate
+			)
+			local chip = part(
+				folder,
+				"RuinBlock",
+				Vector3.new(4, 2.5, 3),
+				cf * CFrame.new(-10, 1.25, 3) * CFrame.Angles(0, 0.6, 0.15),
+				MARBLE,
+				Enum.Material.Marble
+			)
 			chip.CanQuery = false
 		end
 		-- a broken wall just ahead of the start line: everyone starts out of her sight
 		for i = -3, 3 do
 			local x = i * 26
 			local h = if i % 2 == 0 then 10.5 else 9.5
-			part(cover, "StartWall", Vector3.new(18, h, 3.5), CFrame.new(x, floorY + h / 2, START_Z - 22), MARBLE, Enum.Material.Marble)
-			part(cover, "StartWall", Vector3.new(7, h * 0.6, 3.5), CFrame.new(x + (if i % 2 == 0 then 6 else -6), floorY + h + h * 0.3 - 0.01, START_Z - 22), STONE, Enum.Material.Slate)
-			local foot = part(folder, "StartWallFoot", Vector3.new(19.5, 1.2, 5), CFrame.new(x, floorY + 0.6, START_Z - 22), STONE, Enum.Material.Slate)
+			part(
+				cover,
+				"StartWall",
+				Vector3.new(18, h, 3.5),
+				CFrame.new(x, floorY + h / 2, START_Z - 22),
+				MARBLE,
+				Enum.Material.Marble
+			)
+			part(
+				cover,
+				"StartWall",
+				Vector3.new(7, h * 0.6, 3.5),
+				CFrame.new(x + (if i % 2 == 0 then 6 else -6), floorY + h + h * 0.3 - 0.01, START_Z - 22),
+				STONE,
+				Enum.Material.Slate
+			)
+			local foot = part(
+				folder,
+				"StartWallFoot",
+				Vector3.new(19.5, 1.2, 5),
+				CFrame.new(x, floorY + 0.6, START_Z - 22),
+				STONE,
+				Enum.Material.Slate
+			)
 			foot.CanQuery = false
 		end
 		for _, x in ipairs({ -92, 92 }) do
 			for z = -120, 150, 54 do
-				part(folder, "BrazierPost", Vector3.new(2, 7, 2), CFrame.new(x, floorY + 3.5, z), STONE, Enum.Material.Slate).CanQuery = false
-				local bowl = part(folder, "Brazier", Vector3.new(1.5, 5, 5), CFrame.new(x, floorY + 7.6, z) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(70, 60, 40), Enum.Material.Metal, Enum.PartType.Cylinder)
+				part(
+					folder,
+					"BrazierPost",
+					Vector3.new(2, 7, 2),
+					CFrame.new(x, floorY + 3.5, z),
+					STONE,
+					Enum.Material.Slate
+				).CanQuery =
+					false
+				local bowl = part(
+					folder,
+					"Brazier",
+					Vector3.new(1.5, 5, 5),
+					CFrame.new(x, floorY + 7.6, z) * CFrame.Angles(0, 0, math.rad(90)),
+					Color3.fromRGB(70, 60, 40),
+					Enum.Material.Metal,
+					Enum.PartType.Cylinder
+				)
 				bowl.CanQuery = false
 				local fire = Instance.new("Fire")
 				fire.Color = FIRE_WARM
@@ -765,7 +966,11 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 		mist.Texture = "rbxasset://textures/particles/smoke_main.dds"
 		mist.Color = ColorSequence.new(Color3.fromRGB(150, 160, 150))
 		mist.Size = NumberSequence.new(14, 26)
-		mist.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.75), NumberSequenceKeypoint.new(1, 1) })
+		mist.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.3, 0.75),
+			NumberSequenceKeypoint.new(1, 1),
+		})
 		mist.Lifetime = NumberRange.new(5, 8)
 		mist.Speed = NumberRange.new(1, 3)
 		mist.SpreadAngle = Vector2.new(180, 180)
@@ -822,7 +1027,14 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 				end
 			end
 			local function slab(x0: number, x1: number, z0: number, z1: number, top: number)
-				local p = part(folder, "TrenchSand", Vector3.new(x1 - x0, 5, z1 - z0), CFrame.new((x0 + x1) / 2, top - 2.5, (z0 + z1) / 2), SAND, Enum.Material.Sand)
+				local p = part(
+					folder,
+					"TrenchSand",
+					Vector3.new(x1 - x0, 5, z1 - z0),
+					CFrame.new((x0 + x1) / 2, top - 2.5, (z0 + z1) / 2),
+					SAND,
+					Enum.Material.Sand
+				)
 				sandy(p)
 				p.CanQuery = false
 			end
@@ -840,7 +1052,14 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 		local IRON = Color3.fromRGB(88, 88, 94)
 		local RED = Color3.fromRGB(150, 28, 28)
 		local BRASS = Color3.fromRGB(205, 165, 70)
-		local function prop(name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+		local function prop(
+			name: string,
+			size: Vector3,
+			cf: CFrame,
+			color: Color3,
+			mat: Enum.Material,
+			shape: Enum.PartType?
+		): Part
 			local p = part(folder, name, size, cf, color, mat, shape)
 			p.CanCollide = false
 			p.CanQuery = false
@@ -858,7 +1077,13 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 		end
 		local bankH = if dug then 2.2 else 4
 		local function bank(x: number, z: number, width: number, height: number, depth: number, turn: number)
-			sandy(wedge("TrenchBank", Vector3.new(width, height, depth), CFrame.new(x, sandTop + height / 2, z) * CFrame.Angles(0, turn, 0)))
+			sandy(
+				wedge(
+					"TrenchBank",
+					Vector3.new(width, height, depth),
+					CFrame.new(x, sandTop + height / 2, z) * CFrame.Angles(0, turn, 0)
+				)
+			)
 		end
 		local wallH = sandTop + bankH - bottom
 		local rows = math.max(3, math.floor(wallH / 1.2))
@@ -869,10 +1094,22 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 			bank(x, backZ + 3.5, 19, h + 0.4, 7, math.pi)
 			for _, z in ipairs({ frontZ + 0.2, backZ - 0.2 }) do
 				for row = 0, rows - 1 do
-					prop("TrenchPlank", Vector3.new(19, 1.1, 0.4), CFrame.new(x, bottom + 0.6 + row * 1.2, z) * CFrame.Angles(0, 0, math.rad((row + i) % 3 - 1)), if row % 2 == 0 then WOOD else WOOD_DARK, Enum.Material.WoodPlanks)
+					prop(
+						"TrenchPlank",
+						Vector3.new(19, 1.1, 0.4),
+						CFrame.new(x, bottom + 0.6 + row * 1.2, z) * CFrame.Angles(0, 0, math.rad((row + i) % 3 - 1)),
+						if row % 2 == 0 then WOOD else WOOD_DARK,
+						Enum.Material.WoodPlanks
+					)
 				end
 				for _, dx in ipairs({ -8.5, -3, 3, 8.5 }) do
-					prop("TrenchPost", Vector3.new(0.7, wallH + 0.8, 0.7), CFrame.new(x + dx, bottom + (wallH + 0.8) / 2, z + (if z < START_Z then 0.4 else -0.4)), WOOD_DARK, Enum.Material.Wood)
+					prop(
+						"TrenchPost",
+						Vector3.new(0.7, wallH + 0.8, 0.7),
+						CFrame.new(x + dx, bottom + (wallH + 0.8) / 2, z + (if z < START_Z then 0.4 else -0.4)),
+						WOOD_DARK,
+						Enum.Material.Wood
+					)
 				end
 			end
 		end
@@ -881,20 +1118,49 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 			-- the gaps: a plank ramp up and out under a timber frame; the back bank is closed behind it
 			bank(x, backZ + 3.5, 7, bankH + 0.2, 7, math.pi)
 			if dug then
-				local ramp = wedge("TrenchRamp", Vector3.new(7, TRENCH_DEPTH, 6.5), CFrame.new(x, bottom + TRENCH_DEPTH / 2, frontZ + 3.25) * CFrame.Angles(0, math.pi, 0))
+				local ramp = wedge(
+					"TrenchRamp",
+					Vector3.new(7, TRENCH_DEPTH, 6.5),
+					CFrame.new(x, bottom + TRENCH_DEPTH / 2, frontZ + 3.25) * CFrame.Angles(0, math.pi, 0)
+				)
 				ramp.Color = WOOD
 				ramp.Material = Enum.Material.WoodPlanks
 			end
 			for _, dx in ipairs({ -3.6, 3.6 }) do
-				prop("TrenchFrame", Vector3.new(0.9, 7, 0.9), CFrame.new(x + dx, sandTop + 3.5, frontZ - 0.5), WOOD_DARK, Enum.Material.Wood)
+				prop(
+					"TrenchFrame",
+					Vector3.new(0.9, 7, 0.9),
+					CFrame.new(x + dx, sandTop + 3.5, frontZ - 0.5),
+					WOOD_DARK,
+					Enum.Material.Wood
+				)
 			end
-			prop("TrenchFrame", Vector3.new(8.8, 0.9, 0.9), CFrame.new(x, sandTop + 7, frontZ - 0.5), WOOD, Enum.Material.Wood)
+			prop(
+				"TrenchFrame",
+				Vector3.new(8.8, 0.9, 0.9),
+				CFrame.new(x, sandTop + 7, frontZ - 0.5),
+				WOOD,
+				Enum.Material.Wood
+			)
 		end
 		for _, side in ipairs({ -1, 1 }) do
-			sandy(wedge("TrenchBank", Vector3.new(15, bankH, 7), CFrame.new(side * (TRENCH_HALF + 3.5), sandTop + bankH / 2, START_Z) * CFrame.Angles(0, -side * math.pi / 2, 0)))
+			sandy(
+				wedge(
+					"TrenchBank",
+					Vector3.new(15, bankH, 7),
+					CFrame.new(side * (TRENCH_HALF + 3.5), sandTop + bankH / 2, START_Z)
+						* CFrame.Angles(0, -side * math.pi / 2, 0)
+				)
+			)
 		end
 		for x = -TRENCH_HALF + 3, TRENCH_HALF - 3, 4.3 do
-			prop("Duckboard", Vector3.new(3.9, 0.25, 6.4), CFrame.new(x, bottom + 0.13, START_Z) * CFrame.Angles(0, math.rad(((x * 7) % 9) - 4), 0), if (x // 4.3) % 2 == 0 then WOOD else WOOD_DARK, Enum.Material.WoodPlanks)
+			prop(
+				"Duckboard",
+				Vector3.new(3.9, 0.25, 6.4),
+				CFrame.new(x, bottom + 0.13, START_Z) * CFrame.Angles(0, math.rad(((x * 7) % 9) - 4), 0),
+				if (x // 4.3) % 2 == 0 then WOOD else WOOD_DARK,
+				Enum.Material.WoodPlanks
+			)
 		end
 		local function shovel(at: Vector3, lean: number, yaw: number)
 			local base = CFrame.new(at) * CFrame.Angles(0, math.rad(yaw), 0) * CFrame.Angles(math.rad(lean), 0, 0)
@@ -903,23 +1169,65 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 			prop("ShovelBlade", Vector3.new(1.2, 1.5, 0.15), base * CFrame.new(0, 0.3, 0), IRON, Enum.Material.Metal)
 		end
 		local function dirtPile(x: number, z: number, size: number)
-			sandy(prop("DirtPile", Vector3.new(size, size, size), CFrame.new(x, sandTop - size * 0.18, z), SAND, Enum.Material.Sand, Enum.PartType.Ball))
-			sandy(prop("DirtPile", Vector3.new(size * 0.6, size * 0.6, size * 0.6), CFrame.new(x + size * 0.45, sandTop - size * 0.12, z + size * 0.2), SAND, Enum.Material.Sand, Enum.PartType.Ball))
+			sandy(
+				prop(
+					"DirtPile",
+					Vector3.new(size, size, size),
+					CFrame.new(x, sandTop - size * 0.18, z),
+					SAND,
+					Enum.Material.Sand,
+					Enum.PartType.Ball
+				)
+			)
+			sandy(
+				prop(
+					"DirtPile",
+					Vector3.new(size * 0.6, size * 0.6, size * 0.6),
+					CFrame.new(x + size * 0.45, sandTop - size * 0.12, z + size * 0.2),
+					SAND,
+					Enum.Material.Sand,
+					Enum.PartType.Ball
+				)
+			)
 		end
 		local function shield(x: number, z: number, yaw: number)
-			local base = CFrame.new(x, bottom, z) * CFrame.Angles(0, math.rad(yaw), 0) * CFrame.Angles(math.rad(-14), 0, 0)
+			local base = CFrame.new(x, bottom, z)
+				* CFrame.Angles(0, math.rad(yaw), 0)
+				* CFrame.Angles(math.rad(-14), 0, 0)
 			prop("Shield", Vector3.new(2.4, 3.6, 0.3), base * CFrame.new(0, 1.8, 0), RED, Enum.Material.SmoothPlastic)
 			prop("ShieldRim", Vector3.new(2.6, 0.25, 0.36), base * CFrame.new(0, 3.6, 0), BRASS, Enum.Material.Metal)
 			prop("ShieldRim", Vector3.new(2.6, 0.25, 0.36), base * CFrame.new(0, 0.1, 0), BRASS, Enum.Material.Metal)
-			prop("ShieldBoss", Vector3.new(0.9, 0.9, 0.9), base * CFrame.new(0, 1.8, -0.25), BRASS, Enum.Material.Metal, Enum.PartType.Ball)
+			prop(
+				"ShieldBoss",
+				Vector3.new(0.9, 0.9, 0.9),
+				base * CFrame.new(0, 1.8, -0.25),
+				BRASS,
+				Enum.Material.Metal,
+				Enum.PartType.Ball
+			)
 		end
 		local function helmet(x: number, z: number)
-			prop("HelmetPost", Vector3.new(0.5, 3.2, 0.5), CFrame.new(x, bottom + 1.6, z), WOOD_DARK, Enum.Material.Wood)
-			prop("Helmet", Vector3.new(1.5, 1.5, 1.5), CFrame.new(x, bottom + 3.7, z), IRON, Enum.Material.Metal, Enum.PartType.Ball)
+			prop(
+				"HelmetPost",
+				Vector3.new(0.5, 3.2, 0.5),
+				CFrame.new(x, bottom + 1.6, z),
+				WOOD_DARK,
+				Enum.Material.Wood
+			)
+			prop(
+				"Helmet",
+				Vector3.new(1.5, 1.5, 1.5),
+				CFrame.new(x, bottom + 3.7, z),
+				IRON,
+				Enum.Material.Metal,
+				Enum.PartType.Ball
+			)
 			prop("HelmetCrest", Vector3.new(0.3, 0.9, 1.7), CFrame.new(x, bottom + 4.6, z), RED, Enum.Material.Fabric)
 		end
 		local function spear(x: number, z: number, yaw: number)
-			local base = CFrame.new(x, bottom, z) * CFrame.Angles(0, math.rad(yaw), 0) * CFrame.Angles(math.rad(-12), 0, 0)
+			local base = CFrame.new(x, bottom, z)
+				* CFrame.Angles(0, math.rad(yaw), 0)
+				* CFrame.Angles(math.rad(-12), 0, 0)
 			prop("Spear", Vector3.new(0.25, 7.5, 0.25), base * CFrame.new(0, 3.75, 0), WOOD, Enum.Material.Wood)
 			prop("SpearTip", Vector3.new(0.3, 1.3, 0.12), base * CFrame.new(0, 8.1, 0), IRON, Enum.Material.Metal)
 		end
@@ -934,7 +1242,14 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 				shield(x + 8, wallZ, 0)
 				shield(x + 5.3, wallZ, 4)
 				spear(x - 8.4, wallZ - 0.2, -5)
-				local crate = part(folder, "Crate", Vector3.new(2.4, 2.4, 2.4), CFrame.new(x - 8, bottom + 1.2, backZ - 1.6) * CFrame.Angles(0, 0.2, 0), WOOD, Enum.Material.WoodPlanks)
+				local crate = part(
+					folder,
+					"Crate",
+					Vector3.new(2.4, 2.4, 2.4),
+					CFrame.new(x - 8, bottom + 1.2, backZ - 1.6) * CFrame.Angles(0, 0.2, 0),
+					WOOD,
+					Enum.Material.WoodPlanks
+				)
 				crate.CanQuery = false
 			end
 			shovel(Vector3.new(x + (if i % 2 == 0 then -4 else 3), sandTop + bankH * 0.45, frontZ - 2.6), -18, i * 40)
@@ -953,12 +1268,33 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 		if colLook then
 			h = colLook.Size.Y
 		end
-		local column = part(cover, "Column", Vector3.new(h, 5, 5), CFrame.new(c.X, floorY + h / 2, c.Z) * CFrame.Angles(0, 0, math.rad(90)), MARBLE, Enum.Material.Marble, Enum.PartType.Cylinder)
-		if mesh(colName, folder, CFrame.new(c.X, floorY + CENTER[colName].Y, c.Z) * CFrame.Angles(0, math.rad(i * 45), 0)) then
+		local column = part(
+			cover,
+			"Column",
+			Vector3.new(h, 5, 5),
+			CFrame.new(c.X, floorY + h / 2, c.Z) * CFrame.Angles(0, 0, math.rad(90)),
+			MARBLE,
+			Enum.Material.Marble,
+			Enum.PartType.Cylinder
+		)
+		if
+			mesh(
+				colName,
+				folder,
+				CFrame.new(c.X, floorY + CENTER[colName].Y, c.Z) * CFrame.Angles(0, math.rad(i * 45), 0)
+			)
+		then
 			column.Transparency = 1
 		end
 		local rubbleCf = CFrame.new(c.X + 4, floorY, c.Z + 2) * CFrame.Angles(0, math.rad(i * 37), 0)
-		local chunk = part(cover, "Rubble", Vector3.new(4, 2, 3), CFrame.new(c.X + 4, floorY + 1, c.Z + 2) * CFrame.Angles(0, math.rad(i * 37), math.rad(10)), MARBLE, Enum.Material.Marble)
+		local chunk = part(
+			cover,
+			"Rubble",
+			Vector3.new(4, 2, 3),
+			CFrame.new(c.X + 4, floorY + 1, c.Z + 2) * CFrame.Angles(0, math.rad(i * 37), math.rad(10)),
+			MARBLE,
+			Enum.Material.Marble
+		)
 		chunk.CanQuery = false
 		if mesh("Rubble", folder, rubbleCf * CFrame.new(CENTER.Rubble)) then
 			chunk.Transparency = 1
@@ -966,7 +1302,11 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 	end
 	-- fallen column drums and old stone statues (only with the meshes): they block her view too
 	for _, d in ipairs(DECOR) do
-		local m = mesh(d.name, cover, CFrame.new(d.at.X, floorY, d.at.Z) * CFrame.Angles(0, math.rad(d.yaw), 0) * CFrame.new(CENTER[d.name]))
+		local m = mesh(
+			d.name,
+			cover,
+			CFrame.new(d.at.X, floorY, d.at.Z) * CFrame.Angles(0, math.rad(d.yaw), 0) * CFrame.new(CENTER[d.name])
+		)
 		if m then
 			m.CanCollide = true
 			m.CanQuery = true
@@ -982,7 +1322,11 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 				local cf = c.CFrame
 				local size = c.Size
 				local function extent(axis: Vector3): number
-					return (math.abs(cf.XVector:Dot(axis)) * size.X + math.abs(cf.YVector:Dot(axis)) * size.Y + math.abs(cf.ZVector:Dot(axis)) * size.Z) / 2
+					return (
+						math.abs(cf.XVector:Dot(axis)) * size.X
+						+ math.abs(cf.YVector:Dot(axis)) * size.Y
+						+ math.abs(cf.ZVector:Dot(axis)) * size.Z
+					) / 2
 				end
 				local flat = Vector3.new(c.Position.X, 0, c.Position.Z - eyeZ)
 				local d = flat.Magnitude
@@ -997,7 +1341,14 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 					local width = 2 * extent(perp) * (1 + length / d / 2)
 					local from = Vector3.new(c.Position.X, floorY + 0.16, c.Position.Z)
 					local mid = from + dir * (length / 2)
-					local shadow = part(folder, "GazeShadow", Vector3.new(width, 0.06, length), CFrame.lookAt(mid, mid + dir), Color3.new(0, 0, 0), Enum.Material.SmoothPlastic)
+					local shadow = part(
+						folder,
+						"GazeShadow",
+						Vector3.new(width, 0.06, length),
+						CFrame.lookAt(mid, mid + dir),
+						Color3.new(0, 0, 0),
+						Enum.Material.SmoothPlastic
+					)
 					shadow.CanCollide = false
 					shadow.CanQuery = false
 					shadow.CastShadow = false
@@ -1036,7 +1387,9 @@ local function play(ctx: any, undo: { () -> () }): { Player }
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { cover }
 	local function canSee(target: Vector3): boolean
-		local eye = if medusa.isMesh then medusa.model:GetPivot():PointToWorldSpace(MESH_EYE_OFFSET * SCALE) else medusa.base + Vector3.new(0, 14.3 * SCALE, 0)
+		local eye = if medusa.isMesh
+			then medusa.model:GetPivot():PointToWorldSpace(MESH_EYE_OFFSET * SCALE)
+			else medusa.base + Vector3.new(0, 14.3 * SCALE, 0)
 		local hit = workspace:Raycast(eye, target - eye, params)
 		return hit == nil
 	end

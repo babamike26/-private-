@@ -53,7 +53,13 @@ end
 
 local function watch(remote: RemoteEvent)
 	remote.OnClientEvent:Connect(function(kind: any, where: any, seconds: any)
-		if kind == "Petrify" and typeof(where) == "CFrame" and typeof(seconds) == "number" and seconds > 0 and seconds < 10 then
+		if
+			kind == "Petrify"
+			and typeof(where) == "CFrame"
+			and typeof(seconds) == "number"
+			and seconds > 0
+			and seconds < 10
+		then
 			petrifyShot(where, seconds)
 		end
 	end)

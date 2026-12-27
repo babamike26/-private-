@@ -87,7 +87,15 @@ local SHARK = Color3.fromRGB(86, 100, 114)
 local SHARK_BELLY = Color3.fromRGB(214, 218, 222)
 local FOAM = Color3.fromRGB(235, 245, 255)
 
-local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+local function part(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	mat: Enum.Material,
+	shape: Enum.PartType?
+): Part
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Anchored = true
@@ -157,7 +165,17 @@ local function buildRaft(parent: Instance, y: number): (BasePart, { Plank }, { V
 	end
 	local planks: { Plank } = {}
 	local spots: { Vector3 } = {}
-	fix(part(model, "Hub", Vector3.new(PLANK_T, HUB_R * 2 + 0.6, HUB_R * 2 + 0.6), CFrame.new(0, y + 0.12, 0) * CFrame.Angles(0, 0, math.rad(90)), WOOD_B, Enum.Material.WoodPlanks, Enum.PartType.Cylinder))
+	fix(
+		part(
+			model,
+			"Hub",
+			Vector3.new(PLANK_T, HUB_R * 2 + 0.6, HUB_R * 2 + 0.6),
+			CFrame.new(0, y + 0.12, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			WOOD_B,
+			Enum.Material.WoodPlanks,
+			Enum.PartType.Cylinder
+		)
+	)
 	for a = 0, 5 do
 		table.insert(spots, Vector3.new(math.cos(a) * 4.5, 3.5, math.sin(a) * 4.5))
 	end
@@ -168,12 +186,31 @@ local function buildRaft(parent: Instance, y: number): (BasePart, { Plank }, { V
 		for s = 0, sectors - 1 do
 			local angle = (s + (ring % 2) * 0.5) / sectors * 2 * math.pi
 			-- neighbours overlap a little, so they sit at slightly different heights and never share a face
-			local cf = CFrame.new(0, y + ((s + ring) % 2) * 0.05 + (ring % 2) * 0.025, 0) * CFrame.Angles(0, -angle - math.pi / 2, 0) * CFrame.new(0, 0, -(r0 + r1) / 2)
-			local p = part(model, "Plank", Vector3.new(width, PLANK_T, RING_W - 0.12), cf, if (s + ring) % 2 == 0 then WOOD_A else WOOD_B, Enum.Material.WoodPlanks)
+			local cf = CFrame.new(0, y + ((s + ring) % 2) * 0.05 + (ring % 2) * 0.025, 0)
+				* CFrame.Angles(0, -angle - math.pi / 2, 0)
+				* CFrame.new(0, 0, -(r0 + r1) / 2)
+			local p = part(
+				model,
+				"Plank",
+				Vector3.new(width, PLANK_T, RING_W - 0.12),
+				cf,
+				if (s + ring) % 2 == 0 then WOOD_A else WOOD_B,
+				Enum.Material.WoodPlanks
+			)
 			table.insert(planks, { part = p, weld = fix(p), ring = ring, angle = angle, gone = false, marked = false })
 			table.insert(spots, Vector3.new(math.cos(angle) * (r0 + r1) / 2, 3.5, math.sin(angle) * (r0 + r1) / 2))
 			if ring == #RING_SECTORS and s % 2 == 0 then
-				local barrel = ghost(part(model, "Float", Vector3.new(3.4, 2.6, 2.6), cf * CFrame.new(0, -1.5, -RING_W / 2 + 1.6), WOOD_DARK, Enum.Material.Wood, Enum.PartType.Cylinder))
+				local barrel = ghost(
+					part(
+						model,
+						"Float",
+						Vector3.new(3.4, 2.6, 2.6),
+						cf * CFrame.new(0, -1.5, -RING_W / 2 + 1.6),
+						WOOD_DARK,
+						Enum.Material.Wood,
+						Enum.PartType.Cylinder
+					)
+				)
 				barrel.Massless = true
 				local w = fix(barrel)
 				w.Part0 = p
@@ -182,16 +219,44 @@ local function buildRaft(parent: Instance, y: number): (BasePart, { Plank }, { V
 		-- a rope hoop round each ring
 		for s = 0, 23 do
 			local a = s / 24 * 2 * math.pi
-			local rope = ghost(part(model, "Rope", Vector3.new(2 * r0 * math.tan(math.pi / 24) + 0.1, 0.25, 0.35), CFrame.new(0, y + PLANK_T / 2 + 0.1 + (s % 2) * 0.03, 0) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -r0), ROPE, Enum.Material.Fabric))
+			local rope = ghost(
+				part(
+					model,
+					"Rope",
+					Vector3.new(2 * r0 * math.tan(math.pi / 24) + 0.1, 0.25, 0.35),
+					CFrame.new(0, y + PLANK_T / 2 + 0.1 + (s % 2) * 0.03, 0)
+						* CFrame.Angles(0, a, 0)
+						* CFrame.new(0, 0, -r0),
+					ROPE,
+					Enum.Material.Fabric
+				)
+			)
 			rope.Massless = true
 			fix(rope)
 		end
 	end
 	-- a broken mast with a lantern and a torn pennant
-	local mast = part(model, "Mast", Vector3.new(11, 1.3, 1.3), CFrame.new(0, y + 6, 0) * CFrame.Angles(0, 0, math.rad(90)), WOOD_DARK, Enum.Material.Wood, Enum.PartType.Cylinder)
+	local mast = part(
+		model,
+		"Mast",
+		Vector3.new(11, 1.3, 1.3),
+		CFrame.new(0, y + 6, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		WOOD_DARK,
+		Enum.Material.Wood,
+		Enum.PartType.Cylinder
+	)
 	mast.Massless = true
 	fix(mast)
-	local lantern = ghost(part(model, "Lantern", Vector3.new(1.1, 1.4, 1.1), CFrame.new(1.2, y + 9.6, 0), Color3.fromRGB(255, 200, 110), Enum.Material.Neon))
+	local lantern = ghost(
+		part(
+			model,
+			"Lantern",
+			Vector3.new(1.1, 1.4, 1.1),
+			CFrame.new(1.2, y + 9.6, 0),
+			Color3.fromRGB(255, 200, 110),
+			Enum.Material.Neon
+		)
+	)
 	lantern.Massless = true
 	fix(lantern)
 	local light = Instance.new("PointLight")
@@ -199,7 +264,16 @@ local function buildRaft(parent: Instance, y: number): (BasePart, { Plank }, { V
 	light.Range = 28
 	light.Brightness = 1.4
 	light.Parent = lantern
-	local pennant = ghost(part(model, "Pennant", Vector3.new(0.15, 2.6, 5), CFrame.new(0, y + 9.8, -3.1), Color3.fromRGB(150, 28, 28), Enum.Material.Fabric))
+	local pennant = ghost(
+		part(
+			model,
+			"Pennant",
+			Vector3.new(0.15, 2.6, 5),
+			CFrame.new(0, y + 9.8, -3.1),
+			Color3.fromRGB(150, 28, 28),
+			Enum.Material.Fabric
+		)
+	)
 	pennant.Massless = true
 	fix(pennant)
 	return root, planks, spots
@@ -238,7 +312,15 @@ local function buildShark(parent: Instance, index: number): ({ Piece }, BasePart
 	model.Name = "Shark" .. index
 	model.Parent = parent
 	local pieces: { Piece } = {}
-	local function piece(name: string, size: Vector3, back: number, offset: CFrame, color: Color3, shape: Enum.PartType?, wedge: boolean?): BasePart
+	local function piece(
+		name: string,
+		size: Vector3,
+		back: number,
+		offset: CFrame,
+		color: Color3,
+		shape: Enum.PartType?,
+		wedge: boolean?
+	): BasePart
 		local p: BasePart
 		if wedge then
 			local w = Instance.new("WedgePart")
@@ -268,10 +350,30 @@ local function buildShark(parent: Instance, index: number): ({ Piece }, BasePart
 	piece("Rear", Vector3.new(3.8, 2.4, 2.4), 12.8, along, SHARK, cyl)
 	piece("Stock", Vector3.new(3.2, 1.4, 1.4), 15.6, along, SHARK, cyl)
 	piece("Fin", Vector3.new(0.5, 3.8, 3.6), 6.4, CFrame.new(0, 3.5, 0), SHARK, nil, true)
-	piece("FinL", Vector3.new(3.4, 0.3, 1.8), 5.4, CFrame.new(-2.6, -1, 0) * CFrame.Angles(0, math.rad(-25), math.rad(-22)), SHARK)
-	piece("FinR", Vector3.new(3.4, 0.3, 1.8), 5.4, CFrame.new(2.6, -1, 0) * CFrame.Angles(0, math.rad(25), math.rad(22)), SHARK)
+	piece(
+		"FinL",
+		Vector3.new(3.4, 0.3, 1.8),
+		5.4,
+		CFrame.new(-2.6, -1, 0) * CFrame.Angles(0, math.rad(-25), math.rad(-22)),
+		SHARK
+	)
+	piece(
+		"FinR",
+		Vector3.new(3.4, 0.3, 1.8),
+		5.4,
+		CFrame.new(2.6, -1, 0) * CFrame.Angles(0, math.rad(25), math.rad(22)),
+		SHARK
+	)
 	piece("TailUp", Vector3.new(0.4, 4.2, 2.8), 17.6, CFrame.new(0, 2, 0), SHARK, nil, true)
-	piece("TailDown", Vector3.new(0.4, 2.6, 2.2), 17.4, CFrame.new(0, -1.3, 0) * CFrame.Angles(0, 0, math.rad(180)), SHARK, nil, true)
+	piece(
+		"TailDown",
+		Vector3.new(0.4, 2.6, 2.2),
+		17.4,
+		CFrame.new(0, -1.3, 0) * CFrame.Angles(0, 0, math.rad(180)),
+		SHARK,
+		nil,
+		true
+	)
 	piece("EyeL", Vector3.new(0.5, 0.5, 0.5), 1.8, CFrame.new(-1.25, 0.6, 0), Color3.new(0, 0, 0), ball)
 	piece("EyeR", Vector3.new(0.5, 0.5, 0.5), 1.8, CFrame.new(1.25, 0.6, 0), Color3.new(0, 0, 0), ball)
 	piece("Teeth", Vector3.new(2.2, 0.35, 1.8), 1.3, CFrame.new(0, -0.75, 0), Color3.new(1, 1, 1))
@@ -303,18 +405,52 @@ function SharkPlatform.Run(ctx: any): { Player }
 	remote.Parent = ReplicatedStorage
 
 	-- ===== water, swimming floor, barrels =====
-	local water = ghost(part(folder, "FloodWater", Vector3.new(0.2, WATER_R * 2, WATER_R * 2), CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(24, 92, 132), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder))
+	local water = ghost(
+		part(
+			folder,
+			"FloodWater",
+			Vector3.new(0.2, WATER_R * 2, WATER_R * 2),
+			CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			Color3.fromRGB(24, 92, 132),
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Cylinder
+		)
+	)
 	water.Reflectance = 0.1
 	water.Transparency = 0.18
 	-- a solid layer deep under the surface: see-through parts vanish behind the glass of the Emperor's Box,
 	-- so this is what the water looks like from in there
-	local deepWater = ghost(part(folder, "DeepWater", Vector3.new(0.4, WATER_R * 2, WATER_R * 2), CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(16, 66, 100), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder))
+	local deepWater = ghost(
+		part(
+			folder,
+			"DeepWater",
+			Vector3.new(0.4, WATER_R * 2, WATER_R * 2),
+			CFrame.new(0, SAND_TOP, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			Color3.fromRGB(16, 66, 100),
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Cylinder
+		)
+	)
 	deepWater.CastShadow = false
 	local waterLevel = PIT_START
 	local barrels: { BasePart } = {}
 	for k = 1, 28 do
 		local a = k / 28 * 2 * math.pi
-		table.insert(barrels, ghost(part(folder, "Barrel", Vector3.new(3, 2.4, 2.4), CFrame.new(math.cos(a) * SWIM_R, SAND_TOP + 1.2, math.sin(a) * SWIM_R) * CFrame.Angles(0, 0, math.rad(90)), if k % 2 == 0 then Color3.fromRGB(170, 60, 40) else Color3.fromRGB(230, 220, 200), Enum.Material.Wood, Enum.PartType.Cylinder)))
+		table.insert(
+			barrels,
+			ghost(
+				part(
+					folder,
+					"Barrel",
+					Vector3.new(3, 2.4, 2.4),
+					CFrame.new(math.cos(a) * SWIM_R, SAND_TOP + 1.2, math.sin(a) * SWIM_R)
+						* CFrame.Angles(0, 0, math.rad(90)),
+					if k % 2 == 0 then Color3.fromRGB(170, 60, 40) else Color3.fromRGB(230, 220, 200),
+					Enum.Material.Wood,
+					Enum.PartType.Cylinder
+				)
+			)
+		)
 	end
 	local function setWater(level: number)
 		waterLevel = level
@@ -328,7 +464,15 @@ function SharkPlatform.Run(ctx: any): { Player }
 		deepWater.CFrame = CFrame.new(0, deepY, 0) * CFrame.Angles(0, 0, math.rad(90))
 	end
 	setWater(PIT_START)
-	local swimFloor = part(folder, "SwimFloor", Vector3.new(1, SWIM_R * 2, SWIM_R * 2), CFrame.new(0, WATER_LEVEL - SWIM_DEPTH - 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.new(0, 0, 0), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+	local swimFloor = part(
+		folder,
+		"SwimFloor",
+		Vector3.new(1, SWIM_R * 2, SWIM_R * 2),
+		CFrame.new(0, WATER_LEVEL - SWIM_DEPTH - 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.new(0, 0, 0),
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Cylinder
+	)
 	swimFloor.Transparency = 1
 	swimFloor.CanQuery = false
 
@@ -364,7 +508,17 @@ function SharkPlatform.Run(ctx: any): { Player }
 		if #ripples > 60 then
 			return
 		end
-		local p = ghost(part(fx, "Ripple", Vector3.new(0.08, from, from), CFrame.new(at.X, waterLevel + 0.05 + math.random() * 0.12, at.Z) * CFrame.Angles(0, 0, math.rad(90)), FOAM, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder))
+		local p = ghost(
+			part(
+				fx,
+				"Ripple",
+				Vector3.new(0.08, from, from),
+				CFrame.new(at.X, waterLevel + 0.05 + math.random() * 0.12, at.Z) * CFrame.Angles(0, 0, math.rad(90)),
+				FOAM,
+				Enum.Material.SmoothPlastic,
+				Enum.PartType.Cylinder
+			)
+		)
 		p.Transparency = 0.55
 		p.CastShadow = false
 		table.insert(ripples, { part = p, t = 0, life = life, from = from, to = to })
@@ -394,7 +548,10 @@ function SharkPlatform.Run(ctx: any): { Player }
 		for i, player in ipairs(players) do
 			if ctx.IsAlive(player) then
 				local spot = order[(i - 1) % #order + 1]
-				ctx.Teleport(player, CFrame.new(spot.X, deckY() + spot.Y, spot.Z) * CFrame.Angles(0, math.random() * 2 * math.pi, 0))
+				ctx.Teleport(
+					player,
+					CFrame.new(spot.X, deckY() + spot.Y, spot.Z) * CFrame.Angles(0, math.random() * 2 * math.pi, 0)
+				)
 			end
 		end
 	end
@@ -556,7 +713,8 @@ function SharkPlatform.Run(ctx: any): { Player }
 		local prey = s.prey
 		if prey and prey.Parent then
 			local at = s.pos + s.dir * 1.6 + Vector3.new(0, -0.4, 0)
-			prey.CFrame = CFrame.lookAt(at, at + Vector3.new(-s.dir.Z, 0.01, s.dir.X)) * CFrame.Angles(0, 0, math.rad(80) + math.sin(s.t * 22) * 0.35)
+			prey.CFrame = CFrame.lookAt(at, at + Vector3.new(-s.dir.Z, 0.01, s.dir.X))
+				* CFrame.Angles(0, 0, math.rad(80) + math.sin(s.t * 22) * 0.35)
 		end
 	end
 
@@ -622,7 +780,11 @@ function SharkPlatform.Run(ctx: any): { Player }
 				table.remove(s.trail)
 			end
 		end
-		local fast = s.state == "bumpIn" or s.state == "breach" or s.state == "chase" or s.state == "biteIn" or s.state == "drag"
+		local fast = s.state == "bumpIn"
+			or s.state == "breach"
+			or s.state == "chase"
+			or s.state == "biteIn"
+			or s.state == "drag"
 		local beat = clock * (if fast then 11 else 5.5) + s.phase
 		local frames: { [number]: CFrame } = {}
 		for _, pc in ipairs(s.pieces) do
@@ -643,7 +805,11 @@ function SharkPlatform.Run(ctx: any): { Player }
 		s.jawOpen += (want - s.jawOpen) * math.clamp(dt * 8, 0, 1)
 		for i, pc in ipairs(s.pieces) do
 			if pc.part == s.jaw then
-				movedCFs[#movedCFs - #s.pieces + i] = frames[pc.back] * s.jawRest * CFrame.new(0, 0, 1.4) * CFrame.Angles(math.rad(-32) * s.jawOpen, 0, 0) * CFrame.new(0, 0, -1.4)
+				movedCFs[#movedCFs - #s.pieces + i] = frames[pc.back]
+					* s.jawRest
+					* CFrame.new(0, 0, 1.4)
+					* CFrame.Angles(math.rad(-32) * s.jawOpen, 0, 0)
+					* CFrame.new(0, 0, -1.4)
 			end
 		end
 		-- a wake where the fin cuts the surface
@@ -695,7 +861,11 @@ function SharkPlatform.Run(ctx: any): { Player }
 			local a = k / 28 * 2 * math.pi
 			local swirl = a + drain * drain * 7
 			local br = SWIM_R * (1 - drain * 0.92)
-			barrel.CFrame = CFrame.new(math.cos(swirl) * br, waterLevel + 0.3 + math.sin(clock * 1.3 + k) * 0.15 - drain * drain * DRAIN_DROP, math.sin(swirl) * br) * CFrame.Angles(0, 0, math.rad(90))
+			barrel.CFrame = CFrame.new(
+				math.cos(swirl) * br,
+				waterLevel + 0.3 + math.sin(clock * 1.3 + k) * 0.15 - drain * drain * DRAIN_DROP,
+				math.sin(swirl) * br
+			) * CFrame.Angles(0, 0, math.rad(90))
 		end
 
 		local chase = CHASE_START + (CHASE_END - CHASE_START) * math.clamp(roundT / ROUND_LIMIT, 0, 1)
@@ -838,7 +1008,13 @@ function SharkPlatform.Run(ctx: any): { Player }
 				if under then
 					steer(s, s.pos + unitOr(flat(s.dir), away) * 20, CRUISE_SPEED * 1.7, 1, dt)
 				else
-					steer(s, s.pos + away * 30 + Vector3.new(-away.Z, 0, away.X) * 14 * s.side, CRUISE_SPEED * 1.4, 2.2, dt)
+					steer(
+						s,
+						s.pos + away * 30 + Vector3.new(-away.Z, 0, away.X) * 14 * s.side,
+						CRUISE_SPEED * 1.4,
+						2.2,
+						dt
+					)
 				end
 				depth(s, if under then waterLevel - 5.5 else cruiseY, dt)
 				if flat(s.pos).Magnitude > radius + 12 then
@@ -857,7 +1033,13 @@ function SharkPlatform.Run(ctx: any): { Player }
 					local here = math.atan2(s.pos.Z, s.pos.X)
 					local behind = (slotAngle - here + math.pi) % (2 * math.pi) - math.pi
 					local a = here + math.clamp(behind, -0.2, 0.7)
-					steer(s, Vector3.new(math.cos(a) * r, 0, math.sin(a) * r), CRUISE_SPEED * (if behind > 0.5 then 1.6 elseif behind < -0.1 then 0.6 else 1), 1.8, dt)
+					steer(
+						s,
+						Vector3.new(math.cos(a) * r, 0, math.sin(a) * r),
+						CRUISE_SPEED * (if behind > 0.5 then 1.6 elseif behind < -0.1 then 0.6 else 1),
+						1.8,
+						dt
+					)
 				end
 				depth(s, cruiseY + math.sin(clock * 0.8 + s.phase) * 0.35, dt)
 			end
@@ -998,7 +1180,12 @@ function SharkPlatform.Run(ctx: any): { Player }
 				if r then
 					local d = flat(r.Position - root.Position)
 					local dist = d.Magnitude
-					if dist < SHOVE_RANGE and math.abs(r.Position.Y - root.Position.Y) < 5 and (dist < 2 or d.Unit:Dot(look) > 0.2) and dist < bestD then
+					if
+						dist < SHOVE_RANGE
+						and math.abs(r.Position.Y - root.Position.Y) < 5
+						and (dist < 2 or d.Unit:Dot(look) > 0.2)
+						and dist < bestD
+					then
 						best, bestD = other, dist
 					end
 				end
@@ -1062,7 +1249,10 @@ function SharkPlatform.Run(ctx: any): { Player }
 	if lavaPit then
 		for _, d in ipairs(lavaPit:GetDescendants()) do
 			if d:IsA("BasePart") then
-				if d.Transparency < 1 and (d.Material == Enum.Material.Neon or string.find(string.lower(d.Name), "lava") ~= nil) then
+				if
+					d.Transparency < 1
+					and (d.Material == Enum.Material.Neon or string.find(string.lower(d.Name), "lava") ~= nil)
+				then
 					table.insert(hidden, { inst = d, transparency = d.Transparency })
 					d.Transparency = 1
 				end
@@ -1162,7 +1352,11 @@ function SharkPlatform.Run(ctx: any): { Player }
 						end
 						setSpeed(player, SWIM_SPEED)
 						for _, s in ipairs(sharks) do
-							if (s.state == "circle" or s.state == "chase") and not s.prey and flat(s.pos - p).Magnitude < EAT_R then
+							if
+								(s.state == "circle" or s.state == "chase")
+								and not s.prey
+								and flat(s.pos - p).Magnitude < EAT_R
+							then
 								-- the bite: it takes hold and pulls them under
 								grabbed[player] = os.clock()
 								root.Anchored = true
@@ -1208,7 +1402,18 @@ function SharkPlatform.Run(ctx: any): { Player }
 			elseif left < 1 then
 				break
 			end
-			ctx.SetStatus(eatenMsg or (if os.clock() < flashUntil then flashMsg else nil) or (if versus then string.format("Last one alive wins! | %d left", left) else string.format("Stay out of the water! | %ds", math.max(0, math.ceil(ROUND_LIMIT - t)))))
+			ctx.SetStatus(
+				eatenMsg
+					or (if os.clock() < flashUntil then flashMsg else nil)
+					or (
+						if versus
+							then string.format("Last one alive wins! | %d left", left)
+							else string.format(
+								"Stay out of the water! | %ds",
+								math.max(0, math.ceil(ROUND_LIMIT - t))
+							)
+					)
+			)
 			task.wait(1 / CHECK_RATE)
 		end
 		if champion then

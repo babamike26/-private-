@@ -163,7 +163,14 @@ function Race.Run(ctx: any): { Player }
 	local movers: { Mover } = {}
 	local collect: { BasePart }? = nil -- while set, new parts are also added to this list
 
-	local function part(name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+	local function part(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		shape: Enum.PartType?
+	): Part
 		local p = Instance.new("Part")
 		p.Name = name
 		p.Anchored = true
@@ -184,7 +191,15 @@ function Race.Run(ctx: any): { Player }
 		end
 		return p
 	end
-	local function drum(name: string, at: Vector3, radius: number, y0: number, y1: number, color: Color3, mat: Enum.Material): Part
+	local function drum(
+		name: string,
+		at: Vector3,
+		radius: number,
+		y0: number,
+		y1: number,
+		color: Color3,
+		mat: Enum.Material
+	): Part
 		return part(
 			name,
 			Vector3.new(y1 - y0, radius * 2, radius * 2),
@@ -241,17 +256,52 @@ function Race.Run(ctx: any): { Player }
 		local at = polar(deg, r, 0)
 		drum("Shaft", at, cap * 0.31, PIT_BOTTOM, top - 3.4, MARBLE, Enum.Material.Marble)
 		drum("Neck", at, cap * 0.35, top - 3.4, top - 2.6, GOLD, Enum.Material.Metal)
-		drum("Cushion", at, cap * 0.42, top - 2.6, top - 1.4, trim or STONE, if trim then Enum.Material.Metal else Enum.Material.Limestone)
+		drum(
+			"Cushion",
+			at,
+			cap * 0.42,
+			top - 2.6,
+			top - 1.4,
+			trim or STONE,
+			if trim then Enum.Material.Metal else Enum.Material.Limestone
+		)
 		part("Top", Vector3.new(cap, 1.4, cap), frame(deg, r, top - 0.7), MARBLE, Enum.Material.Marble)
-		deco(part("Mosaic", Vector3.new(cap - 2.4, 0.12, cap - 2.4), frame(deg, r, top + 0.04), accent, Enum.Material.Slate))
-		deco(part("MosaicInner", Vector3.new(cap - 5, 0.12, cap - 5), frame(deg, r, top + 0.07), MARBLE, Enum.Material.Marble))
+		deco(
+			part(
+				"Mosaic",
+				Vector3.new(cap - 2.4, 0.12, cap - 2.4),
+				frame(deg, r, top + 0.04),
+				accent,
+				Enum.Material.Slate
+			)
+		)
+		deco(
+			part(
+				"MosaicInner",
+				Vector3.new(cap - 5, 0.12, cap - 5),
+				frame(deg, r, top + 0.07),
+				MARBLE,
+				Enum.Material.Marble
+			)
+		)
 		if cap >= 8 then
-			deco(drum("MosaicDisc", Vector3.new(at.X, 0, at.Z), cap * 0.13, top + 0.08, top + 0.2, GOLD, Enum.Material.Metal))
+			deco(
+				drum(
+					"MosaicDisc",
+					Vector3.new(at.X, 0, at.Z),
+					cap * 0.13,
+					top + 0.08,
+					top + 0.2,
+					GOLD,
+					Enum.Material.Metal
+				)
+			)
 			drum("ShaftBand", at, cap * 0.34, top - 13, top - 12, STONE, Enum.Material.Limestone)
 			drum("ShaftBand", at, cap * 0.34, top - 25, top - 24, STONE, Enum.Material.Limestone)
 		end
 		if trim then
-			local band = drum("GlowBand", at, cap * 0.33, top - 6, top - 5.4, Color3.fromRGB(255, 150, 60), Enum.Material.Neon)
+			local band =
+				drum("GlowBand", at, cap * 0.33, top - 6, top - 5.4, Color3.fromRGB(255, 150, 60), Enum.Material.Neon)
 			deco(band)
 		end
 	end
@@ -277,8 +327,24 @@ function Race.Run(ctx: any): { Player }
 		part("LandingTrim", Vector3.new(19.6, 1, 21.6), frame(deg, RING_R, top - 1.7), GOLD, Enum.Material.Metal)
 		part("Landing", Vector3.new(18, 1.4, 20), frame(deg, RING_R, top - 0.7), MARBLE, Enum.Material.Marble)
 		deco(part("Mosaic", Vector3.new(14.5, 0.12, 16.5), frame(deg, RING_R, top + 0.04), accent, Enum.Material.Slate))
-		deco(part("MosaicInner", Vector3.new(11.5, 0.12, 13.5), frame(deg, RING_R, top + 0.07), MARBLE, Enum.Material.Marble))
-		deco(part("MosaicCore", Vector3.new(4, 0.12, 4), frame(deg, RING_R, top + 0.1) * CFrame.Angles(0, math.rad(45), 0), GOLD, Enum.Material.Metal))
+		deco(
+			part(
+				"MosaicInner",
+				Vector3.new(11.5, 0.12, 13.5),
+				frame(deg, RING_R, top + 0.07),
+				MARBLE,
+				Enum.Material.Marble
+			)
+		)
+		deco(
+			part(
+				"MosaicCore",
+				Vector3.new(4, 0.12, 4),
+				frame(deg, RING_R, top + 0.1) * CFrame.Angles(0, math.rad(45), 0),
+				GOLD,
+				Enum.Material.Metal
+			)
+		)
 		for _, dr in ipairs({ -7.4, 7.4 }) do
 			brazier(polar(deg, RING_R + dr, top))
 		end
@@ -287,12 +353,46 @@ function Race.Run(ctx: any): { Player }
 			for _, z in ipairs({ -9.3, 9.3 }) do
 				local at = (cf * CFrame.new(x, 0, z)).Position
 				drum("CornerPost", at, 0.6, top, top + 2.6, MARBLE, Enum.Material.Marble)
-				deco(part("CornerOrb", Vector3.new(1.7, 1.7, 1.7), CFrame.new(at.X, top + 3.3, at.Z), GOLD, Enum.Material.Metal, Enum.PartType.Ball))
+				deco(
+					part(
+						"CornerOrb",
+						Vector3.new(1.7, 1.7, 1.7),
+						CFrame.new(at.X, top + 3.3, at.Z),
+						GOLD,
+						Enum.Material.Metal,
+						Enum.PartType.Ball
+					)
+				)
 				if x > 0 then
 					drum("Standard", at, 0.35, top + 4, top + 17, BRONZE, Enum.Material.Metal)
-					deco(part("StandardBar", Vector3.new(0.4, 0.4, 3.6), cf * CFrame.new(x, 16.4, z), GOLD, Enum.Material.Metal))
-					deco(part("StandardCloth", Vector3.new(0.2, 7, 3.2), cf * CFrame.new(x, 12.6, z), RED, Enum.Material.Fabric))
-					deco(part("StandardEagle", Vector3.new(1.6, 1.6, 1.6), CFrame.new(at.X, top + 17.8, at.Z), GOLD, Enum.Material.Metal, Enum.PartType.Ball))
+					deco(
+						part(
+							"StandardBar",
+							Vector3.new(0.4, 0.4, 3.6),
+							cf * CFrame.new(x, 16.4, z),
+							GOLD,
+							Enum.Material.Metal
+						)
+					)
+					deco(
+						part(
+							"StandardCloth",
+							Vector3.new(0.2, 7, 3.2),
+							cf * CFrame.new(x, 12.6, z),
+							RED,
+							Enum.Material.Fabric
+						)
+					)
+					deco(
+						part(
+							"StandardEagle",
+							Vector3.new(1.6, 1.6, 1.6),
+							CFrame.new(at.X, top + 17.8, at.Z),
+							GOLD,
+							Enum.Material.Metal,
+							Enum.PartType.Ball
+						)
+					)
 				end
 			end
 		end
@@ -308,10 +408,32 @@ function Race.Run(ctx: any): { Player }
 			local cf = CFrame.lookAt(Vector3.new(mid.X, top - 2, mid.Z), Vector3.new(mid.X, top - 2, mid.Z) + dir)
 			part("Step", Vector3.new(width, 4, tread), cf, MARBLE, Enum.Material.Marble)
 			for _, side in ipairs({ -1, 1 }) do
-				part("StairWall", Vector3.new(1.2, 2.6, tread), cf * CFrame.new(side * (width / 2 - 0.6), 3.3, 0), STONE, Enum.Material.Limestone)
-				deco(part("StairRail", Vector3.new(1.5, 0.4, tread), cf * CFrame.new(side * (width / 2 - 0.6), 4.8, 0), GOLD, Enum.Material.Metal))
+				part(
+					"StairWall",
+					Vector3.new(1.2, 2.6, tread),
+					cf * CFrame.new(side * (width / 2 - 0.6), 3.3, 0),
+					STONE,
+					Enum.Material.Limestone
+				)
+				deco(
+					part(
+						"StairRail",
+						Vector3.new(1.5, 0.4, tread),
+						cf * CFrame.new(side * (width / 2 - 0.6), 4.8, 0),
+						GOLD,
+						Enum.Material.Metal
+					)
+				)
 			end
-			deco(part("Runner", Vector3.new(width - 9, 0.1, tread), cf * CFrame.new(0, 2.04, 0), accent, Enum.Material.Fabric))
+			deco(
+				part(
+					"Runner",
+					Vector3.new(width - 9, 0.1, tread),
+					cf * CFrame.new(0, 2.04, 0),
+					accent,
+					Enum.Material.Fabric
+				)
+			)
 		end
 		for _, f in ipairs({ 0.12, 0.5, 0.88 }) do
 			local at = from + flat * f
@@ -319,7 +441,10 @@ function Race.Run(ctx: any): { Player }
 			part(
 				"Pier",
 				Vector3.new(width - 3, top - PIT_BOTTOM, 4),
-				CFrame.lookAt(Vector3.new(at.X, (top + PIT_BOTTOM) / 2, at.Z), Vector3.new(at.X, (top + PIT_BOTTOM) / 2, at.Z) + dir),
+				CFrame.lookAt(
+					Vector3.new(at.X, (top + PIT_BOTTOM) / 2, at.Z),
+					Vector3.new(at.X, (top + PIT_BOTTOM) / 2, at.Z) + dir
+				),
 				STONE,
 				Enum.Material.Limestone
 			)
@@ -328,11 +453,31 @@ function Race.Run(ctx: any): { Player }
 
 	local pierOut = PIT_R - 0.4 -- stops just short of the sand, and sits a hair above it, so the two never share a face
 	local pierLen = pierOut - (RING_R - 9)
-	part("Pier", Vector3.new(pierLen, 1.4, 18), frame(START_DEG, (pierOut + RING_R - 9) / 2, floorY - 0.62), MARBLE, Enum.Material.Marble)
-	part("PierTrim", Vector3.new(pierLen - 0.6, 0.8, 19.4), frame(START_DEG, (pierOut + RING_R - 9) / 2, floorY - 1.7), GOLD, Enum.Material.Metal)
+	part(
+		"Pier",
+		Vector3.new(pierLen, 1.4, 18),
+		frame(START_DEG, (pierOut + RING_R - 9) / 2, floorY - 0.62),
+		MARBLE,
+		Enum.Material.Marble
+	)
+	part(
+		"PierTrim",
+		Vector3.new(pierLen - 0.6, 0.8, 19.4),
+		frame(START_DEG, (pierOut + RING_R - 9) / 2, floorY - 1.7),
+		GOLD,
+		Enum.Material.Metal
+	)
 	for _, r in ipairs({ RING_R - 4, RING_R + 14 }) do
 		for _, dd in ipairs({ -4, 4 }) do
-			drum("Shaft", polar(START_DEG + dd * 80 / r, r, 0), 2.4, PIT_BOTTOM, floorY - 2, MARBLE, Enum.Material.Marble)
+			drum(
+				"Shaft",
+				polar(START_DEG + dd * 80 / r, r, 0),
+				2.4,
+				PIT_BOTTOM,
+				floorY - 2,
+				MARBLE,
+				Enum.Material.Marble
+			)
 		end
 	end
 
@@ -340,7 +485,16 @@ function Race.Run(ctx: any): { Player }
 		for n = 0, 3 do
 			local at = (frame(START_DEG, RING_R - 6 + n * 11, floorY) * CFrame.new(0, 0, side * 8.2)).Position
 			drum("PierPost", at, 0.6, floorY, floorY + 2.6, MARBLE, Enum.Material.Marble)
-			deco(part("PierOrb", Vector3.new(1.7, 1.7, 1.7), CFrame.new(at.X, floorY + 3.3, at.Z), GOLD, Enum.Material.Metal, Enum.PartType.Ball))
+			deco(
+				part(
+					"PierOrb",
+					Vector3.new(1.7, 1.7, 1.7),
+					CFrame.new(at.X, floorY + 3.3, at.Z),
+					GOLD,
+					Enum.Material.Metal,
+					Enum.PartType.Ball
+				)
+			)
 		end
 	end
 
@@ -368,9 +522,23 @@ function Race.Run(ctx: any): { Player }
 			flight(a, b, 18, 8)
 		elseif st.kind == "beams" then
 			for _, dr in ipairs({ -5, 5 }) do
-				part("Lintel", Vector3.new(5.5, 1.6, 20), frame(deg, RING_R + dr, top - 0.8), STONE, Enum.Material.Limestone)
+				part(
+					"Lintel",
+					Vector3.new(5.5, 1.6, 20),
+					frame(deg, RING_R + dr, top - 0.8),
+					STONE,
+					Enum.Material.Limestone
+				)
 				for _, dd in ipairs({ -5, 5 }) do
-					drum("Shaft", polar(deg + dd, RING_R + dr, 0), 2, PIT_BOTTOM, top - 1.6, MARBLE, Enum.Material.Marble)
+					drum(
+						"Shaft",
+						polar(deg + dd, RING_R + dr, 0),
+						2,
+						PIT_BOTTOM,
+						top - 1.6,
+						MARBLE,
+						Enum.Material.Marble
+					)
 				end
 			end
 		elseif st.kind == "grid" then
@@ -379,7 +547,12 @@ function Race.Run(ctx: any): { Player }
 				for col = 1, 3 do
 					local parts: { BasePart } = {}
 					collect = parts
-					pillar(deg + (row - (GRID_ROWS + 1) / 2) * GRID_ROW_DEG, RING_R + (col - 2) * GRID_COL, top, GRID_CAP)
+					pillar(
+						deg + (row - (GRID_ROWS + 1) / 2) * GRID_ROW_DEG,
+						RING_R + (col - 2) * GRID_COL,
+						top,
+						GRID_CAP
+					)
 					collect = nil
 					if col ~= safe then
 						local trap: Trap = { parts = parts, fallen = false }
@@ -423,26 +596,58 @@ function Race.Run(ctx: any): { Player }
 	for n = 0, 23 do
 		local deg = n * 15
 		local baseY = floorY - 30
-		deco(part(
-			"Pilaster",
-			Vector3.new(1.4, terraceTop - 2.4 - baseY, 2.6),
-			frame(deg, TERRACE_R - 3.6, (terraceTop - 2.4 + baseY) / 2),
+		deco(
+			part(
+				"Pilaster",
+				Vector3.new(1.4, terraceTop - 2.4 - baseY, 2.6),
+				frame(deg, TERRACE_R - 3.6, (terraceTop - 2.4 + baseY) / 2),
+				MARBLE,
+				Enum.Material.Marble
+			)
+		)
+		deco(
+			part(
+				"PilasterCap",
+				Vector3.new(2, 1.2, 3.4),
+				frame(deg, TERRACE_R - 3.4, terraceTop - 3.4),
+				GOLD,
+				Enum.Material.Metal
+			)
+		)
+		deco(
+			part(
+				"Niche",
+				Vector3.new(0.6, 14, 5),
+				frame(deg + 7.5, TERRACE_R - 3.9, terraceTop - 18),
+				DARK,
+				Enum.Material.Slate
+			)
+		)
+		deco(
+			part(
+				"NicheArch",
+				Vector3.new(0.6, 5, 5),
+				frame(deg + 7.5, TERRACE_R - 3.9, terraceTop - 11),
+				DARK,
+				Enum.Material.Slate,
+				Enum.PartType.Cylinder
+			)
+		)
+	end
+	deco(
+		drum("TerraceMosaic", centre, TERRACE_R - 1.5, terraceTop + 0.02, terraceTop + 0.1, PURPLE, Enum.Material.Slate)
+	)
+	deco(
+		drum(
+			"TerraceMosaicInner",
+			centre,
+			TERRACE_R - 3,
+			terraceTop + 0.02,
+			terraceTop + 0.14,
 			MARBLE,
 			Enum.Material.Marble
-		))
-		deco(part("PilasterCap", Vector3.new(2, 1.2, 3.4), frame(deg, TERRACE_R - 3.4, terraceTop - 3.4), GOLD, Enum.Material.Metal))
-		deco(part("Niche", Vector3.new(0.6, 14, 5), frame(deg + 7.5, TERRACE_R - 3.9, terraceTop - 18), DARK, Enum.Material.Slate))
-		deco(part(
-			"NicheArch",
-			Vector3.new(0.6, 5, 5),
-			frame(deg + 7.5, TERRACE_R - 3.9, terraceTop - 11),
-			DARK,
-			Enum.Material.Slate,
-			Enum.PartType.Cylinder
-		))
-	end
-	deco(drum("TerraceMosaic", centre, TERRACE_R - 1.5, terraceTop + 0.02, terraceTop + 0.1, PURPLE, Enum.Material.Slate))
-	deco(drum("TerraceMosaicInner", centre, TERRACE_R - 3, terraceTop + 0.02, terraceTop + 0.14, MARBLE, Enum.Material.Marble))
+		)
+	)
 	for n = 0, 35 do
 		local deg = lastDeg + n * 10
 		local away = math.abs((deg - lastDeg + 180) % 360 - 180)
@@ -451,20 +656,36 @@ function Race.Run(ctx: any): { Player }
 			drum("Baluster", at, 0.55, terraceTop, terraceTop + 2.8, MARBLE, Enum.Material.Marble)
 			local awayNext = math.abs((deg + 10 - lastDeg + 180) % 360 - 180)
 			if awayNext > 16 then
-				part("TerraceRail", Vector3.new(0.9, 0.6, 7.2), frame(deg + 5, TERRACE_R - 0.9, terraceTop + 3.1), GOLD, Enum.Material.Metal)
+				part(
+					"TerraceRail",
+					Vector3.new(0.9, 0.6, 7.2),
+					frame(deg + 5, TERRACE_R - 0.9, terraceTop + 3.1),
+					GOLD,
+					Enum.Material.Metal
+				)
 			end
 		end
 	end
 	for n = 0, 6 do
 		local deg = lastDeg + SPIRAL_FROM + SPIRAL_SWEEP + 22 + n * 26
-		deco(part(
-			"Pilaster",
-			Vector3.new(1.2, templeTop - 2.4 - terraceTop, 2.2),
-			frame(deg, TEMPLE_R + 0.7, (templeTop - 2.4 + terraceTop) / 2),
-			MARBLE,
-			Enum.Material.Marble
-		))
-		deco(part("Niche", Vector3.new(0.5, 8, 4), frame(deg + 13, TEMPLE_R + 0.5, terraceTop + 5.5), DARK, Enum.Material.Slate))
+		deco(
+			part(
+				"Pilaster",
+				Vector3.new(1.2, templeTop - 2.4 - terraceTop, 2.2),
+				frame(deg, TEMPLE_R + 0.7, (templeTop - 2.4 + terraceTop) / 2),
+				MARBLE,
+				Enum.Material.Marble
+			)
+		)
+		deco(
+			part(
+				"Niche",
+				Vector3.new(0.5, 8, 4),
+				frame(deg + 13, TEMPLE_R + 0.5, terraceTop + 5.5),
+				DARK,
+				Enum.Material.Slate
+			)
+		)
 	end
 	for _, dd in ipairs({ -16, 16 }) do
 		brazier(polar(lastDeg + dd, TERRACE_R - 3, terraceTop))
@@ -483,9 +704,31 @@ function Race.Run(ctx: any): { Player }
 			MARBLE,
 			Enum.Material.Marble
 		)
-		part("SpiralWall", Vector3.new(1.2, 2.8, tread), frame(deg, spiralOut - 0.6, top + 1.4), STONE, Enum.Material.Limestone)
-		deco(part("SpiralRail", Vector3.new(1.5, 0.4, tread), frame(deg, spiralOut - 0.6, top + 3), GOLD, Enum.Material.Metal))
-		deco(part("Runner", Vector3.new(5, 0.1, tread - 0.4), frame(deg, (spiralIn + spiralOut) / 2 - 0.4, top + 0.04), PURPLE, Enum.Material.Fabric))
+		part(
+			"SpiralWall",
+			Vector3.new(1.2, 2.8, tread),
+			frame(deg, spiralOut - 0.6, top + 1.4),
+			STONE,
+			Enum.Material.Limestone
+		)
+		deco(
+			part(
+				"SpiralRail",
+				Vector3.new(1.5, 0.4, tread),
+				frame(deg, spiralOut - 0.6, top + 3),
+				GOLD,
+				Enum.Material.Metal
+			)
+		)
+		deco(
+			part(
+				"Runner",
+				Vector3.new(5, 0.1, tread - 0.4),
+				frame(deg, (spiralIn + spiralOut) / 2 - 0.4, top + 0.04),
+				PURPLE,
+				Enum.Material.Fabric
+			)
+		)
 	end
 
 	-- 0.04 lower than the temple floor so the two never share a face (z-fighting)
@@ -503,11 +746,26 @@ function Race.Run(ctx: any): { Player }
 		GOLD,
 		Enum.Material.Metal
 	)
-	drum("ThresholdPier", polar(spiralEnd + 9.5, (spiralOut + TEMPLE_R) / 2 + 2, 0), 3.2, terraceTop, templeTop - 3.4, STONE, Enum.Material.Limestone)
+	drum(
+		"ThresholdPier",
+		polar(spiralEnd + 9.5, (spiralOut + TEMPLE_R) / 2 + 2, 0),
+		3.2,
+		terraceTop,
+		templeTop - 3.4,
+		STONE,
+		Enum.Material.Limestone
+	)
 	for _, dd in ipairs({ -2, 18 }) do
 		local at = polar(spiralEnd + dd, TEMPLE_R + 1.6, 0)
 		drum("EntryPost", at, 1, templeTop, templeTop + 6, MARBLE, Enum.Material.Marble)
-		local orb = part("EntryOrb", Vector3.new(2.6, 2.6, 2.6), CFrame.new(at.X, templeTop + 7.2, at.Z), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+		local orb = part(
+			"EntryOrb",
+			Vector3.new(2.6, 2.6, 2.6),
+			CFrame.new(at.X, templeTop + 7.2, at.Z),
+			GOLD,
+			Enum.Material.Metal,
+			Enum.PartType.Ball
+		)
 		orb.CanCollide = false
 	end
 
@@ -528,9 +786,17 @@ function Race.Run(ctx: any): { Player }
 	drum("Cornice", centre, TEMPLE_R + 0.4, templeTop + 18.2, templeTop + 19, GOLD, Enum.Material.Metal)
 	drum("Roof1", centre, TEMPLE_R - 4, templeTop + 19, templeTop + 21, RED, Enum.Material.Slate)
 	drum("Roof2", centre, TEMPLE_R - 11, templeTop + 21, templeTop + 23, RED, Enum.Material.Slate)
-	local finial = part("Finial", Vector3.new(4, 4, 4), CFrame.new(0, templeTop + 25, 0), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+	local finial = part(
+		"Finial",
+		Vector3.new(4, 4, 4),
+		CFrame.new(0, templeTop + 25, 0),
+		GOLD,
+		Enum.Material.Metal,
+		Enum.PartType.Ball
+	)
 	finial.CanCollide = false
-	local pad = drum("FinishPad", centre, PAD_R, templeTop, templeTop + 0.3, Color3.fromRGB(255, 215, 0), Enum.Material.Neon)
+	local pad =
+		drum("FinishPad", centre, PAD_R, templeTop, templeTop + 0.3, Color3.fromRGB(255, 215, 0), Enum.Material.Neon)
 	pad.CanCollide = false
 	local glow = Instance.new("PointLight")
 	glow.Color = Color3.fromRGB(255, 220, 120)
@@ -555,12 +821,38 @@ function Race.Run(ctx: any): { Player }
 	dust.Parent = pad
 	for n = 0, 11 do
 		local at = polar(n * 30, TEMPLE_R - 0.6, 0)
-		deco(part("CorniceOrb", Vector3.new(2, 2, 2), CFrame.new(at.X, templeTop + 20, at.Z), GOLD, Enum.Material.Metal, Enum.PartType.Ball))
+		deco(
+			part(
+				"CorniceOrb",
+				Vector3.new(2, 2, 2),
+				CFrame.new(at.X, templeTop + 20, at.Z),
+				GOLD,
+				Enum.Material.Metal,
+				Enum.PartType.Ball
+			)
+		)
 	end
 	deco(drum("Spire", centre, 0.5, templeTop + 26.5, templeTop + 33, GOLD, Enum.Material.Metal))
-	deco(part("SpireOrb", Vector3.new(2.2, 2.2, 2.2), CFrame.new(0, templeTop + 34, 0), GOLD, Enum.Material.Metal, Enum.PartType.Ball))
+	deco(
+		part(
+			"SpireOrb",
+			Vector3.new(2.2, 2.2, 2.2),
+			CFrame.new(0, templeTop + 34, 0),
+			GOLD,
+			Enum.Material.Metal,
+			Enum.PartType.Ball
+		)
+	)
 	for n = 0, 9 do
-		local ember = deco(part("Embers", Vector3.new(10, 0.4, 10), CFrame.new(polar(n * 36 + 10, if n % 2 == 0 then 58 else 100, LAVA_Y + 2)), DARK, Enum.Material.Slate))
+		local ember = deco(
+			part(
+				"Embers",
+				Vector3.new(10, 0.4, 10),
+				CFrame.new(polar(n * 36 + 10, if n % 2 == 0 then 58 else 100, LAVA_Y + 2)),
+				DARK,
+				Enum.Material.Slate
+			)
+		)
 		ember.Transparency = 1
 		local sparks = Instance.new("ParticleEmitter")
 		sparks.Rate = 7
@@ -580,7 +872,14 @@ function Race.Run(ctx: any): { Player }
 	local gateBase: { CFrame } = {}
 	local GATE_R = PIT_R + 6
 	local GATE_DROP = 36
-	local function gatePart(name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+	local function gatePart(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		shape: Enum.PartType?
+	): Part
 		local p = Instance.new("Part")
 		p.Name = name
 		p.Anchored = true
@@ -629,7 +928,14 @@ function Race.Run(ctx: any): { Player }
 	local sign = block("GateSign", Vector3.new(5.4, 7, 32), 0, 29.7, RED, Enum.Material.SmoothPlastic)
 	block("GateTop", Vector3.new(7.6, 0.9, 34), 0, 33.65, GOLD, Enum.Material.Metal)
 	for _, side in ipairs({ -1, 1 }) do
-		local urn = gatePart("GateUrn", Vector3.new(3, 3, 3), at * CFrame.new(0, 35.6, side * 14), GOLD, Enum.Material.Metal, Enum.PartType.Ball)
+		local urn = gatePart(
+			"GateUrn",
+			Vector3.new(3, 3, 3),
+			at * CFrame.new(0, 35.6, side * 14),
+			GOLD,
+			Enum.Material.Metal,
+			Enum.PartType.Ball
+		)
 		local fire = Instance.new("Fire")
 		fire.Heat = 10
 		fire.Size = 7
@@ -720,7 +1026,8 @@ function Race.Run(ctx: any): { Player }
 		if cp == 0 then
 			spot = polar(START_DEG + math.random(-70, 70) / 10, PIT_R + 15 + math.random(0, 16), floorY + 4)
 		elseif cp == TERRACE_INDEX then
-			spot = polar(START_DEG + LAST * STEP_DEG + math.random(-80, 80) / 10, TERRACE_R - 5, floorY + TERRACE_UP + 4)
+			spot =
+				polar(START_DEG + LAST * STEP_DEG + math.random(-80, 80) / 10, TERRACE_R - 5, floorY + TERRACE_UP + 4)
 		else
 			local deg = START_DEG + cp * STEP_DEG
 			spot = polar(deg + math.random(-30, 30) / 10, RING_R + math.random(-5, 5), floorY + STATIONS[cp].height + 4)
