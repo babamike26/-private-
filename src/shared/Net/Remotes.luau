@@ -50,6 +50,14 @@ Remotes.list = {
 			Throw = { args = { Guard.point() }, gap = 0.1 },
 		},
 	},
+	CatapultLaunch = {
+		owner = "src/minigames/CatapultLaunch.luau",
+		madeIn = "code",
+		toServer = {
+			Crank = { args = {}, gap = 0.05 },
+		},
+		toClient = { "Seat", "Launch", "Clear" },
+	},
 	CoinShop = {
 		owner = "src/server/Shop.server.luau",
 		madeIn = "code",
