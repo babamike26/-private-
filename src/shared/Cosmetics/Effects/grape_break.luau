@@ -9,7 +9,7 @@ return {
 			return CFrame.new(0, 0, 1.5)
 		end
 		local approach = math.max(0, 1 - t / 2) ^ 2
-		local delivery = CFrame.new(1.4 + approach * 6, 3.4 + approach * 3 + 0.1 * math.sin(t * 8), -1)
+		local delivery = CFrame.new(2.6 + approach * 6, 4.2 + approach * 3, -0.6)
 		return if i == 2 then delivery else delivery * CFrame.new(0, 0.8, 0) * CFrame.Angles(0, math.pi / 2, 0)
 	end,
 }

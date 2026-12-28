@@ -12,6 +12,68 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (16:34 PT) - J-Rose + Codex
+
+### Turn the thumb around its center
+
+In src/shared/Cosmetics/Effects/thumbs_down.luau, v = min(1, 2t). Roll pi*v -> pi*(1-v),
+Y 5-1.6v -> 3.7+1.6(1-v) with the same 0.2 sin(6t) bob, local Y 0 -> -3.1 for the tip origin.
+
+### Follow the player's route with smaller ducks
+
+In duck_parade.luau, EffectState.luau and src/client/CosmeticEffects.luau, scale 1 -> 0.55 for size
+and center. First offset 1.45 -> 2 and spacing 1.45 -> 1.6. Straight line -> feet history with
+0.05-stud sampling threshold, 7 studs of history, fixed positions at rest and reset above 20 studs.
+In EffectState.luau, feet samples -> ground hits only. Freeze the path during jumps. If equipped
+midair, keep one feet frame until the first ground hit replaces it.
+
+### Put the winner on a separate stand
+
+In own_statue.luau and CosmeticEffects.luau, stand X 0 -> 4, empty stand -> anchored local marble
+copy RGB (236, 231, 220) stripped of textures, clothes, scripts, Humanoid, sounds and GUIs.
+Collision, touch and query off. Trophy Y 6 + 0.25 sin(4t) -> head top + 0.3. Remove copy with stand.
+
+### Move the lectern
+
+In senator_speech.luau, Z -1.6 -> -2.3 -> -2.6 to clear the winner's shoes.
+
+### Adjust grape delivery
+
+In grape_break.luau, (1.4, 3.4 + 0.1 sin(8t), -1) -> (2.6, 4.2, -0.6) after the two-second approach.
+
+### Land scrolls flat
+
+In senator_scrolls.luau, Y 1.8h -> 0.1 + 1.8h, XYZ rotation (5h, n+4h, 0) -> yaw n then X tilt pi/2 + 5h.
+
+### Lay coins flat
+
+In senator_scrolls.luau, every third stamp keeps yaw n. Y 0.1 + 1.8h -> 0.02 + 1.8h and
+X tilt pi/2 + 5h -> 5h. Scrolls retain the quarter turn.
+
+### Smooth plain parts
+
+In CosmeticEffects.luau, top and bottom surfaces default -> Smooth.
+
+### Give the crumbling figure legs and a head
+
+In statue_crumble.luau, 18 blocks in six rows of three -> 14 in rows of 2, 2, 3, 3, 3, 1.
+Break timing and motion unchanged.
+
+### Preload cosmetic meshes
+
+In src/client/Cosmetics.client.luau, immediate cache -> protected PreloadAsync before caching.
+
+### Request props on equip
+
+In src/client/CosmeticEffects.luau, first use -> first equip for trails, knock-outs and win poses.
+Request each distinct template once per item ID before the inactive return, including both scroll and coin.
+
+### Verify the effects
+
+Updated docs/specs/cosmetics.md and expanded tests/Cosmetics/Effects.spec.luau for scroll and coin poses, standing jumps,
+spacing, turns, stationary rotation and teleport reset. StyLua on changed Luau and Rojo build passed.
+All 153 Lune tests passed. No Studio playtest or visual check of loaded meshes, avatar copies, surfaces or preload timing.
+
 ## Dec 27, 2026 (15:45 PT) - J-Rose + Codex
 
 ### Add MakeNoMistakesPlease to the admin list (repo, #143)

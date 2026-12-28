@@ -2,6 +2,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ContentProvider = game:GetService("ContentProvider")
 local AssetService = game:GetService("AssetService")
 
 local cosmetics = ReplicatedStorage:WaitForChild("Cosmetics")
@@ -43,6 +44,9 @@ local function getTemplate(id: string): MeshPart?
 				if asset.texture then
 					mesh.TextureID = asset.texture
 				end
+				pcall(function()
+					ContentProvider:PreloadAsync({ mesh })
+				end)
 				templates[id] = mesh
 				return
 			end

@@ -4,6 +4,8 @@ export type Stamp = { frame: CFrame, start: number, index: number }
 export type State = {
 	trail: string?,
 	stamps: { Stamp },
+	path: { CFrame },
+	airStart: boolean?,
 	serial: number,
 	previous: Vector3?,
 	lastIn: CFrame?,
@@ -16,7 +18,48 @@ export type State = {
 }
 
 function EffectState.new(): State
-	return { stamps = {}, serial = 0 }
+	return { path = {}, stamps = {}, serial = 0 }
+end
+
+function EffectState.frameBack(path: { CFrame }, distance: number): CFrame
+	for i = #path, 2, -1 do
+		local newer, older = path[i], path[i - 1]
+		local direction = newer.Position - older.Position
+		local length = direction.Magnitude
+		if length > 0 and distance <= length then
+			local position = newer.Position - direction.Unit * distance
+			local horizontal = Vector3.new(direction.X, 0, direction.Z)
+			if horizontal.Magnitude < 0.0001 then
+				return CFrame.new(position) * older.Rotation
+			end
+			return CFrame.lookAt(position, position + horizontal)
+		end
+		distance -= length
+	end
+	return path[1] * CFrame.new(0, 0, distance)
+end
+
+local function record(path: { CFrame }, feet: CFrame)
+	local last = path[#path]
+	if last then
+		local delta = (feet.Position - last.Position).Magnitude
+		if delta > 20 then
+			table.clear(path)
+		elseif delta < 0.05 then
+			return
+		end
+	end
+	table.insert(path, feet)
+	local length = 0
+	for i = #path, 2, -1 do
+		length += (path[i].Position - path[i - 1].Position).Magnitude
+		if length >= 7 then
+			for _ = 1, i - 2 do
+				table.remove(path, 1)
+			end
+			break
+		end
+	end
 end
 
 function EffectState.step(
@@ -69,6 +112,8 @@ function EffectState.step(
 	end
 	if trail ~= s.trail then
 		table.clear(s.stamps)
+		table.clear(s.path)
+		s.airStart = nil
 		s.previous = nil
 		s.trail = trail
 	end
@@ -78,6 +123,18 @@ function EffectState.step(
 	local stamps = s.stamps
 	local last = stamps[#stamps]
 	if follow then
+		if trail == "duck_parade" then
+			if grounded then
+				if s.airStart then
+					table.clear(s.path)
+					s.airStart = nil
+				end
+				record(s.path, grounded)
+			elseif #s.path == 0 then
+				s.path[1] = feet
+				s.airStart = true
+			end
+		end
 		if last then
 			last.frame = feet
 		else
