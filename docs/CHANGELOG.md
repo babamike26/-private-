@@ -12,6 +12,45 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (21:58 PT) - Mike + Claude
+
+### Chariot Race: 10 test players, horses that tire, a fairer race, the pool ring sinks at the end (repo, #150)
+
+Mike asked for at most 10 test players, better horses, a race that is fairer for everyone, and for the ring round
+the pool to go into the sand with the final animation.
+
+In src/minigames/ChariotRace/init.luau:
+- `MAX_TEST_DRIVERS = 10`: more test players than this are sent to the Emperor's Box with `ctx.Eliminate`.
+- Start grid: the fixed `GRID_LANES` table (10 lanes) -> one row centred across the track, `GRID_ROW_MAX = 12`,
+  `GRID_SPACING = 10.5`.
+- `Chariot.draft` runs before `Chariot.step` each frame; each chariot gets `catchUp = (place - 1) / (field - 1)`.
+- New player attributes `ChariotStamina` (0 to 100, steps of 2) and `ChariotDraft`, set every 0.1 s.
+- Cleanup: the braziers drop (1.5 s), then the pool ring sinks (2.5 s) while the pit closes.
+
+In src/minigames/ChariotRace/Chariot.luau:
+- Horses have stamina. A whip costs `WHIP_COST = 0.24`; it comes back at `STAMINA_REGEN = 0.07` per second
+  (`STAMINA_REST = 0.04` right after a whip). Below `TIRED_BELOW = 0.25` top speed drops by `TIRED_LOSS = 0.07`.
+- Lanes: top speed is scaled by `((RADIUS + d) / RADIUS) ^ LANE_POWER`, `LANE_POWER = 0.7`, so the outside lane is
+  no longer a plain loss.
+- Slipstream: 7 to 34 studs behind another chariot and within 6.5 studs sideways gives `DRAFT_BOOST = 1.05` and
+  `DRAFT_REGEN = 0.05` stamina per second.
+- Catch-up: up to `CATCH_UP = 0.05` more top speed for the last place, none for the leader.
+- `WRECK_TIME = 2`, `RESTART_SPEED = 24`. Model attribute `Horses` = "whipped", "tired" or "".
+
+In src/minigames/ChariotRace/Drivers.luau: test drivers pace at 0.9 to 1.0 of `Chariot.topSpeed`, pick a home lane
+across the whole width, and whip only with stamina above 0.55 and speed above 40.
+
+In src/minigames/ChariotRace/Track.luau: the pool balustrade (every part named Pool*, Baluster*, Pedestal*) is
+welded to an anchored `PoolRingRoot`; `Built.ring(to, seconds)` moves it down by `RING_SINK = 6.5`. The braziers
+go down with it.
+
+In src/client/ChariotRaceClient.client.luau: a "Horses N%" bar (red below 24%, "SLIPSTREAM" while drafting), the
+whip label says when the horses are too tired, and the horse animation follows the `Horses` attribute.
+
+Tested in Studio (test copy, test players): a grid of 11, the Horses bar falling 100% -> 24% after four whips,
+two full races to the finish, the braziers and the ring going into the sand. Not seen: the slipstream label, the
+tired-horse look, a race with two real players.
+
 ## Dec 27, 2026 (16:00 PT) - J-Rose + Claude
 
 ### Model and picture IDs for the coin cosmetics (repo, #137)
