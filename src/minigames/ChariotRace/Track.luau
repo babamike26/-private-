@@ -147,6 +147,7 @@ export type Built = {
 	setLap: (lap: number, laps: number, leader: string?) -> (), -- lap boards; lap > laps means the race is won
 	finish: (to: number, seconds: number) -> (), -- rolls the finish line and banner out (1) or back under the stands (0)
 	braziers: (to: number, seconds: number) -> (), -- raises the braziers round the pool and lights them (1), or sinks them (0)
+	ring: (to: number, seconds: number) -> (), -- the balustrade round the pool: up (1) or sunk into the sand (0)
 }
 
 -- builds the course into `parent` (workspace.Arenas).
@@ -430,9 +431,56 @@ function Track.build(parent: Instance, floorY: number): Built
 		table.insert(brazierFires, glow)
 		table.insert(brazierFires, embers)
 	end
+	-- the whole balustrade hangs on one anchored part, so it can sink into the sand as one piece when the
+	-- race is over (Built.ring) without moving a thousand parts one by one
+	local RING_SINK = 6.5
+	local ringRoot =
+		part(model, "PoolRingRoot", Vector3.new(1, 1, 1), CFrame.new(0, floorY, 0), MARBLE, Enum.Material.Marble)
+	ringRoot.Transparency = 1
+	ringRoot.CanCollide = false
+	local ringUp = ringRoot.CFrame
+	local ringAt = 1
+	local placeBraziers: () -> () = function() end -- set below: the braziers go down with the ring
+	for _, child in ipairs(model:GetChildren()) do
+		local name = child.Name
+		if
+			child:IsA("BasePart")
+			and child ~= ringRoot
+			and (
+				string.sub(name, 1, 4) == "Pool"
+				or string.sub(name, 1, 8) == "Baluster"
+				or string.sub(name, 1, 8) == "Pedestal"
+			)
+		then
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = ringRoot
+			w.Part1 = child
+			w.Parent = child
+			child.Anchored = false
+		end
+	end
+	local function moveRing(to: number, seconds: number)
+		local from = ringAt
+		local steps = math.max(1, math.floor(seconds * 30))
+		for i = 1, steps do
+			if not ringRoot.Parent then
+				return
+			end
+			local t = i / steps
+			ringAt = from + (to - from) * t * t * (3 - 2 * t)
+			ringRoot.CFrame = ringUp - Vector3.new(0, RING_SINK * (1 - ringAt), 0)
+			placeBraziers()
+			if i < steps then
+				task.wait(1 / 30)
+			end
+		end
+	end
 	local braziersUp = braziers:GetPivot()
 	local braziersAt = 0
-	braziers:PivotTo(braziersUp - Vector3.new(0, BRAZIER_SINK, 0))
+	placeBraziers = function()
+		braziers:PivotTo(braziersUp - Vector3.new(0, BRAZIER_SINK * (1 - braziersAt) + RING_SINK * (1 - ringAt), 0))
+	end
+	placeBraziers()
 	local function moveBraziers(to: number, seconds: number)
 		local from = braziersAt
 		if to < from then
@@ -447,7 +495,7 @@ function Track.build(parent: Instance, floorY: number): Built
 			end
 			local t = i / steps
 			braziersAt = from + (to - from) * t * t * (3 - 2 * t)
-			braziers:PivotTo(braziersUp - Vector3.new(0, BRAZIER_SINK * (1 - braziersAt), 0))
+			placeBraziers()
 			if i < steps then
 				task.wait(1 / 30)
 			end
@@ -808,7 +856,14 @@ function Track.build(parent: Instance, floorY: number): Built
 	end
 
 	model.Parent = parent
-	return { model = model, island = island, setLap = setLap, finish = finish, braziers = moveBraziers }
+	return {
+		model = model,
+		island = island,
+		setLap = setLap,
+		finish = finish,
+		braziers = moveBraziers,
+		ring = moveRing,
+	}
 end
 
 -- ===== the pit: doors and water =====

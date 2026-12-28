@@ -127,6 +127,7 @@ function ChariotRace.Run(ctx: any): { Player }
 	local stands = Track.stands()
 	local rollFinish: ((to: number, seconds: number) -> ())? = nil
 	local moveBraziers: ((to: number, seconds: number) -> ())? = nil
+	local moveRing: ((to: number, seconds: number) -> ())? = nil
 	local pit = Track.pit(arena, floorY)
 	local remote = getRemote()
 	local whipGate = Remotes.gate("ChariotRaceWhip")
@@ -149,6 +150,7 @@ function ChariotRace.Run(ctx: any): { Player }
 		task.spawn(stands.open, 4)
 		rollFinish = built.finish
 		moveBraziers = built.braziers
+		moveRing = built.ring
 		task.delay(3.5, function()
 			pcall(built.braziers, 1, 3)
 		end)
@@ -534,8 +536,14 @@ function ChariotRace.Run(ctx: any): { Player }
 	-- the fountain sinks and the pit closes while the wall under the seats rises again
 	local wallsBack = false
 	task.spawn(function()
+		-- the braziers drop into their pedestals, then the whole balustrade sinks into the sand with the fountain
 		if ok and moveBraziers then
-			task.spawn(pcall, moveBraziers, 0, 2)
+			task.spawn(function()
+				pcall(moveBraziers, 0, 1.5)
+				if moveRing then
+					pcall(moveRing, 0, 2.5)
+				end
+			end)
 		end
 		if ok and rollFinish then
 			pcall(rollFinish, 0, 2) -- the finish line rolls back under the stands before the wall comes up
