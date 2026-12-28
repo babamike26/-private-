@@ -414,12 +414,12 @@ local function head(): Vector3
 	return if part and part:IsA("BasePart") then part.Position else base + UP * 12
 end
 
-local function showBody()
+local function showBody(shown: boolean)
 	local character = player.Character
 	if character then
 		for _, item in character:GetDescendants() do
 			if item:IsA("BasePart") then
-				item.LocalTransparencyModifier = 0
+				item.LocalTransparencyModifier = if shown then 0 else 1
 			end
 		end
 	end
@@ -554,7 +554,7 @@ local function step(dt: number)
 			local goal = CFrame.lookAt(target + back * (5 + 19 * s) + UP * (1 + 8 * s), target + UP * 1.5)
 			camera.CFrame = (panFrom :: CFrame):Lerp(goal, smooth(math.min((PAN_TIME - left) / 0.5, 1)))
 			camera.Focus = CFrame.new(target)
-			showBody()
+			showBody(true)
 		end
 		return
 	end
@@ -579,7 +579,7 @@ local function step(dt: number)
 		local chase = zoomFrom + UP * (Flight.bodyHeight(altitude) * 0.85)
 		view = chase:Lerp(view, e)
 		if e < 0.8 then
-			showBody()
+			showBody(true)
 		end
 		if t < 0.6 then
 			view *= CFrame.new((math.random() - 0.5) * 0.5, (math.random() - 0.5) * 0.5, 0)
@@ -587,6 +587,9 @@ local function step(dt: number)
 	end
 	camera.CFrame = view
 	camera.Focus = view * CFrame.new(0, 0, -1)
+	if t >= ZOOM_TIME * 0.8 then
+		showBody(false)
+	end
 
 	local speed = (altitude - lastAltitude) / math.max(dt, 1e-3)
 	lastAltitude = altitude

@@ -2,9 +2,9 @@
 local Flight = {}
 
 Flight.WIND_TIME = 10
-Flight.SPACE_AT = 35
-Flight.MOON_AT = 60
-Flight.SUN_AT = 85
+Flight.SPACE_AT = 50
+Flight.MOON_AT = 85
+Flight.SUN_AT = 120
 Flight.MAX_CRANKS = 200
 Flight.MIN_APEX = 0.25
 Flight.ORBIT_TIME = 4.5

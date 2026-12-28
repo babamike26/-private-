@@ -18,6 +18,7 @@ local BARRIER_RADIUS = 212
 local BARRIER_HEIGHT = 1500
 local BARRIER_PANELS = 40
 local DIAGONAL_CLEAR = 8
+local BOX_CLEAR = 16
 
 local ARM_REST = math.rad(26)
 local ARM_WOUND = math.rad(8)
@@ -314,7 +315,10 @@ end
 local function ringAngles(count: number): { number }
 	local angles = {}
 	for i = 1, count do
-		local angle = (90 + (i - 1) * 360 / count) % 360
+		local angle = (90 + (i - 0.5) * 360 / count) % 360
+		if math.abs(angle - 90) < BOX_CLEAR then
+			angle = 90 + (if angle < 90 then -BOX_CLEAR else BOX_CLEAR)
+		end
 		local off = (angle - 45) % 90
 		if off < DIAGONAL_CLEAR then
 			angle += DIAGONAL_CLEAR - off
@@ -415,7 +419,7 @@ function CatapultLaunch.Run(ctx: any): { any }
 			local at = Vector3.new(math.cos(angle) * RING_RADIUS, floorY, math.sin(angle) * RING_RADIUS)
 			local m = buildMachine(folder, CFrame.lookAt(at, Vector3.new(0, floorY, 0)))
 			m.player = player
-			m.botRate = 2.5 + math.random() * 7.5
+			m.botRate = 3 + math.random() * 10
 			pose(m, ARM_REST)
 			show(m)
 			machines[i] = m
