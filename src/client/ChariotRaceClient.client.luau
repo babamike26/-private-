@@ -34,6 +34,9 @@ local lapLabel: TextLabel? = nil
 local placeLabel: TextLabel? = nil
 local whipFill: Frame? = nil
 local whipLabel: TextLabel? = nil
+local windFill: Frame? = nil
+local windLabel: TextLabel? = nil
+local WHIP_COST = 24 -- percent of the horses' wind a crack of the whip costs (Chariot.WHIP_COST)
 
 local function label(parent: Instance, name: string, pos: UDim2, size: UDim2, textSize: number): TextLabel
 	local l = Instance.new("TextLabel")
@@ -62,7 +65,7 @@ local function buildHud()
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(0, 1)
 	panel.Position = UDim2.new(0, 16, 1, -16)
-	panel.Size = UDim2.fromOffset(220, 110)
+	panel.Size = UDim2.fromOffset(220, 138)
 	panel.BackgroundColor3 = Color3.fromRGB(40, 25, 20)
 	panel.BackgroundTransparency = 0.35
 	panel.Parent = g
@@ -85,6 +88,20 @@ local function buildHud()
 	fill.Parent = bar
 	whipFill = fill
 	whipLabel = label(bar, "Text", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 14)
+	local wind = Instance.new("Frame")
+	wind.Name = "HorseBar"
+	wind.Position = UDim2.fromOffset(12, 104)
+	wind.Size = UDim2.new(1, -24, 0, 22)
+	wind.BackgroundColor3 = Color3.fromRGB(20, 15, 10)
+	wind.Parent = panel
+	local windBar = Instance.new("Frame")
+	windBar.Name = "Fill"
+	windBar.Size = UDim2.fromScale(1, 1)
+	windBar.BackgroundColor3 = Color3.fromRGB(70, 150, 80)
+	windBar.BorderSizePixel = 0
+	windBar.Parent = wind
+	windFill = windBar
+	windLabel = label(wind, "Text", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 14)
 	g.Parent = player:WaitForChild("PlayerGui")
 	gui = g
 end
@@ -117,8 +134,24 @@ local function updateHud()
 	if whipFill then
 		whipFill.Size = UDim2.fromScale(charge, 1)
 	end
+	local stamina = player:GetAttribute("ChariotStamina")
+	local wind = if type(stamina) == "number" then stamina else 100
 	if whipLabel then
-		whipLabel.Text = if charge >= 1 then "WHIP READY (Space)" else "Whip " .. math.ceil(left) .. "s"
+		whipLabel.Text = if wind < WHIP_COST
+			then "Horses too tired to whip"
+			elseif charge >= 1 then "WHIP READY (Space)"
+			else "Whip " .. math.ceil(left) .. "s"
+	end
+	if windFill then
+		windFill.Size = UDim2.fromScale(math.clamp(wind / 100, 0, 1), 1)
+		windFill.BackgroundColor3 = if wind < WHIP_COST
+			then Color3.fromRGB(190, 60, 45)
+			else Color3.fromRGB(70, 150, 80)
+	end
+	if windLabel then
+		windLabel.Text = if player:GetAttribute("ChariotDraft") == true
+			then "Horses " .. wind .. "%  |  SLIPSTREAM"
+			else "Horses " .. wind .. "%"
 	end
 end
 
@@ -170,6 +203,7 @@ local function setRacing(on: boolean)
 			gui:Destroy()
 			gui = nil
 			lapLabel, placeLabel, whipFill, whipLabel = nil, nil, nil, nil
+			windFill, windLabel = nil, nil
 		end
 	end
 end
@@ -343,6 +377,7 @@ type Rig = {
 	last: Vector3,
 	gait: number,
 	spin: number,
+	head: number,
 }
 local rigs: { [Model]: Rig } = {}
 
@@ -367,8 +402,16 @@ local function rigOf(model: Model): Rig?
 	if #motors == 0 then
 		return nil -- not fully replicated yet
 	end
-	local r: Rig =
-		{ root = root, motors = motors, kinds = kinds, phases = phases, last = root.Position, gait = 0, spin = 0 }
+	local r: Rig = {
+		root = root,
+		motors = motors,
+		kinds = kinds,
+		phases = phases,
+		last = root.Position,
+		gait = 0,
+		spin = 0,
+		head = 0,
+	}
 	rigs[model] = r
 	return r
 end
@@ -401,14 +444,19 @@ RunService.RenderStepped:Connect(function(dt: number)
 				rig.gait += moved / STRIDE * math.pi * 2
 				rig.spin += moved / WHEEL_RADIUS
 				local running = math.clamp(moved / math.max(dt, 1e-3) / 20, 0, 1)
+				-- whipped horses stretch out and reach with their necks; tired ones shorten up and hang their heads
+				local horses = model:GetAttribute("Horses")
+				local reach = if horses == "whipped" then 1.3 elseif horses == "tired" then 0.75 else 1
+				local head = if horses == "whipped" then math.rad(-14) elseif horses == "tired" then math.rad(16) else 0
+				rig.head += (head - rig.head) * math.min(1, dt * 4)
 				for i, m in ipairs(rig.motors) do
 					local kind, phase = rig.kinds[i], rig.phases[i]
 					if kind == "leg" then
-						m.Transform = CFrame.Angles(math.sin(rig.gait + phase) * math.rad(38) * running, 0, 0)
+						m.Transform = CFrame.Angles(math.sin(rig.gait + phase) * math.rad(38) * reach * running, 0, 0)
 					elseif kind == "body" then
 						m.Transform = CFrame.new(0, math.abs(math.sin(rig.gait + phase)) * 0.45 * running, 0)
 					elseif kind == "neck" then
-						m.Transform = CFrame.Angles(math.sin(rig.gait + phase) * math.rad(7) * running, 0, 0)
+						m.Transform = CFrame.Angles(math.sin(rig.gait + phase) * math.rad(7) * running + rig.head, 0, 0)
 					elseif kind == "tail" then
 						m.Transform = CFrame.Angles(
 							-(math.rad(38) + math.sin(rig.gait * 0.5 + phase) * math.rad(10)) * running,
