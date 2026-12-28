@@ -31,12 +31,33 @@ Chariot.TURN_HIGH = 0.95 -- radians per second at top speed (turn radius ~76 stu
 Chariot.HALF_WIDTH = 5 -- half the width of the chariot (two horses side by side)
 Chariot.CRASH_IMPACT = 38 -- studs/s into a wall that wreck the chariot
 Chariot.RAM_WRECK = 34 -- closing speed of a side hit that wrecks the chariot that is hit
-Chariot.WRECK_TIME = 2.5
+Chariot.WRECK_TIME = 2
+Chariot.RESTART_SPEED = 24 -- a righted chariot rolls on at this speed, not from a standstill
 Chariot.GHOST_TIME = 1.5 -- after a wreck the chariot passes through others for this long
 Chariot.WHIP_BOOST = 1.22 -- top speed multiplier while whipped
 Chariot.WHIP_KICK = 6 -- instant speed gain
 Chariot.WHIP_TIME = 2.2
 Chariot.WHIP_COOLDOWN = 1
+-- The horses tire. Stamina runs 0 .. 1: a crack of the whip costs WHIP_COST, it comes back at STAMINA_REGEN a
+-- second while the whip is not on (faster in a slipstream or off the throttle), and a spent team is slower.
+Chariot.WHIP_COST = 0.24
+Chariot.STAMINA_REGEN = 0.07
+Chariot.STAMINA_REST = 0.04 -- extra while easing off (throttle under a half)
+Chariot.TIRED_BELOW = 0.25 -- under this the top speed drops, by up to TIRED_LOSS at 0
+Chariot.TIRED_LOSS = 0.07
+-- The inside lane is the shorter way round, but a team cannot gallop as fast through the tighter turn: the top
+-- speed goes with (radius / centre-line radius) ^ LANE_POWER. At 1 every lane would take the same time; at 0
+-- (the old rule) the inside rail was more than twice as quick as the outside. At 0.7 the rail is about 15%
+-- quicker than the middle of the track and the outside about 9% slower.
+Chariot.LANE_POWER = 0.7
+-- Slipstream: close behind another chariot the team runs a little faster and gets its wind back sooner.
+Chariot.DRAFT_NEAR = 7
+Chariot.DRAFT_FAR = 34
+Chariot.DRAFT_WIDTH = 6.5
+Chariot.DRAFT_BOOST = 1.05
+Chariot.DRAFT_REGEN = 0.05
+-- The further back in the field, the fresher the horses run: up to this much top speed for the last place.
+Chariot.CATCH_UP = 0.05
 Chariot.FACTIONS = { -- the four circus factions (factiones)
 	{ name = "Russata", color = Color3.fromRGB(190, 35, 35) },
 	{ name = "Veneta", color = Color3.fromRGB(40, 95, 200) },
@@ -110,6 +131,10 @@ export type Chariot = {
 	whipReadyAt: number,
 	dusty: boolean,
 	wrecks: number,
+	stamina: number,
+	drafting: boolean,
+	catchUp: number, -- 0 for the leader .. 1 for the last place (set by the race)
+	shown: string, -- the horse state last written to the model for the clients
 }
 
 local function newPart(
@@ -574,7 +599,43 @@ function Chariot.new(
 		whipReadyAt = 0,
 		dusty = false,
 		wrecks = 0,
+		stamina = 1,
+		drafting = false,
+		catchUp = 0,
+		shown = "",
 	}
+end
+
+-- the top speed of this chariot right now: lane, whip, slipstream, place in the field and tired horses
+function Chariot.topSpeed(c: Chariot, now: number): number
+	local lane = ((Track.RADIUS + c.d) / Track.RADIUS) ^ Chariot.LANE_POWER
+	local top = Chariot.MAX_SPEED * lane * (1 + Chariot.CATCH_UP * c.catchUp)
+	if now < c.whipUntil then
+		top *= Chariot.WHIP_BOOST
+	end
+	if c.drafting then
+		top *= Chariot.DRAFT_BOOST
+	end
+	if c.stamina < Chariot.TIRED_BELOW then
+		top *= 1 - Chariot.TIRED_LOSS * (1 - c.stamina / Chariot.TIRED_BELOW)
+	end
+	return top
+end
+
+-- is c in the slipstream of another chariot? Sets c.drafting.
+function Chariot.draft(c: Chariot, everyone: { Chariot }, now: number)
+	local here = CFrame.new(c.pos) * CFrame.Angles(0, c.yaw, 0)
+	local found = false
+	for _, o in ipairs(everyone) do
+		if o ~= c and o.speed > 30 and now >= o.wreckedUntil then
+			local rel = here:PointToObjectSpace(o.pos)
+			if -rel.Z > Chariot.DRAFT_NEAR and -rel.Z < Chariot.DRAFT_FAR and math.abs(rel.X) < Chariot.DRAFT_WIDTH then
+				found = true
+				break
+			end
+		end
+	end
+	c.drafting = found and c.speed > 30 and now >= c.wreckedUntil
 end
 
 function Chariot.isWrecked(c: Chariot, now: number): boolean
@@ -595,9 +656,10 @@ Chariot.wreck = wreck
 
 -- crack the whip: a short speed burst. Returns false if not ready.
 function Chariot.whip(c: Chariot, now: number): boolean
-	if now < c.whipReadyAt or now < c.wreckedUntil or c.finished then
+	if now < c.whipReadyAt or now < c.wreckedUntil or c.finished or c.stamina < Chariot.WHIP_COST then
 		return false
 	end
+	c.stamina -= Chariot.WHIP_COST
 	c.whipUntil = now + Chariot.WHIP_TIME
 	c.whipReadyAt = now + Chariot.WHIP_COOLDOWN
 	c.speed += Chariot.WHIP_KICK
@@ -637,7 +699,17 @@ function Chariot.step(c: Chariot, dt: number, now: number, locked: boolean)
 	local speedBefore = c.speed
 
 	-- speed
-	local top = Chariot.MAX_SPEED * (if now < c.whipUntil then Chariot.WHIP_BOOST else 1)
+	local top = Chariot.topSpeed(c, now)
+	if now >= c.whipUntil then
+		local regen = Chariot.STAMINA_REGEN
+		if c.drafting then
+			regen += Chariot.DRAFT_REGEN
+		end
+		if throttle < 0.5 then
+			regen += Chariot.STAMINA_REST
+		end
+		c.stamina = math.min(1, c.stamina + regen * dt)
+	end
 	local speed = c.speed
 	if wrecked then
 		speed = math.max(0, speed - Chariot.BRAKE * 2 * dt)
@@ -698,6 +770,7 @@ function Chariot.step(c: Chariot, dt: number, now: number, locked: boolean)
 	-- when a wreck ends, the chariot is set straight along the track
 	if wrecked and now + dt >= c.wreckedUntil then
 		c.yaw = flatYaw(tangent)
+		c.speed = math.max(c.speed, Chariot.RESTART_SPEED)
 	end
 end
 
@@ -714,6 +787,12 @@ function Chariot.pose(c: Chariot, now: number)
 	c.alignPos.Position = cf.Position
 	c.alignOri.CFrame = cf.Rotation
 
+	-- how the horses are going, for the clients' animation (ChariotRaceClient): written only when it changes
+	local state = if now < c.whipUntil then "whipped" elseif c.stamina < Chariot.TIRED_BELOW then "tired" else ""
+	if state ~= c.shown then
+		c.shown = state
+		c.model:SetAttribute("Horses", state)
+	end
 	local dusty = c.speed > 15
 	if dusty ~= c.dusty then
 		c.dusty = dusty

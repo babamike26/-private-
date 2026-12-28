@@ -12,6 +12,83 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (22:02 PT) - Mike + Claude
+
+### New mode: Catapult Launch (repo, #151)
+
+Mike's idea: every player sits in a catapult, mashes a button for 10 seconds to wind the spring, all are launched
+straight up at once, and the number of presses decides how far they fly.
+
+New files: src/minigames/CatapultLaunch.luau (server), src/client/CatapultLaunchClient.client.luau (HUD, input,
+camera and the flight scenery), src/shared/CatapultFlight.luau (the flight rules, shared by both),
+tests/CatapultLaunch/Flight.spec.luau.
+
+New remote `CatapultLaunch` in src/shared/Net/Remotes.luau: client -> server `Crank` (no arguments, gap 0.05 s);
+server -> client `Seat`, `Launch`, `Clear`. The server counts the cranks: the gate first, then only for a player
+with a catapult, alive, in the wind phase, capped at `MAX_CRANKS = 200`. The client sends no result.
+
+Round: catapults in a ring at r 158 facing the centre (kept 8 degrees off the pillar chains and 16 degrees off the
+Emperor's Box), 4 s get ready, `WIND_TIME = 10` s of mashing (Space, click, tap, ButtonA, ButtonR2), launch. An
+invisible wall at r 212, 1,500 studs high, is up for the round. Most cranks wins; a tie shares the win.
+
+Stages by cranks: Over Rome 0, Outer space `SPACE_AT = 50`, Past the Moon `MOON_AT = 85`, Around the Sun
+`SUN_AT = 120`, The Heavens `HEAVEN_AT = 150`. The Sun stage slings over the top of the Sun and straight back
+(`ORBIT_TIME = 3.2` s, no stop). The Heavens stage flies past the Sun to the pearly gates, where St. Peter says
+"GET BACK DOWN THERE!" and punches the player back down (`GATES_TIME = 4.4` s). Every flight ends under a
+parachute (`CHUTE_TIME = 5` s). The longest flight is 27.4 s.
+
+What the server shows everyone (visible from the Emperor's Box): each catapult's arm, spring, windlass and flag
+mast follow that player's cranks; the bodies rise with a trail to at most 650 studs; the parachutes; dust on
+launch and landing; the status line names the leader's stage and distance. Space, the Moon, the Sun, the gates
+and the burn at the edge of the atmosphere are drawn only on the flying player's own client, 30,000 studs up.
+
+Test players crank at 3 to 16 a second.
+
+Tested in Studio (test copy, test players, one real client): the wind-up HUD, the camera pan behind the catapult
+and the zoom into first person, all five stages, the gates scene and the punch, the parachute, the return to the
+box, the results line. For the upper stages the thresholds and rise time were lowered on the test PC only.
+Not seen in Studio: the burn at the edge of the atmosphere, the slingshot round the Sun, the Heavens flight
+passing the Sun, the on-screen tap button on a phone, any round with two real players.
+
+## Dec 27, 2026 (21:58 PT) - Mike + Claude
+
+### Chariot Race: 10 test players, horses that tire, a fairer race, the pool ring sinks at the end (repo, #150)
+
+Mike asked for at most 10 test players, better horses, a race that is fairer for everyone, and for the ring round
+the pool to go into the sand with the final animation.
+
+In src/minigames/ChariotRace/init.luau:
+- `MAX_TEST_DRIVERS = 10`: more test players than this are sent to the Emperor's Box with `ctx.Eliminate`.
+- Start grid: the fixed `GRID_LANES` table (10 lanes) -> one row centred across the track, `GRID_ROW_MAX = 12`,
+  `GRID_SPACING = 10.5`.
+- `Chariot.draft` runs before `Chariot.step` each frame; each chariot gets `catchUp = (place - 1) / (field - 1)`.
+- New player attributes `ChariotStamina` (0 to 100, steps of 2) and `ChariotDraft`, set every 0.1 s.
+- Cleanup: the braziers drop (1.5 s), then the pool ring sinks (2.5 s) while the pit closes.
+
+In src/minigames/ChariotRace/Chariot.luau:
+- Horses have stamina. A whip costs `WHIP_COST = 0.24`; it comes back at `STAMINA_REGEN = 0.07` per second
+  (`STAMINA_REST = 0.04` right after a whip). Below `TIRED_BELOW = 0.25` top speed drops by `TIRED_LOSS = 0.07`.
+- Lanes: top speed is scaled by `((RADIUS + d) / RADIUS) ^ LANE_POWER`, `LANE_POWER = 0.7`, so the outside lane is
+  no longer a plain loss.
+- Slipstream: 7 to 34 studs behind another chariot and within 6.5 studs sideways gives `DRAFT_BOOST = 1.05` and
+  `DRAFT_REGEN = 0.05` stamina per second.
+- Catch-up: up to `CATCH_UP = 0.05` more top speed for the last place, none for the leader.
+- `WRECK_TIME = 2`, `RESTART_SPEED = 24`. Model attribute `Horses` = "whipped", "tired" or "".
+
+In src/minigames/ChariotRace/Drivers.luau: test drivers pace at 0.9 to 1.0 of `Chariot.topSpeed`, pick a home lane
+across the whole width, and whip only with stamina above 0.55 and speed above 40.
+
+In src/minigames/ChariotRace/Track.luau: the pool balustrade (every part named Pool*, Baluster*, Pedestal*) is
+welded to an anchored `PoolRingRoot`; `Built.ring(to, seconds)` moves it down by `RING_SINK = 6.5`. The braziers
+go down with it.
+
+In src/client/ChariotRaceClient.client.luau: a "Horses N%" bar (red below 24%, "SLIPSTREAM" while drafting), the
+whip label says when the horses are too tired, and the horse animation follows the `Horses` attribute.
+
+Tested in Studio (test copy, test players): a grid of 11, the Horses bar falling 100% -> 24% after four whips,
+two full races to the finish, the braziers and the ring going into the sand. Not seen: the slipstream label, the
+tired-horse look, a race with two real players.
+
 ## Dec 27, 2026 (16:00 PT) - J-Rose + Claude
 
 ### Model and picture IDs for the coin cosmetics (repo, #137)

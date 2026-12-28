@@ -15,7 +15,9 @@
 --
 -- Player attributes set during the race (read by ChariotRaceClient):
 --   ChariotRacing (bool), ChariotLap, ChariotLaps, ChariotPlace, ChariotField, ChariotFinished (place),
---   ChariotWhipReadyAt (workspace:GetServerTimeNow() time), ChariotWhipCooldown (seconds)
+--   ChariotWhipReadyAt (workspace:GetServerTimeNow() time), ChariotWhipCooldown (seconds),
+--   ChariotStamina (0 .. 100, the horses' wind), ChariotDraft (bool, in a slipstream)
+-- Chariot model attribute Horses: "whipped", "tired" or "" (drives the horses' animation on the clients)
 -- RemoteEvents in ReplicatedStorage (created here): ChariotRaceWhip, client -> server "crack the whip", no
 -- args; ChariotRaceDrive, client -> server throttle and steer (-1 .. 1 each).
 --
@@ -48,7 +50,9 @@ ChariotRace.Description =
 local LAPS = 3
 local TIME_LIMIT = 150 -- seconds of racing
 local FINISH_GRACE = 15 -- seconds the others get to finish after the first player crosses the line
-local GRID_LANES = { -45, -35, -25, -15, -5, 5, 15, 25, 35, 45 }
+local MAX_TEST_DRIVERS = 10 -- more test players than this watch from the Emperor's Box
+local GRID_ROW_MAX = 12 -- chariots side by side on the start line; a bigger field lines up in rows
+local GRID_SPACING = 10.5
 local GRID_FRONT = -20 -- s of the front row's pivot (the gate is at -8)
 local GRID_ROW = 24 -- studs between rows
 local RESEAT_EVERY = 0.5
@@ -94,6 +98,8 @@ local HUD_ATTRIBUTES = {
 	"ChariotFinished",
 	"ChariotWhipReadyAt",
 	"ChariotWhipCooldown",
+	"ChariotStamina",
+	"ChariotDraft",
 }
 
 local function setAttr(player: Player, name: string, value: any)
@@ -121,6 +127,7 @@ function ChariotRace.Run(ctx: any): { Player }
 	local stands = Track.stands()
 	local rollFinish: ((to: number, seconds: number) -> ())? = nil
 	local moveBraziers: ((to: number, seconds: number) -> ())? = nil
+	local moveRing: ((to: number, seconds: number) -> ())? = nil
 	local pit = Track.pit(arena, floorY)
 	local remote = getRemote()
 	local whipGate = Remotes.gate("ChariotRaceWhip")
@@ -143,6 +150,7 @@ function ChariotRace.Run(ctx: any): { Player }
 		task.spawn(stands.open, 4)
 		rollFinish = built.finish
 		moveBraziers = built.braziers
+		moveRing = built.ring
 		task.delay(3.5, function()
 			pcall(built.braziers, 1, 3)
 		end)
@@ -158,10 +166,23 @@ function ChariotRace.Run(ctx: any): { Player }
 			local j = math.random(1, i)
 			players[i], players[j] = players[j], players[i]
 		end
+		-- at most MAX_TEST_DRIVERS test players race; the rest go up to the box
+		local testDrivers = 0
+		for i = #players, 1, -1 do
+			if TestBots.isBot(players[i]) then
+				testDrivers += 1
+				if testDrivers > MAX_TEST_DRIVERS then
+					ctx.Eliminate(players[i])
+					table.remove(players, i)
+				end
+			end
+		end
 		local field = #players
+		-- one row across the track while the field fits, so nobody starts behind anyone
 		local function slot(i: number): (Vector3, number)
-			local row = (i - 1) // #GRID_LANES
-			local lane = GRID_LANES[(i - 1) % #GRID_LANES + 1]
+			local row = (i - 1) // GRID_ROW_MAX
+			local inRow = math.min(GRID_ROW_MAX, field - row * GRID_ROW_MAX)
+			local lane = ((i - 1) % GRID_ROW_MAX - (inRow - 1) / 2) * GRID_SPACING
 			local s = GRID_FRONT - row * GRID_ROW
 			local pos = Track.point(s, lane)
 			local _, tangent = Track.frame(s)
@@ -214,6 +235,8 @@ function ChariotRace.Run(ctx: any): { Player }
 			setAttr(player, "ChariotLap", 1)
 			setAttr(player, "ChariotWhipCooldown", Chariot.WHIP_COOLDOWN)
 			setAttr(player, "ChariotWhipReadyAt", 0)
+			setAttr(player, "ChariotStamina", 100)
+			setAttr(player, "ChariotDraft", false)
 			seat(player)
 			setAttr(player, "ChariotRacing", true)
 		end
@@ -282,6 +305,7 @@ function ChariotRace.Run(ctx: any): { Player }
 					end
 				end
 				for _, c in ipairs(chariots) do
+					Chariot.draft(c, chariots, now)
 					Chariot.step(c, dt, now, not racing)
 				end
 				for i = 1, #chariots do
@@ -378,6 +402,7 @@ function ChariotRace.Run(ctx: any): { Player }
 				local order = ranked()
 				for place, c in ipairs(order) do
 					c.place = place
+					c.catchUp = if #order > 1 and not c.finished then (place - 1) / (#order - 1) else 0
 					local driver = c.driver
 					if driver then
 						setAttr(driver, "ChariotPlace", place)
@@ -395,6 +420,12 @@ function ChariotRace.Run(ctx: any): { Player }
 					text ..= " | " .. math.ceil(TIME_LIMIT - (now - start)) .. "s left"
 				end
 				ctx.SetStatus(text)
+			end
+			for player, c in pairs(byPlayer) do
+				if not c.isBot then
+					setAttr(player, "ChariotStamina", math.floor(c.stamina * 50 + 0.5) * 2)
+					setAttr(player, "ChariotDraft", c.drafting)
+				end
 			end
 			task.wait(0.1)
 		end
@@ -505,8 +536,14 @@ function ChariotRace.Run(ctx: any): { Player }
 	-- the fountain sinks and the pit closes while the wall under the seats rises again
 	local wallsBack = false
 	task.spawn(function()
+		-- the braziers drop into their pedestals, then the whole balustrade sinks into the sand with the fountain
 		if ok and moveBraziers then
-			task.spawn(pcall, moveBraziers, 0, 2)
+			task.spawn(function()
+				pcall(moveBraziers, 0, 1.5)
+				if moveRing then
+					pcall(moveRing, 0, 2.5)
+				end
+			end)
 		end
 		if ok and rollFinish then
 			pcall(rollFinish, 0, 2) -- the finish line rolls back under the stands before the wall comes up
