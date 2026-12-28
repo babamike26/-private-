@@ -14,14 +14,17 @@ Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games -
 
 ## Dec 27, 2026 (16:00 PT) - J-Rose + Claude
 
-### Model IDs for the coin cosmetics (repo, #137)
+### Model and picture IDs for the coin cosmetics (repo, #137)
 
 In src/shared/ModelAssets.luau, cosmetics_v01: 0 -> 42 meshes (hats, back items, pets and the props of trails,
 knock-out effects and win poses), each with a texture, a size and a center. Uploaded from J-Rose's account with
 the Studio 3D importer. The largest size difference is 0.006 studs. The importer turned them half a turn about Y,
 and the drawing code already turns them back.
 
-New test: every mesh item in the Catalog and every prop used by an effect has an entry.
+In src/shared/Cosmetics/Catalog.luau, `image`: "" -> an image ID for the 46 items that are not titles.
+
+New tests: every mesh item in the Catalog and every prop used by an effect has an entry, and every item except
+titles has its own picture.
 
 ## Dec 27, 2026 (15:45 PT) - J-Rose + Codex
 

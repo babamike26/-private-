@@ -13,6 +13,17 @@ return function(t)
 		end
 	end)
 
+	t.test("every item except titles has its own picture", function()
+		local seen = {}
+		for _, item in Catalog.items do
+			if item.slot ~= "Title" then
+				t.expect(item.image).toMatch("^rbxassetid://%d+$")
+				t.expect(seen[item.image]).toBeNil()
+				seen[item.image] = true
+			end
+		end
+	end)
+
 	t.test("every prop of a trail, knock-out effect or win pose has a mesh", function()
 		for _, item in Catalog.items do
 			if item.slot ~= "Trail" and item.slot ~= "KoEffect" and item.slot ~= "WinPose" then

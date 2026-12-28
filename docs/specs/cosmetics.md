@@ -20,7 +20,7 @@ Issue #137. Looks for the player: bought with coins, earned, or part of a Robux 
 - The server sets `Cosmetic_<Slot>` on the Player to an item id, or "" for none. An id that is not in the catalog
   shows nothing.
 - Ids never change and are never reused: saves hold them.
-- `image` is "" until the picture is uploaded.
+- `image` is the shop picture. Titles have none ("").
 - `big = true` marks a back item that covers much of the view.
 
 ## Where items hide (default)
@@ -76,4 +76,4 @@ slot wins. Other slots keep their equipped items. Clear or remove the attribute 
 Published games ignore it. Normal visibility limits apply. Knockouts trigger on elimination and poses trigger
 on a win. Changing a pose during the five seconds uses the remaining time.
 
-All 57 items have drawing paths across seven slots. The item pictures (`image`) come in a later PR.
+All 57 items have drawing paths across seven slots.
