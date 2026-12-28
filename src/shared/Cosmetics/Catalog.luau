@@ -28,7 +28,7 @@ Catalog.items = {
 		rarity = "Common",
 		source = "coins",
 		price = 40,
-		image = "",
+		image = "rbxassetid://93189849830636",
 		joke = "It lives here now. It does not pay.",
 	},
 	{
@@ -38,7 +38,7 @@ Catalog.items = {
 		rarity = "Common",
 		source = "coins",
 		price = 40,
-		image = "",
+		image = "rbxassetid://116781743977834",
 		joke = "The budget ran out before the crest.",
 	},
 	{
@@ -48,7 +48,7 @@ Catalog.items = {
 		rarity = "Uncommon",
 		source = "coins",
 		price = 100,
-		image = "",
+		image = "rbxassetid://93044869448785",
 		joke = "Lunch, applied directly to the head.",
 	},
 	{
@@ -58,7 +58,7 @@ Catalog.items = {
 		rarity = "Uncommon",
 		source = "coins",
 		price = 100,
-		image = "",
+		image = "rbxassetid://87134247307914",
 		joke = "Two holes for seeing. None for breathing.",
 	},
 	{
@@ -68,7 +68,7 @@ Catalog.items = {
 		rarity = "Rare",
 		source = "coins",
 		price = 250,
-		image = "",
+		image = "rbxassetid://110953764484547",
 		joke = "Crown included. Mouse not optional.",
 	},
 	{
@@ -78,7 +78,7 @@ Catalog.items = {
 		rarity = "Rare",
 		source = "coins",
 		price = 250,
-		image = "",
+		image = "rbxassetid://89027703791209",
 		joke = "Eleven sock puppets and a bad hair day.",
 	},
 	{
@@ -88,7 +88,7 @@ Catalog.items = {
 		rarity = "Epic",
 		source = "coins",
 		price = 600,
-		image = "",
+		image = "rbxassetid://90283419775640",
 		joke = "He is fine. Probably.",
 	},
 	{
@@ -98,7 +98,7 @@ Catalog.items = {
 		rarity = "Epic",
 		source = "coins",
 		price = 600,
-		image = "",
+		image = "rbxassetid://124214706168813",
 		joke = "Smokes. Leaks. Ruins small towns.",
 	},
 	{
@@ -107,7 +107,7 @@ Catalog.items = {
 		slot = "Hat",
 		rarity = "Legendary",
 		source = "earned",
-		image = "",
+		image = "rbxassetid://81203030399039",
 		joke = "Wear the arena inside the arena.",
 		earn = { text = "Win 100 rounds", kind = "wins", count = 100 },
 	},
@@ -117,7 +117,7 @@ Catalog.items = {
 		slot = "Hat",
 		rarity = "Epic",
 		source = "robux",
-		image = "",
+		image = "rbxassetid://113025835116536",
 		joke = "Gold leaves, red berries, zero humility.",
 	},
 	{
@@ -126,7 +126,7 @@ Catalog.items = {
 		slot = "Hat",
 		rarity = "Epic",
 		source = "member",
-		image = "",
+		image = "rbxassetid://83340318118813",
 		joke = "Always tells the time. Not indoors.",
 	},
 	{
@@ -136,7 +136,7 @@ Catalog.items = {
 		rarity = "Common",
 		source = "coins",
 		price = 40,
-		image = "",
+		image = "rbxassetid://78957892791150",
 		joke = "Sharpened daily. Stale by Tuesday.",
 	},
 	{
@@ -146,7 +146,7 @@ Catalog.items = {
 		rarity = "Common",
 		source = "coins",
 		price = 40,
-		image = "",
+		image = "rbxassetid://132290691411780",
 		joke = "The chicken believes in you.",
 		big = true,
 	},
@@ -157,7 +157,7 @@ Catalog.items = {
 		rarity = "Uncommon",
 		source = "coins",
 		price = 100,
-		image = "",
+		image = "rbxassetid://104060563005031",
 		joke = "One slice was lost in battle.",
 	},
 	{
@@ -167,7 +167,7 @@ Catalog.items = {
 		rarity = "Rare",
 		source = "coins",
 		price = 250,
-		image = "",
+		image = "rbxassetid://86676724524996",
 		joke = "Rescued from the pit. Will not let go.",
 	},
 	{
@@ -177,7 +177,7 @@ Catalog.items = {
 		rarity = "Epic",
 		source = "coins",
 		price = 600,
-		image = "",
+		image = "rbxassetid://138934711895570",
 		joke = "One previous owner. Slightly melted.",
 		big = true,
 	},
@@ -188,7 +188,7 @@ Catalog.items = {
 		rarity = "Epic",
 		source = "coins",
 		price = 600,
-		image = "",
+		image = "rbxassetid://123066684883934",
 		joke = "Ancient engineering. No refunds.",
 	},
 	{
@@ -197,7 +197,7 @@ Catalog.items = {
 		slot = "Back",
 		rarity = "Legendary",
 		source = "earned",
-		image = "",
+		image = "rbxassetid://133417689264799",
 		joke = "It missed you.",
 		earn = { text = "Win Naval Battle 10 times", kind = "modeWins", count = 10, mode = "NavalBattle" },
 		big = true,
@@ -208,7 +208,7 @@ Catalog.items = {
 		slot = "Back",
 		rarity = "Epic",
 		source = "robux",
-		image = "",
+		image = "rbxassetid://112804290278171",
 		joke = "For people with other people to do things.",
 	},
 	{
@@ -217,7 +217,7 @@ Catalog.items = {
 		slot = "Back",
 		rarity = "Epic",
 		source = "member",
-		image = "",
+		image = "rbxassetid://78203629575039",
 		joke = "Running water. Swimming ducks.",
 		big = true,
 	},
@@ -228,7 +228,7 @@ Catalog.items = {
 		rarity = "Uncommon",
 		source = "coins",
 		price = 100,
-		image = "",
+		image = "rbxassetid://79190410395791",
 		joke = "Ate the law. Then became it.",
 	},
 	{
@@ -238,7 +238,7 @@ Catalog.items = {
 		rarity = "Uncommon",
 		source = "coins",
 		price = 100,
-		image = "",
+		image = "rbxassetid://138691060640653",
 		joke = "Will reach the battle by spring.",
 	},
 	{
@@ -248,7 +248,7 @@ Catalog.items = {
 		rarity = "Rare",
 		source = "coins",
 		price = 250,
-		image = "",
+		image = "rbxassetid://76720654580555",
 		joke = "Quacks once. The legion moves.",
 	},
 	{
@@ -258,7 +258,7 @@ Catalog.items = {
 		rarity = "Rare",
 		source = "coins",
 		price = 250,
-		image = "",
+		image = "rbxassetid://126453089838067",
 		joke = "A marble head that hops and judges you.",
 	},
 	{
@@ -268,7 +268,7 @@ Catalog.items = {
 		rarity = "Epic",
 		source = "coins",
 		price = 600,
-		image = "",
+		image = "rbxassetid://120332909553762",
 		joke = "Never put your hand in it.",
 	},
 	{
@@ -278,7 +278,7 @@ Catalog.items = {
 		rarity = "Epic",
 		source = "coins",
 		price = 600,
-		image = "",
+		image = "rbxassetid://117692065909080",
 		joke = "Got lost in the maze as a baby.",
 	},
 	{
@@ -288,7 +288,7 @@ Catalog.items = {
 		rarity = "Epic",
 		source = "coins",
 		price = 600,
-		image = "",
+		image = "rbxassetid://105932389652290",
 		joke = "Needs a bigger bucket.",
 	},
 	{
@@ -297,7 +297,7 @@ Catalog.items = {
 		slot = "Pet",
 		rarity = "Legendary",
 		source = "earned",
-		image = "",
+		image = "rbxassetid://126162201424487",
 		joke = "One angry, one happy, one asleep.",
 		earn = { text = "Win 3 rounds in a row", kind = "streak", count = 3 },
 	},
@@ -307,7 +307,7 @@ Catalog.items = {
 		slot = "Pet",
 		rarity = "Epic",
 		source = "member",
-		image = "",
+		image = "rbxassetid://72261689437201",
 		joke = "Just a normal gift. Do not look inside.",
 	},
 	{
@@ -317,7 +317,7 @@ Catalog.items = {
 		rarity = "Common",
 		source = "coins",
 		price = 40,
-		image = "",
+		image = "rbxassetid://131084984900710",
 		joke = "A parade for one.",
 	},
 	{
@@ -327,7 +327,7 @@ Catalog.items = {
 		rarity = "Uncommon",
 		source = "coins",
 		price = 100,
-		image = "",
+		image = "rbxassetid://80141810416393",
 		joke = "Extra virgin. Extra slippery (looks only).",
 	},
 	{
@@ -337,7 +337,7 @@ Catalog.items = {
 		rarity = "Rare",
 		source = "coins",
 		price = 250,
-		image = "",
+		image = "rbxassetid://114758723178308",
 		joke = "You really should fix that.",
 	},
 	{
@@ -347,7 +347,7 @@ Catalog.items = {
 		rarity = "Rare",
 		source = "coins",
 		price = 250,
-		image = "",
+		image = "rbxassetid://122077508954857",
 		joke = "Hot feet, no regrets.",
 	},
 	{
@@ -357,7 +357,7 @@ Catalog.items = {
 		rarity = "Epic",
 		source = "coins",
 		price = 600,
-		image = "",
+		image = "rbxassetid://72255189051080",
 		joke = "Four ducklings who think you are their mother.",
 	},
 	{
@@ -366,7 +366,7 @@ Catalog.items = {
 		slot = "Trail",
 		rarity = "Legendary",
 		source = "earned",
-		image = "",
+		image = "rbxassetid://73695306448837",
 		joke = "A thundercloud with a grudge.",
 		earn = { text = "Win 10 different mini games", kind = "modes", count = 10 },
 	},
@@ -376,7 +376,7 @@ Catalog.items = {
 		slot = "Trail",
 		rarity = "Epic",
 		source = "robux",
-		image = "",
+		image = "rbxassetid://95233189412754",
 		joke = "Laws, bribes and loose change.",
 	},
 	{
@@ -386,7 +386,7 @@ Catalog.items = {
 		rarity = "Uncommon",
 		source = "coins",
 		price = 100,
-		image = "",
+		image = "rbxassetid://85807887216815",
 		joke = "The loser becomes a confused vase.",
 	},
 	{
@@ -396,7 +396,7 @@ Catalog.items = {
 		rarity = "Rare",
 		source = "coins",
 		price = 250,
-		image = "",
+		image = "rbxassetid://108483211595323",
 		joke = "Turned to marble. Dropped by staff.",
 	},
 	{
@@ -406,7 +406,7 @@ Catalog.items = {
 		rarity = "Epic",
 		source = "coins",
 		price = 600,
-		image = "",
+		image = "rbxassetid://125527006398578",
 		joke = "Five pigeons carry the loser away.",
 	},
 	{
@@ -416,7 +416,7 @@ Catalog.items = {
 		rarity = "Epic",
 		source = "coins",
 		price = 600,
-		image = "",
+		image = "rbxassetid://139278535999419",
 		joke = "One bolt. Extra crispy.",
 	},
 	{
@@ -425,7 +425,7 @@ Catalog.items = {
 		slot = "KoEffect",
 		rarity = "Legendary",
 		source = "earned",
-		image = "",
+		image = "rbxassetid://126614674587193",
 		joke = "The crowd has decided.",
 		earn = { text = "Win 50 rounds", kind = "wins", count = 50 },
 	},
@@ -436,7 +436,7 @@ Catalog.items = {
 		rarity = "Common",
 		source = "coins",
 		price = 40,
-		image = "",
+		image = "rbxassetid://88734326421330",
 		joke = "Nobody asked. Everybody listens.",
 	},
 	{
@@ -446,7 +446,7 @@ Catalog.items = {
 		rarity = "Uncommon",
 		source = "coins",
 		price = 100,
-		image = "",
+		image = "rbxassetid://112611553707514",
 		joke = "The horse is also surprised.",
 	},
 	{
@@ -456,7 +456,7 @@ Catalog.items = {
 		rarity = "Rare",
 		source = "coins",
 		price = 250,
-		image = "",
+		image = "rbxassetid://125263534102180",
 		joke = "Winning is tiring. Send a pigeon.",
 	},
 	{
@@ -466,7 +466,7 @@ Catalog.items = {
 		rarity = "Epic",
 		source = "coins",
 		price = 600,
-		image = "",
+		image = "rbxassetid://118663163993340",
 		joke = "Marble stand, gold cup, confetti.",
 	},
 	{
@@ -475,7 +475,7 @@ Catalog.items = {
 		slot = "WinPose",
 		rarity = "Epic",
 		source = "robux",
-		image = "",
+		image = "rbxassetid://131472995167082",
 		joke = "Petals thrown by paid fans.",
 	},
 	{

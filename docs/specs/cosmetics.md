@@ -20,7 +20,7 @@ Issue #137. Looks for the player: bought with coins, earned, or part of a Robux 
 - The server sets `Cosmetic_<Slot>` on the Player to an item id, or "" for none. An id that is not in the catalog
   shows nothing.
 - Ids never change and are never reused: saves hold them.
-- `image` is "" until the picture is uploaded.
+- `image` is the shop picture. Titles have none ("").
 - `big = true` marks a back item that covers much of the view.
 
 ## Where items hide (default)
@@ -47,7 +47,7 @@ Each client draws the items of all players near it. The server only says who wea
   The vector `center` runs from the anchor to the mesh middle. Anchor hats at the top of the head, backs at the
   middle of the torso's back face and pets at floor level. After applying the offset, turn the mesh half a turn
   about Y to undo the import rotation as Statue Hide does. Missing meshes draw nothing without an error.
-  The set is empty until upload. Prop keys are `prop_duckling`, `prop_scroll`, `prop_coin`, `prop_pigeon`,
+  The set holds all 42 meshes. Prop keys are `prop_duckling`, `prop_scroll`, `prop_coin`, `prop_pigeon`,
   `prop_pot`, `prop_thumb`, `prop_lyre`, `prop_horse`, `prop_couch`, `prop_grapes`, `prop_lectern`, `prop_stand`, `prop_trophy`.
 - Hat: welded to the Head, scaled with head width / 1.2. Back: welded to the UpperTorso (Torso on R6), scaled with
   torso width / 2. Avatars keep their own accessories.
@@ -93,5 +93,4 @@ slot wins. Other slots keep their equipped items. Clear or remove the attribute 
 Published games ignore it. Normal visibility limits apply. Knockouts trigger on elimination and poses trigger
 on a win. Changing a pose during the five seconds uses the remaining time.
 
-All 57 items have drawing paths across seven slots. Until the mesh set is uploaded, try the title and petal
-trail above. Mesh props, including the stick horse, stay invisible.
+All 57 items have drawing paths across seven slots.
