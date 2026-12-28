@@ -5,12 +5,15 @@ Flight.WIND_TIME = 10
 Flight.SPACE_AT = 50
 Flight.MOON_AT = 85
 Flight.SUN_AT = 120
+Flight.HEAVEN_AT = 150
 Flight.MAX_CRANKS = 200
 Flight.MIN_APEX = 0.25
 Flight.ORBIT_TIME = 4.5
 Flight.HANG_TIME = 1.6
+Flight.ASCEND_TIME = 3
+Flight.GATES_TIME = 4.4
 Flight.CLOUDS = 1.35
-Flight.STAGES = { "Over Rome", "Outer space", "Past the Moon", "Around the Sun" }
+Flight.STAGES = { "Over Rome", "Outer space", "Past the Moon", "Around the Sun", "The Heavens" }
 
 function Flight.apex(cranks: number): number
 	local n = math.clamp(cranks, 0, Flight.MAX_CRANKS)
@@ -20,42 +23,40 @@ function Flight.apex(cranks: number): number
 		return 2 + (n - Flight.SPACE_AT) / (Flight.MOON_AT - Flight.SPACE_AT)
 	elseif n < Flight.SUN_AT then
 		return 3 + (n - Flight.MOON_AT) / (Flight.SUN_AT - Flight.MOON_AT)
+	elseif n < Flight.HEAVEN_AT then
+		return 4
 	end
-	return 4
+	return 5
 end
 
 function Flight.stage(altitude: number): number
-	return math.clamp(math.floor(altitude + 1e-6), 1, 4)
+	return math.clamp(math.floor(altitude + 1e-6), 1, 5)
 end
 
-function Flight.times(apex: number): (number, number, number, number)
+function Flight.times(apex: number): (number, number, number, number, number)
 	local orbit = if apex >= 4 then Flight.ORBIT_TIME else 0
-	return 2.5 + 2.2 * apex, orbit, Flight.HANG_TIME, 2 + 0.5 * apex
+	local heaven = apex >= 5
+	local ascend = if heaven then Flight.ASCEND_TIME else 0
+	local hang = if heaven then Flight.GATES_TIME else Flight.HANG_TIME
+	return 2.5 + 2.2 * math.min(apex, 4), orbit, ascend, hang, 2 + 0.5 * apex
 end
 
 function Flight.duration(apex: number): number
-	local rise, orbit, hang, fall = Flight.times(apex)
-	return rise + orbit + hang + fall
+	local rise, orbit, ascend, hang, fall = Flight.times(apex)
+	return rise + orbit + ascend + hang + fall
 end
 
 function Flight.phase(apex: number, t: number): (string, number)
-	local rise, orbit, hang, fall = Flight.times(apex)
 	if t < 0 then
 		return "wait", 0
-	elseif t < rise then
-		return "rise", t / rise
 	end
-	t -= rise
-	if t < orbit then
-		return "orbit", t / orbit
-	end
-	t -= orbit
-	if t < hang then
-		return "hang", t / hang
-	end
-	t -= hang
-	if t < fall then
-		return "fall", t / fall
+	local rise, orbit, ascend, hang, fall = Flight.times(apex)
+	local names = { "rise", "orbit", "ascend", if apex >= 5 then "gates" else "hang", "fall" }
+	for i, length in { rise, orbit, ascend, hang, fall } do
+		if t < length then
+			return names[i], t / length
+		end
+		t -= length
 	end
 	return "done", 1
 end
@@ -63,8 +64,12 @@ end
 function Flight.altitude(apex: number, t: number): number
 	local name, x = Flight.phase(apex, t)
 	if name == "rise" then
-		return apex * (1 - (1 - x) ^ 2.2)
-	elseif name == "orbit" or name == "hang" then
+		return math.min(apex, 4) * (1 - (1 - x) ^ 2.2)
+	elseif name == "orbit" then
+		return 4
+	elseif name == "ascend" then
+		return 4 + (apex - 4) * x * x * (3 - 2 * x)
+	elseif name == "hang" or name == "gates" then
 		return apex
 	elseif name == "fall" then
 		return apex * (1 - x * x)
@@ -89,15 +94,18 @@ end
 local EDGE_OF_SPACE = 62
 local MOON = 238900
 local SUN = 93000000
+local LIGHT_YEAR = 5880000000000
 
 function Flight.miles(altitude: number): number
-	local a = math.clamp(altitude, 0, 4)
+	local a = math.clamp(altitude, 0, 5)
 	if a <= 2 then
 		return EDGE_OF_SPACE * (a / 2) ^ 2
 	elseif a <= 3 then
 		return EDGE_OF_SPACE * (MOON / EDGE_OF_SPACE) ^ (a - 2)
+	elseif a <= 4 then
+		return MOON * (SUN / MOON) ^ (a - 3)
 	end
-	return MOON * (SUN / MOON) ^ (a - 3)
+	return SUN * (LIGHT_YEAR / SUN) ^ (a - 4)
 end
 
 function Flight.distanceText(altitude: number): string

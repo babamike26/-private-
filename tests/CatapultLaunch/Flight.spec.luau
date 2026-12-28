@@ -16,12 +16,14 @@ return function(t)
 		expect(Flight.stage(Flight.apex(Flight.MOON_AT))).toBe(3)
 		expect(Flight.stage(Flight.apex(Flight.SUN_AT - 1))).toBe(3)
 		expect(Flight.stage(Flight.apex(Flight.SUN_AT))).toBe(4)
-		expect(Flight.apex(Flight.MAX_CRANKS + 50)).toBe(4)
+		expect(Flight.stage(Flight.apex(Flight.HEAVEN_AT - 1))).toBe(4)
+		expect(Flight.stage(Flight.apex(Flight.HEAVEN_AT))).toBe(5)
+		expect(Flight.apex(Flight.MAX_CRANKS + 50)).toBe(5)
 		expect(Flight.apex(-5)).toBe(Flight.MIN_APEX)
 	end)
 
 	t.test("a flight leaves the ground, peaks at its apex and comes back", function()
-		for _, cranks in { 0, 20, 35, 60, 84, 85, 200 } do
+		for _, cranks in { 0, 20, 50, 85, 119, 120, 149, 150, 200 } do
 			local apex = Flight.apex(cranks)
 			local total = Flight.duration(apex)
 			expect(Flight.altitude(apex, -1)).toBe(0)
@@ -38,12 +40,26 @@ return function(t)
 		end
 	end)
 
-	t.test("only a flight to the Sun has an orbit, and the longest flight stays under 25 seconds", function()
+	t.test("the Sun adds an orbit, the Heavens add the climb to the gates, and no flight passes 30 seconds", function()
 		local _, orbit = Flight.times(3.99)
 		expect(orbit).toBe(0)
-		local _, sunOrbit = Flight.times(4)
+		local _, sunOrbit, sunAscend = Flight.times(4)
 		expect(sunOrbit).toBe(Flight.ORBIT_TIME)
+		expect(sunAscend).toBe(0)
+		local _, _, ascend, gates = Flight.times(5)
+		expect(ascend).toBe(Flight.ASCEND_TIME)
+		expect(gates).toBe(Flight.GATES_TIME)
 		expect(Flight.duration(4) < 25).toBe(true)
+		expect(Flight.duration(5) < 30).toBe(true)
+		expect(Flight.duration(5) > Flight.duration(4)).toBe(true)
+		local seen = {}
+		for i = 0, 600 do
+			seen[(Flight.phase(5, Flight.duration(5) * i / 600))] = true
+		end
+		for _, name in { "rise", "orbit", "ascend", "gates", "fall" } do
+			expect(seen[name]).toBe(true)
+		end
+		expect(seen.hang).toBe(nil)
 		expect(Flight.duration(4) > Flight.duration(3.99)).toBe(true)
 		local name = Flight.phase(4, 2.5 + 2.2 * 4 + 1)
 		expect(name).toBe("orbit")
@@ -76,6 +92,6 @@ return function(t)
 		expect(Flight.distanceText(2)).toBe("62 miles")
 		expect(Flight.distanceText(3)).toBe("238,900 miles")
 		expect(Flight.distanceText(4)).toBe("93,000,000 miles")
-		expect(Flight.distanceText(9)).toBe("93,000,000 miles")
+		expect(Flight.distanceText(9)).toBe("5,880,000,000,000 miles")
 	end)
 end

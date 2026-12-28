@@ -190,9 +190,9 @@ local function buildMachine(folder: Instance, cf: CFrame): Machine
 
 	local mast = cf * CFrame.new(MAST)
 	part(model, "Mast", Vector3.new(18, 0.7, 0.7), mast * CFrame.new(0, 9, 0) * UPRIGHT, DARK_WOOD, wood, cylinder)
-	for i, cranks in { Flight.SPACE_AT, Flight.MOON_AT, Flight.SUN_AT } do
-		local y = FLAG_LOW + FLAG_RISE * cranks / Flight.SUN_AT
-		local color = if i == 3 then GOLD else BRONZE
+	for i, cranks in { Flight.SPACE_AT, Flight.MOON_AT, Flight.SUN_AT, Flight.HEAVEN_AT } do
+		local y = FLAG_LOW + FLAG_RISE * cranks / Flight.HEAVEN_AT
+		local color = if i == 4 then GOLD else BRONZE
 		part(model, "Mark", Vector3.new(0.5, 1.2, 1.2), mast * CFrame.new(0, y, 0) * UPRIGHT, color, metal, cylinder)
 	end
 	local flag = part(
@@ -244,7 +244,7 @@ local function show(m: Machine)
 		return
 	end
 	m.shown = m.cranks
-	local power = math.min(m.cranks / Flight.SUN_AT, 1)
+	local power = math.min(m.cranks / Flight.HEAVEN_AT, 1)
 	pose(m, ARM_REST + (ARM_WOUND - ARM_REST) * power)
 	m.wheel:PivotTo(m.cf * CFrame.new(7.2, 6.2, 4) * CFrame.Angles(m.cranks * 0.45, 0, 0))
 	m.flag.CFrame = m.cf * CFrame.new(MAST) * CFrame.new(0, FLAG_LOW + FLAG_RISE * power, 2.1)
@@ -419,7 +419,7 @@ function CatapultLaunch.Run(ctx: any): { any }
 			local at = Vector3.new(math.cos(angle) * RING_RADIUS, floorY, math.sin(angle) * RING_RADIUS)
 			local m = buildMachine(folder, CFrame.lookAt(at, Vector3.new(0, floorY, 0)))
 			m.player = player
-			m.botRate = 3 + math.random() * 10
+			m.botRate = 3 + math.random() * 13
 			pose(m, ARM_REST)
 			show(m)
 			machines[i] = m

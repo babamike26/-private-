@@ -4,6 +4,7 @@ local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 
 local Flight = require(ReplicatedStorage:WaitForChild("CatapultFlight"))
 
@@ -21,6 +22,9 @@ local EARTH_RADIUS = 1000
 local SET_LIFT = 30000
 local STREAKS = 28
 local UP = Vector3.yAxis
+local GATE_FLOOR = 5
+local PUNCH_AT = 0.84
+local THUMP = "rbxassetid://9125870973"
 
 local TEXT = Color3.fromRGB(255, 240, 200)
 local GOLD = Color3.fromRGB(212, 175, 55)
@@ -50,6 +54,9 @@ local earthTop = Vector3.zero
 local sunGlow: BasePart? = nil
 local moonCenter: Vector3? = nil
 local sunCenter: Vector3? = nil
+local gates: { at: CFrame, fist: BasePart, sleeve: BasePart }? = nil
+local spoken = false
+local punchedAt = 0
 local streaks: { { part: BasePart, angle: number, radius: number, height: number } } = {}
 
 local gui: ScreenGui? = nil
@@ -115,9 +122,15 @@ local function buildHud()
 	fill.BackgroundColor3 = GOLD
 	fill.BorderSizePixel = 0
 	fill.Parent = track
-	local marks = { { 0, "Rome" }, { Flight.SPACE_AT, "Space" }, { Flight.MOON_AT, "Moon" }, { Flight.SUN_AT, "Sun" } }
+	local marks = {
+		{ 0, "Rome" },
+		{ Flight.SPACE_AT, "Space" },
+		{ Flight.MOON_AT, "Moon" },
+		{ Flight.SUN_AT, "Sun" },
+		{ Flight.HEAVEN_AT, "Heavens" },
+	}
 	for _, mark in marks do
-		local x = (mark[1] :: number) / Flight.SUN_AT
+		local x = (mark[1] :: number) / Flight.HEAVEN_AT
 		local tick = Instance.new("Frame")
 		tick.AnchorPoint = Vector2.new(0.5, 0)
 		tick.Position = UDim2.fromScale(x, 0)
@@ -321,6 +334,71 @@ local function spacePoint(altitude: number): Vector3
 	return earthTop + UP * Flight.spaceHeight(altitude)
 end
 
+local function buildGates(set: Instance, seed: Random): { at: CFrame, fist: BasePart, sleeve: BasePart }
+	local floor = spacePoint(5) - UP * GATE_FLOOR
+	local pearl = Color3.fromRGB(236, 231, 220)
+	local gold = Color3.fromRGB(212, 175, 55)
+	local skin = Color3.fromRGB(214, 170, 130)
+	local white = Color3.fromRGB(235, 235, 230)
+	local dark = Color3.fromRGB(45, 35, 30)
+	local marble, metal, cloth = Enum.Material.Marble, Enum.Material.Metal, Enum.Material.Fabric
+	local plain = Enum.Material.SmoothPlastic
+	local flat = CFrame.Angles(0, 0, math.pi / 2)
+	local ground = prop(set, "CloudFloor", Vector3.new(4, 300, 300), CFrame.new(floor - UP * 2) * flat, white, plain)
+	ground.Shape = Enum.PartType.Cylinder
+	for _ = 1, 60 do
+		local angle, far = seed:NextNumber() * math.pi * 2, 24 + seed:NextNumber() * 110
+		local size = 7 + seed:NextNumber() * 11
+		local offset = (forward * math.cos(angle) + right * math.sin(angle)) * far
+		local along = math.clamp(offset:Dot(forward), 0, 50)
+		if (offset - forward * along).Magnitude > size + 7 then
+			ball(set, "Cloud", floor + offset - UP * size * 0.45, size, white, plain)
+		end
+	end
+
+	local gate = CFrame.lookAt(floor + forward * 48, floor)
+	for _, x in { -14, 14 } do
+		prop(set, "Pillar", Vector3.new(5, 34, 5), gate * CFrame.new(x, 17, 0), pearl, marble)
+		ball(set, "Finial", (gate * CFrame.new(x, 36.5, 0)).Position, 3.4, gold, metal)
+	end
+	prop(set, "Arch", Vector3.new(34, 4, 5.6), gate * CFrame.new(0, 34, 0), pearl, marble)
+	prop(set, "ArchTrim", Vector3.new(35, 1, 6.2), gate * CFrame.new(0, 31.6, 0), gold, metal)
+	for i = -5, 5 do
+		local tall = 27 - math.abs(i) * 0.9
+		local bar =
+			prop(set, "Bar", Vector3.new(tall, 0.7, 0.7), gate * CFrame.new(i * 2.1, tall / 2, 0) * flat, gold, metal)
+		bar.Shape = Enum.PartType.Cylinder
+	end
+	for _, y in { 6, 20 } do
+		prop(set, "Rail", Vector3.new(23, 0.8, 0.8), gate * CFrame.new(0, y, 0), gold, metal)
+	end
+	local light = Color3.fromRGB(255, 244, 214)
+	local glow = prop(set, "Light", Vector3.new(23, 29, 1), gate * CFrame.new(0, 14.5, 2), light, Enum.Material.Neon)
+	glow.Transparency = 0.25
+
+	local at = CFrame.lookAt(floor + forward * 19, floor)
+	prop(set, "Robe", Vector3.new(4.8, 7.6, 2.8), at * CFrame.new(0, 3.8, 0), white, cloth)
+	prop(set, "Sash", Vector3.new(5, 0.9, 3), at * CFrame.new(0, 4.6, 0), gold, cloth)
+	prop(set, "Head", Vector3.new(2.6, 2.6, 2.6), at * CFrame.new(0, 9, 0), skin, plain)
+	prop(set, "Hair", Vector3.new(2.9, 1, 2.9), at * CFrame.new(0, 10.3, 0.2), white, cloth)
+	prop(set, "Beard", Vector3.new(2.8, 2.4, 1), at * CFrame.new(0, 7.9, -1.2), white, cloth)
+	for _, x in { -0.6, 0.6 } do
+		prop(set, "Eye", Vector3.new(0.4, 0.4, 0.2), at * CFrame.new(x, 9.3, -1.35), dark, plain)
+		local tilt = CFrame.Angles(0, 0, if x < 0 then -0.45 else 0.45)
+		prop(set, "Brow", Vector3.new(1, 0.28, 0.2), at * CFrame.new(x, 9.75, -1.36) * tilt, white, cloth)
+	end
+	local halo =
+		prop(set, "Halo", Vector3.new(0.3, 4.2, 4.2), at * CFrame.new(0, 11.7, 0) * flat, gold, Enum.Material.Neon)
+	halo.Shape = Enum.PartType.Cylinder
+	prop(set, "KeyArm", Vector3.new(1.3, 5, 1.3), at * CFrame.new(3.1, 5.4, 0), white, cloth)
+	prop(set, "Key", Vector3.new(0.5, 3.4, 0.5), at * CFrame.new(3.1, 2.4, -1), gold, metal)
+	prop(set, "KeyBow", Vector3.new(1.6, 1.6, 0.5), at * CFrame.new(3.1, 4.4, -1), gold, metal)
+	local sleeve = prop(set, "PunchArm", Vector3.new(1.3, 1.3, 5), at, white, cloth)
+	local fist = prop(set, "Fist", Vector3.new(1.8, 1.8, 1.8), at, skin, plain)
+	fist.Shape = Enum.PartType.Ball
+	return { at = at, fist = fist, sleeve = sleeve }
+end
+
 local function buildScenery()
 	local folder = Instance.new("Folder")
 	folder.Name = "CatapultSky"
@@ -373,6 +451,10 @@ local function buildScenery()
 		local glow = ball(set, "Corona", sun, 1024, Color3.fromRGB(255, 120, 30), Enum.Material.Neon)
 		glow.Transparency = 0.7
 		sunGlow = glow
+	end
+	gates = nil
+	if apex >= 5 then
+		gates = buildGates(set, seed)
 	end
 	streaks = {}
 	for i = 1, STREAKS do
@@ -457,6 +539,13 @@ local function flightView(t: number): (Vector3, Vector3, number)
 		pos = sun + (forward * math.sin(turn) - right * math.cos(turn)) * ORBIT_RADIUS
 		local tangent = forward * math.cos(turn) + right * math.sin(turn)
 		dir = ((sun - pos).Unit * 0.8 + tangent * 0.6).Unit
+	elseif name == "ascend" then
+		dir = skyward:Lerp(forward, smooth((x - 0.55) / 0.45)).Unit
+	elseif name == "gates" then
+		dir = (forward + UP * 0.17).Unit
+		if x > PUNCH_AT then
+			dir = dir:Lerp((UP - forward * 0.2).Unit, smooth((x - PUNCH_AT) / (1 - PUNCH_AT))).Unit
+		end
 	elseif name == "hang" then
 		local from = if sun then (sun - pos).Unit else skyward
 		dir = from:Lerp(ground, smooth(x)).Unit
@@ -540,7 +629,7 @@ local function step(dt: number)
 				big.Text = tostring(cranks)
 				small.Text = string.format("%.1f s", math.max(left, 0))
 			end
-			barFill.Size = UDim2.fromScale(math.min(cranks / Flight.SUN_AT, 1), 1)
+			barFill.Size = UDim2.fromScale(math.min(cranks / Flight.HEAVEN_AT, 1), 1)
 		end
 		if left <= PAN_TIME then
 			if not panFrom then
@@ -574,6 +663,10 @@ local function step(dt: number)
 	yaw += ((wantYaw - yaw + math.pi) % (math.pi * 2) - math.pi) * blend
 	pitch += (wantPitch - pitch) * blend
 	local view = aim(pos, yaw, pitch)
+	local name, phaseAt = Flight.phase(apex, t)
+	if apex >= 5 and name == "fall" then
+		view *= CFrame.Angles(0, 0, math.pi * 4 * (1 - phaseAt) ^ 2)
+	end
 	if t < ZOOM_TIME and zoomFrom then
 		local e = smooth(t / ZOOM_TIME)
 		local chase = zoomFrom + UP * (Flight.bodyHeight(altitude) * 0.85)
@@ -593,8 +686,7 @@ local function step(dt: number)
 
 	local speed = (altitude - lastAltitude) / math.max(dt, 1e-3)
 	lastAltitude = altitude
-	local name = Flight.phase(apex, t)
-	local rush = if name == "rise" or name == "fall" then math.clamp(speed * 450, -420, 420) else 0
+	local rush = if name == "rise" or name == "fall" or name == "ascend" then math.clamp(speed * 450, -420, 420) else 0
 	camera.FieldOfView = 70 + 22 * math.min(math.abs(rush) / 380, 1)
 	local alpha = 1 - 0.55 * math.min(math.abs(rush) / 300, 1)
 	for _, streak in streaks do
@@ -610,12 +702,51 @@ local function step(dt: number)
 		streak.part.Transparency = alpha
 	end
 
-	setSpace(smooth((altitude - Flight.CLOUDS) / 0.4))
+	local heaven = if apex >= 5 then smooth((altitude - 4.5) / 0.2) else 0
+	setSpace(smooth((altitude - Flight.CLOUDS) / 0.4) * (1 - heaven))
+	local g = gates
+	if g then
+		local shoulder = (g.at * CFrame.new(-3.1, 7.6, 0)).Position
+		local rest = (g.at * CFrame.new(-3.1, 3.2, -0.4)).Position
+		local back = (g.at * CFrame.new(-3.8, 8.6, 2.4)).Position
+		local fistAt, size = rest, 1.8
+		if name == "gates" then
+			if phaseAt > 0.74 then
+				local hit = smooth((phaseAt - 0.74) / (PUNCH_AT - 0.74))
+				fistAt = back:Lerp(pos + forward * 1.4 - UP * 0.2, hit)
+				size += 2.4 * hit
+			elseif phaseAt > 0.6 then
+				fistAt = rest:Lerp(back, smooth((phaseAt - 0.6) / 0.14))
+			end
+			if phaseAt > 0.24 and not spoken then
+				spoken = true
+				showBanner('"GET BACK DOWN THERE!"', 2.4)
+			end
+			if phaseAt >= PUNCH_AT and punchedAt == 0 then
+				punchedAt = os.clock()
+				local thump = Instance.new("Sound")
+				thump.SoundId = THUMP
+				thump.Volume = 1.6
+				SoundService:PlayLocalSound(thump)
+				thump:Destroy()
+			end
+		end
+		g.fist.Size = Vector3.one * size
+		g.fist.Position = fistAt
+		g.sleeve.Size = Vector3.new(1.3, 1.3, (fistAt - shoulder).Magnitude)
+		g.sleeve.CFrame = CFrame.lookAt((shoulder + fistAt) / 2, fistAt)
+	end
 	if space then
 		space.Parent = if altitude > Flight.CLOUDS then workspace else nil
 	end
 	if clouds then
 		local thick = if apex > Flight.CLOUDS then math.clamp(1 - math.abs(altitude - Flight.CLOUDS) / 0.1, 0, 1) else 0
+		if apex >= 5 then
+			thick = math.max(thick, math.clamp(1 - math.abs(altitude - 4.6) / 0.1, 0, 1))
+		end
+		if punchedAt > 0 then
+			thick = math.max(thick, math.clamp(1 - (os.clock() - punchedAt) / 0.5, 0, 1))
+		end
 		clouds.BackgroundTransparency = 1 - thick
 	end
 	if sunGlow then
@@ -629,11 +760,23 @@ local function step(dt: number)
 	elseif name == "orbit" and bannerStage < 4 then
 		bannerStage = 4
 		showBanner(string.upper(Flight.STAGES[4]), 2.2)
+	elseif name == "gates" and bannerStage < 5 then
+		bannerStage = 5
+		showBanner(string.upper(Flight.STAGES[5]), 1)
+	end
+	if banner then
+		banner.Position = UDim2.fromScale(0, if name == "gates" then 0.72 else 0.3)
 	end
 	if title and big and small then
+		local panel = title.Parent
+		if panel and panel:IsA("Frame") then
+			panel.Visible = name ~= "gates"
+		end
 		title.Text = if name == "fall" then "COMING DOWN" else string.upper(Flight.STAGES[stage])
 		big.Text = Flight.distanceText(altitude)
-		small.Text = if name == "hang" or name == "fall"
+		small.Text = if name == "hang"
+				or name == "gates"
+				or name == "fall"
 			then `You reached {Flight.distanceText(apex)} with {cranks} turns`
 			else `{cranks} turns of the spring`
 	end
@@ -673,6 +816,7 @@ local function launched(at: number, reach: number, counted: number, from: Vector
 	end
 	yaw, pitch = angles((UP + forward * 0.3).Unit)
 	lastAltitude, bannerStage = 0, 0
+	spoken, punchedAt = false, 0
 	buildScenery()
 	if bar then
 		bar.Visible = false
