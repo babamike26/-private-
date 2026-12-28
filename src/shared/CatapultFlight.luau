@@ -1,0 +1,117 @@
+--!strict
+local Flight = {}
+
+Flight.WIND_TIME = 10
+Flight.SPACE_AT = 35
+Flight.MOON_AT = 60
+Flight.SUN_AT = 85
+Flight.MAX_CRANKS = 200
+Flight.MIN_APEX = 0.25
+Flight.ORBIT_TIME = 4.5
+Flight.HANG_TIME = 1.6
+Flight.CLOUDS = 1.35
+Flight.STAGES = { "Over Rome", "Outer space", "Past the Moon", "Around the Sun" }
+
+function Flight.apex(cranks: number): number
+	local n = math.clamp(cranks, 0, Flight.MAX_CRANKS)
+	if n <= Flight.SPACE_AT then
+		return Flight.MIN_APEX + (2 - Flight.MIN_APEX) * n / Flight.SPACE_AT
+	elseif n <= Flight.MOON_AT then
+		return 2 + (n - Flight.SPACE_AT) / (Flight.MOON_AT - Flight.SPACE_AT)
+	elseif n < Flight.SUN_AT then
+		return 3 + (n - Flight.MOON_AT) / (Flight.SUN_AT - Flight.MOON_AT)
+	end
+	return 4
+end
+
+function Flight.stage(altitude: number): number
+	return math.clamp(math.floor(altitude + 1e-6), 1, 4)
+end
+
+function Flight.times(apex: number): (number, number, number, number)
+	local orbit = if apex >= 4 then Flight.ORBIT_TIME else 0
+	return 2.5 + 2.2 * apex, orbit, Flight.HANG_TIME, 2 + 0.5 * apex
+end
+
+function Flight.duration(apex: number): number
+	local rise, orbit, hang, fall = Flight.times(apex)
+	return rise + orbit + hang + fall
+end
+
+function Flight.phase(apex: number, t: number): (string, number)
+	local rise, orbit, hang, fall = Flight.times(apex)
+	if t < 0 then
+		return "wait", 0
+	elseif t < rise then
+		return "rise", t / rise
+	end
+	t -= rise
+	if t < orbit then
+		return "orbit", t / orbit
+	end
+	t -= orbit
+	if t < hang then
+		return "hang", t / hang
+	end
+	t -= hang
+	if t < fall then
+		return "fall", t / fall
+	end
+	return "done", 1
+end
+
+function Flight.altitude(apex: number, t: number): number
+	local name, x = Flight.phase(apex, t)
+	if name == "rise" then
+		return apex * (1 - (1 - x) ^ 2.2)
+	elseif name == "orbit" or name == "hang" then
+		return apex
+	elseif name == "fall" then
+		return apex * (1 - x * x)
+	end
+	return 0
+end
+
+function Flight.bodyHeight(altitude: number): number
+	return 650 * (1 - math.exp(-1.4 * math.max(altitude, 0)))
+end
+
+function Flight.cameraHeight(altitude: number): number
+	local over = math.max(altitude - 1, 0)
+	return Flight.bodyHeight(altitude) + 3000 * over * over
+end
+
+function Flight.spaceHeight(altitude: number): number
+	local over = math.max(altitude - Flight.CLOUDS, 0)
+	return 150 + 700 * over * over
+end
+
+local EDGE_OF_SPACE = 62
+local MOON = 238900
+local SUN = 93000000
+
+function Flight.miles(altitude: number): number
+	local a = math.clamp(altitude, 0, 4)
+	if a <= 2 then
+		return EDGE_OF_SPACE * (a / 2) ^ 2
+	elseif a <= 3 then
+		return EDGE_OF_SPACE * (MOON / EDGE_OF_SPACE) ^ (a - 2)
+	end
+	return MOON * (SUN / MOON) ^ (a - 3)
+end
+
+function Flight.distanceText(altitude: number): string
+	local miles = Flight.miles(altitude)
+	if miles < 1 then
+		return `{math.floor(miles * 5280 / 10 + 0.5) * 10} feet`
+	end
+	local digits = tostring(math.floor(miles + 0.5))
+	local out = ""
+	while #digits > 3 do
+		out = "," .. string.sub(digits, -3) .. out
+		digits = string.sub(digits, 1, -4)
+	end
+	return digits .. out .. (if digits == "1" and out == "" then " mile" else " miles")
+end
+
+return Flight
