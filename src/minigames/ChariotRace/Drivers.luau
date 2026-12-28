@@ -4,8 +4,8 @@
 -- There are no other bots in the race. A test player sits in the chariot like a real player; this module sets
 -- the chariot's botThrottle and botGoal, so the simulation and the rules are the same for both.
 --
--- Each driver gets a pace (share of the top speed) and a favourite lane when the race is set up, so the field
--- spreads out. Every THINK seconds a driver looks for a chariot close ahead in its lane and pulls out to the
+-- Each driver gets a pace (share of its chariot's top speed, 90% to 100%) and a favourite lane when the race is
+-- set up, so the field spreads out. Every THINK seconds a driver looks for a chariot close ahead in its lane and pulls out to the
 -- side with more room; it cracks the whip when it is ready and the chariot is at speed.
 
 local Chariot = require(script.Parent.Chariot)
@@ -32,8 +32,8 @@ export type Driver = {
 function Drivers.new(c: Chariot): Driver
 	return {
 		chariot = c,
-		pace = 0.8 + math.random() * 0.2,
-		home = (math.random() * 2 - 1) * LANE_LIMIT * 0.7,
+		pace = 0.9 + math.random() * 0.1,
+		home = (-0.85 + math.random() * 1.15) * LANE_LIMIT,
 		lane = c.d,
 		nextThink = 0,
 		passUntil = 0,
@@ -103,11 +103,18 @@ function Drivers.step(d: Driver, everyone: { Chariot }, racing: boolean, now: nu
 		elseif now >= d.passUntil then
 			d.lane += math.clamp(d.home - d.lane, -3, 3) -- drift back to the favourite lane
 		end
-		if not c.finished and now >= c.whipReadyAt and c.speed > 45 and math.random() < d.whipChance * THINK then
+		-- the whip only with wind to spare, so a test player's team tires like a player's
+		if
+			not c.finished
+			and now >= c.whipReadyAt
+			and c.speed > 40
+			and c.stamina > 0.55
+			and math.random() < d.whipChance * THINK
+		then
 			Chariot.whip(c, now)
 		end
 	end
-	local target = Chariot.MAX_SPEED * d.pace
+	local target = Chariot.topSpeed(c, now) * d.pace
 	local b = blocker(c, everyone)
 	if b and now >= d.passUntil and Track.delta(c.s, b.s) < 14 then
 		target = math.min(target, b.speed) -- boxed in: hold station, don't ram
