@@ -64,6 +64,7 @@ type Machine = {
 	landed: boolean,
 	jump: { power: number, height: number }?,
 	trail: { Instance },
+	chute: Model?,
 }
 
 local function part(
@@ -225,6 +226,7 @@ local function buildMachine(folder: Instance, cf: CFrame): Machine
 		landed = false,
 		jump = nil,
 		trail = {},
+		chute = nil,
 	}
 end
 
@@ -289,6 +291,49 @@ local function dust(folder: Instance, at: Vector3, size: number)
 	thump:Play()
 	burst(e, 0.25)
 	Debris:AddItem(holder, 4)
+end
+
+local function openChute(folder: Instance, root: BasePart): Model
+	local chute = Instance.new("Model")
+	chute.Name = "Parachute"
+	local function hang(p: BasePart)
+		p.Anchored = false
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = root
+		weld.Part1 = p
+		weld.Parent = p
+	end
+	local top = root.CFrame * CFrame.new(0, 15, 0)
+	local canopy = part(chute, "Canopy", Vector3.new(17, 8, 17), top, CRIMSON, Enum.Material.Fabric)
+	local dome = Instance.new("SpecialMesh")
+	dome.MeshType = Enum.MeshType.Sphere
+	dome.Parent = canopy
+	hang(canopy)
+	local crown = part(chute, "Crown", Vector3.new(6, 2.2, 6), top * CFrame.new(0, 3.2, 0), GOLD, Enum.Material.Fabric)
+	local cap = Instance.new("SpecialMesh")
+	cap.MeshType = Enum.MeshType.Sphere
+	cap.Parent = crown
+	hang(crown)
+	local harness = root.Position + Vector3.new(0, 1, 0)
+	for i = 1, 8 do
+		local angle = i / 8 * math.pi * 2
+		local rim = (top * CFrame.new(math.cos(angle) * 7.6, -1.2, math.sin(angle) * 7.6)).Position
+		local line = part(
+			chute,
+			"Line",
+			Vector3.new(0.15, 0.15, (rim - harness).Magnitude),
+			CFrame.lookAt((rim + harness) / 2, rim),
+			ROPE,
+			Enum.Material.Fabric
+		)
+		hang(line)
+	end
+	chute.Parent = folder
+	return chute
 end
 
 local function buildBarrier(folder: Instance, floorY: number)
@@ -387,6 +432,10 @@ function CatapultLaunch.Run(ctx: any): { any }
 			item:Destroy()
 		end
 		m.trail = {}
+		if m.chute then
+			m.chute:Destroy()
+			m.chute = nil
+		end
 		if humanoid and root then
 			root.Anchored = false
 			root.AssemblyLinearVelocity = Vector3.zero
@@ -551,7 +600,11 @@ function CatapultLaunch.Run(ctx: any): { any }
 				end
 				if t >= Flight.duration(m.apex) then
 					m.landed = true
-					dust(folder, Vector3.new(m.origin.X, floorY + 1, m.origin.Z), 7)
+					if m.chute then
+						m.chute:Destroy()
+						m.chute = nil
+					end
+					dust(folder, Vector3.new(m.origin.X, floorY + 1, m.origin.Z), 5)
 					toBox(m)
 					task.delay(0.25, function()
 						release(m)
@@ -570,6 +623,9 @@ function CatapultLaunch.Run(ctx: any): { any }
 					leader, leaderAt = m, altitude
 				end
 				root.CFrame = CFrame.new(m.origin + Vector3.new(0, Flight.bodyHeight(altitude), 0)) * m.cf.Rotation
+				if not m.chute and Flight.phase(m.apex, t) == "chute" then
+					m.chute = openChute(folder, root)
+				end
 			end
 			if flying == 0 or t > longest + 2 then
 				break

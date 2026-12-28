@@ -10,7 +10,7 @@ Flight.MAX_CRANKS = 200
 Flight.MIN_APEX = 0.25
 Flight.ORBIT_TIME = 4.5
 Flight.HANG_TIME = 1.6
-Flight.ASCEND_TIME = 3
+Flight.CHUTE_TIME = 5
 Flight.GATES_TIME = 4.4
 Flight.CLOUDS = 1.35
 Flight.STAGES = { "Over Rome", "Outer space", "Past the Moon", "Around the Sun", "The Heavens" }
@@ -34,25 +34,27 @@ function Flight.stage(altitude: number): number
 end
 
 function Flight.times(apex: number): (number, number, number, number, number)
-	local orbit = if apex >= 4 then Flight.ORBIT_TIME else 0
-	local heaven = apex >= 5
-	local ascend = if heaven then Flight.ASCEND_TIME else 0
-	local hang = if heaven then Flight.GATES_TIME else Flight.HANG_TIME
-	return 2.5 + 2.2 * math.min(apex, 4), orbit, ascend, hang, 2 + 0.5 * apex
+	local orbit = if apex >= 4 and apex < 5 then Flight.ORBIT_TIME else 0
+	local hang = if apex >= 5 then Flight.GATES_TIME else Flight.HANG_TIME
+	return 2.5 + 2.2 * apex, orbit, hang, 2 + 0.5 * apex, Flight.CHUTE_TIME
 end
 
 function Flight.duration(apex: number): number
-	local rise, orbit, ascend, hang, fall = Flight.times(apex)
-	return rise + orbit + ascend + hang + fall
+	local rise, orbit, hang, fall, chute = Flight.times(apex)
+	return rise + orbit + hang + fall + chute
+end
+
+function Flight.chuteAt(apex: number): number
+	return math.min(0.45, apex * 0.6)
 end
 
 function Flight.phase(apex: number, t: number): (string, number)
 	if t < 0 then
 		return "wait", 0
 	end
-	local rise, orbit, ascend, hang, fall = Flight.times(apex)
-	local names = { "rise", "orbit", "ascend", if apex >= 5 then "gates" else "hang", "fall" }
-	for i, length in { rise, orbit, ascend, hang, fall } do
+	local rise, orbit, hang, fall, chute = Flight.times(apex)
+	local names = { "rise", "orbit", if apex >= 5 then "gates" else "hang", "fall", "chute" }
+	for i, length in { rise, orbit, hang, fall, chute } do
 		if t < length then
 			return names[i], t / length
 		end
@@ -63,16 +65,15 @@ end
 
 function Flight.altitude(apex: number, t: number): number
 	local name, x = Flight.phase(apex, t)
+	local open = Flight.chuteAt(apex)
 	if name == "rise" then
-		return math.min(apex, 4) * (1 - (1 - x) ^ 2.2)
-	elseif name == "orbit" then
-		return 4
-	elseif name == "ascend" then
-		return 4 + (apex - 4) * x * x * (3 - 2 * x)
-	elseif name == "hang" or name == "gates" then
+		return apex * (1 - (1 - x) ^ 2.2)
+	elseif name == "orbit" or name == "hang" or name == "gates" then
 		return apex
 	elseif name == "fall" then
-		return apex * (1 - x * x)
+		return open + (apex - open) * (1 - x * x)
+	elseif name == "chute" then
+		return open * (1 - x) ^ 1.3
 	end
 	return 0
 end

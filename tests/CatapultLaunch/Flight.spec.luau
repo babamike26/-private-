@@ -40,30 +40,54 @@ return function(t)
 		end
 	end)
 
-	t.test("the Sun adds an orbit, the Heavens add the climb to the gates, and no flight passes 30 seconds", function()
-		local _, orbit = Flight.times(3.99)
-		expect(orbit).toBe(0)
-		local _, sunOrbit, sunAscend = Flight.times(4)
-		expect(sunOrbit).toBe(Flight.ORBIT_TIME)
-		expect(sunAscend).toBe(0)
-		local _, _, ascend, gates = Flight.times(5)
-		expect(ascend).toBe(Flight.ASCEND_TIME)
-		expect(gates).toBe(Flight.GATES_TIME)
-		expect(Flight.duration(4) < 25).toBe(true)
-		expect(Flight.duration(5) < 30).toBe(true)
-		expect(Flight.duration(5) > Flight.duration(4)).toBe(true)
-		local seen = {}
-		for i = 0, 600 do
-			seen[(Flight.phase(5, Flight.duration(5) * i / 600))] = true
+	t.test(
+		"only the Sun stage orbits, the Heavens fly past it to the gates, and no flight passes 30 seconds",
+		function()
+			local _, orbit = Flight.times(3.99)
+			expect(orbit).toBe(0)
+			local _, sunOrbit, sunHang = Flight.times(4)
+			expect(sunOrbit).toBe(Flight.ORBIT_TIME)
+			expect(sunHang).toBe(Flight.HANG_TIME)
+			local _, heavenOrbit, gates = Flight.times(5)
+			expect(heavenOrbit).toBe(0)
+			expect(gates).toBe(Flight.GATES_TIME)
+			expect(Flight.duration(4) < 30).toBe(true)
+			expect(Flight.duration(5) < 30).toBe(true)
+			local function seen(apex: number): { [string]: boolean }
+				local names = {}
+				for i = 0, 600 do
+					names[(Flight.phase(apex, Flight.duration(apex) * i / 600))] = true
+				end
+				return names
+			end
+			local sun, heaven = seen(4), seen(5)
+			for _, name in { "rise", "orbit", "hang", "fall", "chute" } do
+				expect(sun[name]).toBe(true)
+			end
+			for _, name in { "rise", "gates", "fall", "chute" } do
+				expect(heaven[name]).toBe(true)
+			end
+			expect(heaven.orbit).toBe(nil)
+			expect(heaven.hang).toBe(nil)
+			expect((Flight.phase(4, Flight.duration(4) + 1))).toBe("done")
 		end
-		for _, name in { "rise", "orbit", "ascend", "gates", "fall" } do
-			expect(seen[name]).toBe(true)
+	)
+
+	t.test("the parachute opens low and the last stretch is slower than the free fall", function()
+		for _, apex in { Flight.MIN_APEX, 1, 2.5, 4, 5 } do
+			local open = Flight.chuteAt(apex)
+			expect(open > 0 and open < apex and open <= 0.45).toBe(true)
+			local rise, orbit, hang, fall, chute = Flight.times(apex)
+			local start = rise + orbit + hang
+			expect(math.abs(Flight.altitude(apex, start + fall) - open) < 1e-6).toBe(true)
+			local last = apex
+			for i = 0, 200 do
+				local a = Flight.altitude(apex, start + (fall + chute) * i / 200)
+				expect(a <= last + 1e-9).toBe(true)
+				last = a
+			end
+			expect(chute).toBe(Flight.CHUTE_TIME)
 		end
-		expect(seen.hang).toBe(nil)
-		expect(Flight.duration(4) > Flight.duration(3.99)).toBe(true)
-		local name = Flight.phase(4, 2.5 + 2.2 * 4 + 1)
-		expect(name).toBe("orbit")
-		expect((Flight.phase(4, Flight.duration(4) + 1))).toBe("done")
 	end)
 
 	t.test("the body stays near the arena while the camera goes on", function()

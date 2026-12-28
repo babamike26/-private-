@@ -434,7 +434,7 @@ local function buildScenery()
 		end
 	end
 	if apex > 3.2 then
-		local sun = spacePoint(4) + right * ORBIT_RADIUS
+		local sun = spacePoint(4) + forward * ORBIT_RADIUS
 		sunCenter = sun
 		ball(set, "Sun", sun, SUN_RADIUS, Color3.fromRGB(255, 190, 70), Enum.Material.Neon)
 		for _ = 1, 16 do
@@ -516,7 +516,7 @@ local function angles(dir: Vector3): (number, number)
 	return math.atan2(dir:Dot(right), dir:Dot(forward)), math.asin(math.clamp(dir:Dot(UP), -0.985, 0.985))
 end
 
-local function flightView(t: number): (Vector3, Vector3, number)
+local function flightView(t: number): (Vector3, Vector3, number, Vector3?)
 	local altitude = Flight.altitude(apex, t)
 	local name, x = Flight.phase(apex, t)
 	local pos = if altitude > Flight.CLOUDS
@@ -526,21 +526,26 @@ local function flightView(t: number): (Vector3, Vector3, number)
 	local ground = (forward * 0.25 - UP).Unit
 	local dir = skyward
 	local moon, sun = moonCenter, sunCenter
+	local top: Vector3? = nil
 	if name == "rise" then
 		if moon then
 			local near = math.clamp(1 - math.abs(altitude - 3) / 0.8, 0, 1)
 			dir = dir:Lerp((moon - pos).Unit, near * 0.85).Unit
 		end
-		if sun and altitude > 3.3 then
+		if sun and apex >= 5 then
+			local near = math.clamp(1 - math.abs(altitude - 4) / 0.6, 0, 1)
+			dir = dir:Lerp((sun - pos).Unit, near * 0.8).Unit
+			dir = dir:Lerp(forward, smooth((altitude - 4.7) / 0.3)).Unit
+		elseif sun and altitude > 3.3 then
 			dir = dir:Lerp((sun - pos).Unit, smooth((altitude - 3.3) / 0.7)).Unit
 		end
 	elseif name == "orbit" and sun then
 		local turn = math.pi * 2 * smooth(x)
-		pos = sun + (forward * math.sin(turn) - right * math.cos(turn)) * ORBIT_RADIUS
-		local tangent = forward * math.cos(turn) + right * math.sin(turn)
-		dir = ((sun - pos).Unit * 0.8 + tangent * 0.6).Unit
-	elseif name == "ascend" then
-		dir = skyward:Lerp(forward, smooth((x - 0.55) / 0.45)).Unit
+		pos = sun + (UP * math.sin(turn) - forward * math.cos(turn)) * ORBIT_RADIUS
+		local tangent = UP * math.cos(turn) + forward * math.sin(turn)
+		local lean = smooth(x / 0.12) * smooth((1 - x) / 0.12)
+		dir = ((sun - pos).Unit * 0.75 + tangent * 0.65 * lean).Unit
+		top = tangent
 	elseif name == "gates" then
 		dir = (forward + UP * 0.17).Unit
 		if x > PUNCH_AT then
@@ -549,10 +554,13 @@ local function flightView(t: number): (Vector3, Vector3, number)
 	elseif name == "hang" then
 		local from = if sun then (sun - pos).Unit else skyward
 		dir = from:Lerp(ground, smooth(x)).Unit
-	elseif name == "fall" or name == "done" then
-		dir = ground:Lerp(forward, smooth(1 - altitude / 0.5)).Unit
+	elseif name == "fall" then
+		dir = ground
+	elseif name == "chute" or name == "done" then
+		local gliding = (forward - UP * 0.75).Unit
+		dir = skyward:Lerp(gliding, smooth((x - 0.14) / 0.2)):Lerp(forward, smooth((x - 0.8) / 0.2)).Unit
 	end
-	return pos, dir, altitude
+	return pos, dir, altitude, top
 end
 
 local function finish()
@@ -657,13 +665,19 @@ local function step(dt: number)
 		finish()
 		return
 	end
-	local pos, dir, altitude = flightView(t)
+	local pos, dir, altitude, top = flightView(t)
 	local wantYaw, wantPitch = angles(dir)
 	local blend = 1 - math.exp(-dt * 6)
 	yaw += ((wantYaw - yaw + math.pi) % (math.pi * 2) - math.pi) * blend
 	pitch += (wantPitch - pitch) * blend
 	local view = aim(pos, yaw, pitch)
 	local name, phaseAt = Flight.phase(apex, t)
+	if top then
+		view = CFrame.lookAt(pos, pos + dir, top)
+		yaw, pitch = wantYaw, wantPitch
+	elseif name == "chute" then
+		view *= CFrame.Angles(0, 0, math.sin(t * 1.7) * 0.07)
+	end
 	if apex >= 5 and name == "fall" then
 		view *= CFrame.Angles(0, 0, math.pi * 4 * (1 - phaseAt) ^ 2)
 	end
@@ -686,7 +700,12 @@ local function step(dt: number)
 
 	local speed = (altitude - lastAltitude) / math.max(dt, 1e-3)
 	lastAltitude = altitude
-	local rush = if name == "rise" or name == "fall" or name == "ascend" then math.clamp(speed * 450, -420, 420) else 0
+	local rush = if name == "rise" or name == "fall"
+		then math.clamp(speed * 450, -420, 420)
+		elseif name == "orbit" then 260
+		else 0
+	local along = top or UP
+	local across = if top then top:Cross(right).Unit else forward
 	camera.FieldOfView = 70 + 22 * math.min(math.abs(rush) / 380, 1)
 	local alpha = 1 - 0.55 * math.min(math.abs(rush) / 300, 1)
 	for _, streak in streaks do
@@ -696,9 +715,9 @@ local function step(dt: number)
 		elseif streak.height > 160 then
 			streak.height -= 320
 		end
-		local out = forward * math.cos(streak.angle) + right * math.sin(streak.angle)
-		streak.part.CFrame = CFrame.new(pos + out * streak.radius + UP * streak.height)
-			* CFrame.Angles(math.pi / 2, 0, 0)
+		local out = across * math.cos(streak.angle) + right * math.sin(streak.angle)
+		local at = pos + out * streak.radius + along * streak.height
+		streak.part.CFrame = CFrame.lookAt(at, at + along, out)
 		streak.part.Transparency = alpha
 	end
 
@@ -772,11 +791,15 @@ local function step(dt: number)
 		if panel and panel:IsA("Frame") then
 			panel.Visible = name ~= "gates"
 		end
-		title.Text = if name == "fall" then "COMING DOWN" else string.upper(Flight.STAGES[stage])
+		title.Text = if name == "fall"
+			then "COMING DOWN"
+			elseif name == "chute" then "PARACHUTE OPEN"
+			else string.upper(Flight.STAGES[stage])
 		big.Text = Flight.distanceText(altitude)
 		small.Text = if name == "hang"
 				or name == "gates"
 				or name == "fall"
+				or name == "chute"
 			then `You reached {Flight.distanceText(apex)} with {cranks} turns`
 			else `{cranks} turns of the spring`
 	end
