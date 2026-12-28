@@ -8,7 +8,7 @@ Flight.SUN_AT = 120
 Flight.HEAVEN_AT = 150
 Flight.MAX_CRANKS = 200
 Flight.MIN_APEX = 0.25
-Flight.ORBIT_TIME = 4.5
+Flight.ORBIT_TIME = 3.2
 Flight.HANG_TIME = 1.6
 Flight.CHUTE_TIME = 5
 Flight.GATES_TIME = 4.4
@@ -34,8 +34,9 @@ function Flight.stage(altitude: number): number
 end
 
 function Flight.times(apex: number): (number, number, number, number, number)
-	local orbit = if apex >= 4 and apex < 5 then Flight.ORBIT_TIME else 0
-	local hang = if apex >= 5 then Flight.GATES_TIME else Flight.HANG_TIME
+	local sling = apex >= 4 and apex < 5
+	local orbit = if sling then Flight.ORBIT_TIME else 0
+	local hang = if apex >= 5 then Flight.GATES_TIME elseif sling then 0 else Flight.HANG_TIME
 	return 2.5 + 2.2 * apex, orbit, hang, 2 + 0.5 * apex, Flight.CHUTE_TIME
 end
 
@@ -71,6 +72,9 @@ function Flight.altitude(apex: number, t: number): number
 	elseif name == "orbit" or name == "hang" or name == "gates" then
 		return apex
 	elseif name == "fall" then
+		if apex >= 4 and apex < 5 then
+			return open + (apex - open) * (1 - x) ^ 1.3
+		end
 		return open + (apex - open) * (1 - x * x)
 	elseif name == "chute" then
 		return open * (1 - x) ^ 1.3

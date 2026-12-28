@@ -14,7 +14,9 @@ local STEP = "CatapultLaunchCamera"
 local PAN_TIME = 3
 local ZOOM_TIME = 1
 local CRANK_GAP = 0.05
-local ORBIT_RADIUS = 2300
+local ORBIT_RADIUS = 1500
+local AIR_EDGE = 1.25
+local FIRE = Color3.fromRGB(255, 150, 40)
 local SUN_RADIUS = 1000
 local MOON_RADIUS = 380
 local MOON_SIDE = 620
@@ -68,6 +70,7 @@ local bar: Frame? = nil
 local banner: TextLabel? = nil
 local fade: Frame? = nil
 local clouds: Frame? = nil
+local heat: { Frame } = {}
 local bannerUntil = 0
 
 local function label(parent: Instance, name: string, pos: UDim2, size: UDim2, textSize: number): TextLabel
@@ -162,6 +165,29 @@ local function buildHud()
 	c.ZIndex = 9
 	c.Parent = g
 	clouds = c
+	heat = {}
+	local edges = {
+		{ UDim2.fromScale(0, 0), UDim2.fromScale(1, 0.4), 90 },
+		{ UDim2.fromScale(0, 0.6), UDim2.fromScale(1, 0.4), 270 },
+		{ UDim2.fromScale(0, 0), UDim2.fromScale(0.3, 1), 0 },
+		{ UDim2.fromScale(0.7, 0), UDim2.fromScale(0.3, 1), 180 },
+	}
+	for i, edge in edges do
+		local glow = Instance.new("Frame")
+		glow.Name = "Heat"
+		glow.Position = edge[1] :: UDim2
+		glow.Size = edge[2] :: UDim2
+		glow.BackgroundColor3 = FIRE
+		glow.BackgroundTransparency = 1
+		glow.BorderSizePixel = 0
+		glow.ZIndex = 2
+		local gradient = Instance.new("UIGradient")
+		gradient.Rotation = edge[3] :: number
+		gradient.Transparency = NumberSequence.new(0, 1)
+		gradient.Parent = glow
+		glow.Parent = g
+		heat[i] = glow
+	end
 	g.Parent = player:WaitForChild("PlayerGui")
 	gui = g
 end
@@ -540,12 +566,11 @@ local function flightView(t: number): (Vector3, Vector3, number, Vector3?)
 			dir = dir:Lerp((sun - pos).Unit, smooth((altitude - 3.3) / 0.7)).Unit
 		end
 	elseif name == "orbit" and sun then
-		local turn = math.pi * 2 * smooth(x)
+		local turn = math.pi * (0.2 * x + 0.8 * x * x)
 		pos = sun + (UP * math.sin(turn) - forward * math.cos(turn)) * ORBIT_RADIUS
 		local tangent = UP * math.cos(turn) + forward * math.sin(turn)
-		local lean = smooth(x / 0.12) * smooth((1 - x) / 0.12)
-		dir = ((sun - pos).Unit * 0.75 + tangent * 0.65 * lean).Unit
-		top = tangent
+		dir = ((sun - pos).Unit * 0.75 + tangent * 0.65 * smooth(x / 0.12)).Unit
+		top = tangent:Lerp(UP, smooth((x - 0.55) / 0.4)).Unit
 	elseif name == "gates" then
 		dir = (forward + UP * 0.17).Unit
 		if x > PUNCH_AT then
@@ -556,6 +581,11 @@ local function flightView(t: number): (Vector3, Vector3, number, Vector3?)
 		dir = from:Lerp(ground, smooth(x)).Unit
 	elseif name == "fall" then
 		dir = ground
+		if sun and apex < 5 and altitude > Flight.CLOUDS then
+			local away = 1 - smooth(x / 0.6)
+			pos += forward * ORBIT_RADIUS * 2 * away
+			dir = ground:Lerp((earthTop - pos).Unit, math.min(away * 5, 1)).Unit
+		end
 	elseif name == "chute" or name == "done" then
 		local gliding = (forward - UP * 0.75).Unit
 		dir = skyward:Lerp(gliding, smooth((x - 0.14) / 0.2)):Lerp(forward, smooth((x - 0.8) / 0.2)).Unit
@@ -593,6 +623,7 @@ local function finish()
 	end
 	local g, f = gui, fade
 	gui, title, big, small, bar, barFill, banner, fade, clouds = nil, nil, nil, nil, nil, nil, nil, nil, nil
+	heat = {}
 	if g and f then
 		for _, child in g:GetChildren() do
 			if child ~= f then
@@ -692,6 +723,18 @@ local function step(dt: number)
 			view *= CFrame.new((math.random() - 0.5) * 0.5, (math.random() - 0.5) * 0.5, 0)
 		end
 	end
+	local burn = if apex > Flight.CLOUDS then math.clamp(1 - math.abs(altitude - AIR_EDGE) / 0.32, 0, 1) else 0
+	if burn > 0 then
+		local jolt = burn * 0.5
+		view *= CFrame.new((math.random() - 0.5) * jolt, (math.random() - 0.5) * jolt, 0) * CFrame.Angles(
+			0,
+			0,
+			(math.random() - 0.5) * 0.03 * burn
+		)
+	end
+	for _, glow in heat do
+		glow.BackgroundTransparency = 1 - 0.8 * burn
+	end
 	camera.CFrame = view
 	camera.Focus = view * CFrame.new(0, 0, -1)
 	if t >= ZOOM_TIME * 0.8 then
@@ -706,8 +749,10 @@ local function step(dt: number)
 		else 0
 	local along = top or UP
 	local across = if top then top:Cross(right).Unit else forward
-	camera.FieldOfView = 70 + 22 * math.min(math.abs(rush) / 380, 1)
-	local alpha = 1 - 0.55 * math.min(math.abs(rush) / 300, 1)
+	camera.FieldOfView = 70 + 22 * math.min(math.abs(rush) / 380, 1) + 8 * burn
+	local alpha = 1 - math.max(0.55, 0.85 * burn) * math.min(math.abs(rush) / 300, 1)
+	local wide = 0.25 + 0.7 * burn
+	local tint = Color3.new(1, 1, 1):Lerp(FIRE, burn)
 	for _, streak in streaks do
 		streak.height -= rush * dt
 		if streak.height < -160 then
@@ -719,6 +764,8 @@ local function step(dt: number)
 		local at = pos + out * streak.radius + along * streak.height
 		streak.part.CFrame = CFrame.lookAt(at, at + along, out)
 		streak.part.Transparency = alpha
+		streak.part.Color = tint
+		streak.part.Size = Vector3.new(wide, wide, 26)
 	end
 
 	local heaven = if apex >= 5 then smooth((altitude - 4.5) / 0.2) else 0

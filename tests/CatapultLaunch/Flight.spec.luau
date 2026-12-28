@@ -41,13 +41,13 @@ return function(t)
 	end)
 
 	t.test(
-		"only the Sun stage orbits, the Heavens fly past it to the gates, and no flight passes 30 seconds",
+		"the Sun stage slings round without a stop, the Heavens fly past to the gates, no flight passes 30 seconds",
 		function()
 			local _, orbit = Flight.times(3.99)
 			expect(orbit).toBe(0)
 			local _, sunOrbit, sunHang = Flight.times(4)
 			expect(sunOrbit).toBe(Flight.ORBIT_TIME)
-			expect(sunHang).toBe(Flight.HANG_TIME)
+			expect(sunHang).toBe(0)
 			local _, heavenOrbit, gates = Flight.times(5)
 			expect(heavenOrbit).toBe(0)
 			expect(gates).toBe(Flight.GATES_TIME)
@@ -61,9 +61,11 @@ return function(t)
 				return names
 			end
 			local sun, heaven = seen(4), seen(5)
-			for _, name in { "rise", "orbit", "hang", "fall", "chute" } do
+			for _, name in { "rise", "orbit", "fall", "chute" } do
 				expect(sun[name]).toBe(true)
 			end
+			expect(sun.hang).toBe(nil)
+			expect(seen(3.5).hang).toBe(true)
 			for _, name in { "rise", "gates", "fall", "chute" } do
 				expect(heaven[name]).toBe(true)
 			end
