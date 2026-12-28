@@ -12,6 +12,40 @@ scripts). Studio-only changes get their own small PR with only this file.
 
 Entries before Dec 18, 2026 were copied from the Google Doc "Baba's Mini Games - Change log", now a read-only archive.
 
+## Dec 27, 2026 (22:06 PT) - Mike + Claude
+
+### Player box overhaul: builder for the grand hall, and the shop display (repo, #152)
+
+Mike asked for the Emperor's Box to become one grand hall on the upper level: the Emperor on a raised dais close
+to the rail, an open shop with a shopkeeper, leaderboards, spawn pads on pedestals at the back, and the games
+still in view. The map is not changed by this PR. It adds the tool that builds the hall into a copy of a place
+file, and one server script.
+
+New tools/hall/build_grand_hall.luau: `lune run tools/hall/build_grand_hall.luau <in.rbxl> <out.rbxl>`. It reads
+one place file and writes another; it never touches an open place. In the output:
+- ViewerBox keeps Emperor, Throne, the two PraetorianGuard models and ViewerSpot (now at 0, 61.5, 235). The
+  SpectatorGallery, Stairs, the old box shell and the old ShopHall hallway and room are removed.
+- 75 parts of Seats, Walls and Decor inside x -84..84, z 226..288 above y 59.5 are removed (Tier2Row0 to 4, Wall1,
+  Wall1Cap, the niche arches, the sign poles).
+- ViewerBox.GrandHall: floor top at y 61, x -88..88, z 226..288, ceiling at y 95; eight columns and a low rail
+  on the open front with an unseen wall `FrontGlass` above the rail; pylons x 84..108 and a back mass z 288..304
+  that close the cut in the stands; 12 posts named `Support` under the front (Chariot Race shortens those).
+- ViewerBox.ThroneRoom: a three-step dais, top at y 67; Throne and Emperor moved by (0, +6, +7).
+- Colosseum.ShopHall.Fixtures at the +X wall: `CounterTop` at (71.5, 64.9, 265), `DisplaySlot1` to `DisplaySlot6`,
+  `ShopkeeperSpot`, a static `Shopkeeper`. Shop.server.luau finds the counter as before.
+- TopBoards: GalleryBoard_Wins and GalleryBoard_Coins on the -X wall (22 x 16); Board_Wins, Board_Coins, their
+  frames and posts moved 44 studs outward and 6 back; the roof sign raised 16.
+- Lobby: 9 SpawnLocations on pedestals at z 281.5 (LobbySpawn is the one at x -21). GameLoop already picks a
+  random SpawnLocation under Lobby.
+
+New src/server/ShopDisplay.server.luau: shows the coin items of Cosmetics.Catalog (picture, name, price) on
+ShopHall.Fixtures.DisplaySlot1..N, as many at a time as there are slots, changing every 9 s. It does nothing when
+there are no such slots.
+
+Where it stands: built into `Babas Mini Games GRAND HALL Dec27.rbxl` on Mike's PC from the Dec 16 test copy (a
+backup of that copy was saved first). The file opens in Studio. The hall has not been looked at in Studio yet,
+and nothing is in the live place. The map layout lock (#40) is held by Mike for this.
+
 ## Dec 27, 2026 (22:02 PT) - Mike + Claude
 
 ### New mode: Catapult Launch (repo, #151)
