@@ -58,6 +58,85 @@ return function(t)
 		end)
 	end
 
+	local function effect(id)
+		return box.require("src/shared/Cosmetics/Effects/" .. id .. ".luau")
+	end
+	local function close(a, b)
+		t.expect(math.abs(a - b) < 0.0001).toBeTruthy()
+	end
+	t.test("ducks follow corners, hold positions and reset only beyond 20 studs", function()
+		local ducks = effect("duck_parade")
+		close(ducks.scale, 0.55)
+		local s = State.new()
+		local function move(cf)
+			State.step(s, 0, camera, cf, nil, "duck_parade", 4, true, nil, nil, nil)
+		end
+		move(frame())
+		for i, d in { 2, 3.6, 5.2, 6.8 } do
+			close(ducks.distance(i), d)
+			close(State.frameBack(s.path, d).Z, d)
+			close(ducks.pose(0, i).Z, 0)
+		end
+		move(frame(0, 0, -5))
+		move(frame(3, 0, -5))
+		local first = State.frameBack(s.path, 2)
+		close(first.X, 1)
+		close(first.LookVector.X, 1)
+		local second = State.frameBack(s.path, 3.6)
+		close(second.Z, -4.4)
+		close(second.LookVector.Z, -1)
+		move(frame(3, 0, -5) * roblox.CFrame.Angles(0, 1, 0))
+		t.expect(State.frameBack(s.path, 2)).toBe(first)
+		move(frame(23, 0, -5))
+		close(State.frameBack(s.path, 2).X, 21)
+		move(frame(44, 0, -5))
+		t.expect(#s.path).toBe(1)
+		close(State.frameBack(s.path, 2).Z, -3)
+	end)
+	t.test("thumb rotates around its middle and scrolls settle flat", function()
+		local thumb = effect("thumbs_down")
+		for _, age in { 0, 0.25, 0.5, 1 } do
+			local v = math.min(1, age * 2)
+			local pose = thumb.pose(age)
+			close((pose * frame(0, 3.1, 0)).Y, 3.7 + 1.6 * (1 - v) + 0.2 * math.sin(age * 6))
+			close(pose.UpVector.Y, math.cos(math.pi * (1 - v)))
+		end
+		local scroll = effect("senator_scrolls")
+		for _, age in { 0, 0.5, 1, 1.4 } do
+			local h = math.max(0, 1 - age)
+			local pose = scroll.pose(age, 1, 2)
+			close(pose.Y, 0.1 + 1.8 * h)
+			local expected = roblox.CFrame.Angles(0, 2, 0) * roblox.CFrame.Angles(math.pi / 2 + 5 * h, 0, 0)
+			close((pose.UpVector - expected.UpVector).Magnitude, 0)
+		end
+	end)
+	t.test("winner props clear the winner and trophy tracks head height", function()
+		local statue = effect("own_statue")
+		close(statue.pose(1, 1).X, 4)
+		local trophy = statue.pose(1, 2, 1, frame(4, 7, 0).Position)
+		close(trophy.X, 4)
+		close(trophy.Y, 7.3)
+		close(effect("senator_speech").pose(1).Z, -2.3)
+		local grapes = effect("grape_break").pose(2, 2)
+		close(grapes.X, 2.6)
+		close(grapes.Y, 4.2)
+		close(grapes.Z, -0.6)
+	end)
+	t.test("crumble starts as two legs, nine torso blocks and one head", function()
+		local figure = effect("statue_crumble")
+		t.expect(figure.count).toBe(14)
+		local i = 0
+		for row, columns in { { -1, 1 }, { -1, 1 }, { -1, 0, 1 }, { -1, 0, 1 }, { -1, 0, 1 }, { 0 } } do
+			for _, x in columns do
+				i += 1
+				local pose = figure.pose(0, i)
+				close(pose.X, x)
+				close(pose.Y, 0.45 + (row - 1) * 0.8)
+				close(figure.pose(2, i).Y, 0.45)
+			end
+		end
+	end)
+
 	local petals = box.require("src/shared/Cosmetics/Effects/rose_petals.luau")
 	t.test("both petals land flat by 0.4 seconds and stay there", function()
 		t.expect(petals.count).toBe(2)

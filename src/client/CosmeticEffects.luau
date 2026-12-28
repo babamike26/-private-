@@ -6,10 +6,12 @@ local State = require(cosmetics:WaitForChild("EffectState"))
 type Effect = {
 	count: number,
 	follow: boolean?,
+	scale: number?,
+	distance: ((number) -> number)?,
 	shower: Color3?,
 	prop: ((number, number) -> string)?,
 	setup: ((Part, number) -> ())?,
-	pose: (number, number, number) -> (CFrame, number?),
+	pose: (number, number, number, Vector3?) -> (CFrame, number?),
 }
 local folder = cosmetics:WaitForChild("Effects")
 local effects: { [string]: Effect } = {}
@@ -40,6 +42,62 @@ function Effects.clear(owner: Instance)
 	end
 end
 
+local function marbleCopy(character: Model, feet: CFrame, stand: BasePart): Model?
+	local archivable = character.Archivable
+	character.Archivable = true
+	local copy = character:Clone()
+	character.Archivable = archivable
+	local head = copy:FindFirstChild("Head")
+	if not head or not head:IsA("BasePart") then
+		copy:Destroy()
+		return nil
+	end
+	local statue = Instance.new("Model")
+	statue.Name = "WinnerStatue"
+	local bottom = math.huge
+	for _, part in copy:GetDescendants() do
+		if not part:IsA("BasePart") or part.Name == "HumanoidRootPart" then
+			continue
+		end
+		local parent = part.Parent
+		if parent == copy then
+			local cf, size = part.CFrame, part.Size
+			local extent = math.abs(cf.RightVector.Y) * size.X
+				+ math.abs(cf.UpVector.Y) * size.Y
+				+ math.abs(cf.LookVector.Y) * size.Z
+			bottom = math.min(bottom, part.Position.Y - extent / 2)
+		elseif not parent or not parent:IsA("Accessory") or part:FindFirstChildOfClass("WrapLayer") then
+			continue
+		end
+		for _, child in part:GetChildren() do
+			if child:IsA("SpecialMesh") then
+				child:ClearAllChildren()
+				child.TextureId = ""
+				child.VertexColor = Vector3.one
+			elseif not child:IsA("DataModelMesh") then
+				child:Destroy()
+			end
+		end
+		if part:IsA("MeshPart") then
+			part.TextureID = ""
+		end
+		part.Anchored = true
+		part.Massless = true
+		part.CanCollide = false
+		part.CanTouch = false
+		part.CanQuery = false
+		part.LocalTransparencyModifier = 0
+		part.MaterialVariant = ""
+		part.Material = Enum.Material.Marble
+		part.Color = Color3.fromRGB(236, 231, 220)
+		part.Parent = statue
+	end
+	copy:Destroy()
+	statue.WorldPivot = feet + Vector3.yAxis * (bottom - feet.Y)
+	statue.Parent = stand
+	return statue
+end
+
 local function create(effect: Effect, i: number, n: number, template: (string) -> MeshPart?): BasePart?
 	local part: BasePart
 	if effect.prop then
@@ -63,11 +121,14 @@ local function create(effect: Effect, i: number, n: number, template: (string) -
 		end
 	else
 		local plain = Instance.new("Part")
+		plain.TopSurface = Enum.SurfaceType.Smooth
+		plain.BottomSurface = Enum.SurfaceType.Smooth
 		if effect.setup then
 			effect.setup(plain, i)
 		end
 		part = plain
 	end
+	part.Size *= effect.scale or 1
 	part.Anchored = true
 	part.Massless = true
 	part.CanCollide = false
@@ -172,18 +233,38 @@ function Effects.update(
 		local parts: Pieces = track.groups[stamp] or {}
 		track.groups[stamp] = parts
 		local age = now - stamp.start
+		local headTop: Vector3? = nil
 		for i = 1, effect.count do
+			if effect == effects.own_statue and i == 2 and not headTop then
+				continue
+			end
 			local part = parts[i] or create(effect, i, stamp.index, template)
 			if not part then
 				continue
 			end
 			parts[i] = part
-			local pose, alpha = effect.pose(age, i, stamp.index)
-			local frame = stamp.frame * pose
+			local base = if effect.distance then State.frameBack(state.path, effect.distance(i)) else stamp.frame
+			local pose, alpha = effect.pose(age, i, stamp.index, headTop)
+			local frame = base * pose
 			if effect.prop then
-				frame *= CFrame.new(assets[part.Name].center) * CFrame.Angles(0, math.pi, 0)
+				frame *= CFrame.new(assets[part.Name].center * (effect.scale or 1)) * CFrame.Angles(0, math.pi, 0)
 			end
 			part.CFrame = frame
+			if effect == effects.own_statue and i == 1 and character then
+				local statue = part:FindFirstChild("WinnerStatue") or marbleCopy(character, stamp.frame, part)
+				if statue and statue:IsA("Model") then
+					statue:PivotTo(stamp.frame * pose + Vector3.yAxis * (frame.Y + part.Size.Y / 2 - stamp.frame.Y))
+					local head = statue:FindFirstChild("Head")
+					if head and head:IsA("BasePart") then
+						headTop = stamp.frame:PointToObjectSpace(head.Position + Vector3.yAxis * head.Size.Y / 2)
+					end
+					for _, piece in statue:GetChildren() do
+						if piece:IsA("BasePart") then
+							piece.Transparency = math.max(piece.Transparency, math.clamp(fade, 0, 1))
+						end
+					end
+				end
+			end
 			part.Transparency = math.clamp(math.max(alpha or 0, fade), 0, 1)
 			if not part.Parent then
 				part.Parent = workspace
