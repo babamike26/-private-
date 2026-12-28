@@ -156,6 +156,29 @@ local function getLavaPit(): Instance?
 	return lavaPit
 end
 
+local requested: { [string]: boolean } = {}
+local function preload(id: string?, template: (string) -> MeshPart?)
+	if not id or requested[id] then
+		return
+	end
+	requested[id] = true
+	local effect = effects[id]
+	local prop = effect.prop
+	if not prop then
+		return
+	end
+	local names: { [string]: boolean } = {}
+	for i = 1, effect.count do
+		names[prop(i, 1)] = true
+	end
+	if id == "senator_scrolls" then
+		names[prop(1, 3)] = true
+	end
+	for name in names do
+		template(name)
+	end
+end
+
 function Effects.update(
 	owner: Instance,
 	character: Model?,
@@ -169,6 +192,9 @@ function Effects.update(
 	local trail = equipped(owner, "Trail", mode, preview)
 	local ko = equipped(owner, "KoEffect", mode, preview)
 	local win = equipped(owner, "WinPose", mode, preview)
+	preload(trail, template)
+	preload(ko, template)
+	preload(win, template)
 	local round = owner:GetAttribute("RoundState")
 	if not trail and not ko and round ~= "won" then
 		Effects.clear(owner)

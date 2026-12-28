@@ -5,6 +5,7 @@ export type State = {
 	trail: string?,
 	stamps: { Stamp },
 	path: { CFrame },
+	airStart: boolean?,
 	serial: number,
 	previous: Vector3?,
 	lastIn: CFrame?,
@@ -112,6 +113,7 @@ function EffectState.step(
 	if trail ~= s.trail then
 		table.clear(s.stamps)
 		table.clear(s.path)
+		s.airStart = nil
 		s.previous = nil
 		s.trail = trail
 	end
@@ -122,7 +124,16 @@ function EffectState.step(
 	local last = stamps[#stamps]
 	if follow then
 		if trail == "duck_parade" then
-			record(s.path, feet)
+			if grounded then
+				if s.airStart then
+					table.clear(s.path)
+					s.airStart = nil
+				end
+				record(s.path, grounded)
+			elseif #s.path == 0 then
+				s.path[1] = feet
+				s.airStart = true
+			end
 		end
 		if last then
 			last.frame = feet

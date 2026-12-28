@@ -61,9 +61,13 @@ Each client draws the items of all players near it. The server only says who wea
 - With a trail or knock-out equipped, cast down from the root to 1.5 studs below the feet, excluding the character
   and respecting CanCollide. Keep the feet orientation and use the hit height for the ground frame.
   Ignore everything under Workspace.Lobby.Colosseum.Floor.LavaPit for trail stamps and knock-out ground positions.
+- On equip, request each distinct prop template once per item ID on the client, even before a round or
+  an early return for inactive effects. Include both scroll and coin for Senator Scrolls.
 - Preload each textured mesh with ContentProvider inside a protected call before caching it. Plain effect parts
   have smooth top and bottom surfaces. Optional effect scale multiplies both mesh size and center offset.
-- Duck Parade uses four ducks at 0.55 scale, 2, 3.6, 5.2 and 6.8 studs back along recent feet positions.
+- Duck Parade uses four ducks at 0.55 scale, 2, 3.6, 5.2 and 6.8 studs back along grounded positions.
+  Hold all four positions in the air. If equipped airborne, use the first feet frame until the first
+  ground hit replaces it.
   Face along the path, extend behind the initial frame until enough history exists, hold places at rest and
   reset after movement over 20 studs in one step. Jupiter Storm stays at the feet. Other trails stamp only on ground hits. Each rose stamp drops two petals
   that lie flat by 0.4 s.
@@ -74,7 +78,8 @@ Each client draws the items of all players near it. The server only says who wea
   y = 3.7 + 1.6(1-v) + 0.2 sin(6t), roll by pi(1-v), then translate by -3.1 on local Y.
   Statue Crumble breaks two two-block legs, a 3 by 3 torso and one head with the existing stagger.
 - Senator Scrolls uses h = max(0, 1-t), height 0.1 + 1.8h, yaw n then X tilt pi/2 + 5h.
-  Senator Speech places the lectern at z = -2.3. Grape Break delivers at (2.6, 4.2, -0.6).
+  Every third stamp is a coin with height 0.02 + 1.8h, yaw n and X tilt 5h.
+  Senator Speech places the lectern at z = -2.6. Grape Break delivers at (2.6, 4.2, -0.6).
 - Own Statue puts the stand 4 studs right. Place a local frozen copy of the winner on top, with a spinning
   trophy 0.3 studs above its head. Keep only anchored, noninteractive marble geometry in RGB (236, 231, 220).
   Strip textures, clothes, scripts, Humanoid, sounds and GUIs. Remove the copy with the stand.
